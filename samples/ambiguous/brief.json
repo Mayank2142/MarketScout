@@ -1,0 +1,635 @@
+{
+  "schema_version": "1",
+  "run_id": "485f70b1-03b9-47a0-a635-023160511590",
+  "status": "complete",
+  "scope": {
+    "role": "Mechanical Engineer",
+    "location": "Austin, Texas",
+    "country": "us",
+    "seniority": null,
+    "work_mode": null,
+    "currency": null,
+    "days": null
+  },
+  "summary": "The search observed 54 relevant unique postings for Mechanical Engineer in Austin, Texas. The observed postings did not support a suggested salary range.",
+  "insights": [
+    {
+      "id": "observed_postings",
+      "statement": "The search observed 54 relevant unique postings.",
+      "confidence": "High",
+      "support_count": 54,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5964299231",
+        "adzuna:us:5964302860",
+        "adzuna:us:5964399746",
+        "adzuna:us:5965393093",
+        "adzuna:us:5965555201",
+        "adzuna:us:5967582691",
+        "adzuna:us:5969285717",
+        "adzuna:us:5970373175",
+        "adzuna:us:5971314017",
+        "adzuna:us:5972188394",
+        "adzuna:us:5973205920",
+        "adzuna:us:5974797647",
+        "adzuna:us:5974834886",
+        "adzuna:us:5974989435",
+        "adzuna:us:5974990780",
+        "adzuna:us:5975042666",
+        "adzuna:us:5977982748",
+        "adzuna:us:5978482759",
+        "adzuna:us:5979497520",
+        "adzuna:us:5979574805",
+        "adzuna:us:5979978362",
+        "adzuna:us:5985046493",
+        "adzuna:us:5985047201",
+        "adzuna:us:5985047218",
+        "adzuna:us:5985047232",
+        "adzuna:us:5985047248",
+        "adzuna:us:5986379550",
+        "adzuna:us:5986401748",
+        "adzuna:us:5986751182",
+        "adzuna:us:5987485892",
+        "adzuna:us:5987567008",
+        "adzuna:us:5987673747",
+        "adzuna:us:5990464048",
+        "adzuna:us:5990773886",
+        "adzuna:us:5990879636",
+        "adzuna:us:5991018541",
+        "adzuna:us:5991080420",
+        "adzuna:us:5991850541",
+        "adzuna:us:5992121415",
+        "adzuna:us:5992845670",
+        "adzuna:us:5993215750",
+        "adzuna:us:5994906222",
+        "adzuna:us:5995393791",
+        "adzuna:us:5995393810",
+        "adzuna:us:5995407067",
+        "adzuna:us:5995738521",
+        "adzuna:us:5997863363",
+        "adzuna:us:5998267239",
+        "adzuna:us:5998267300",
+        "adzuna:us:5998477879",
+        "adzuna:us:5999293159",
+        "adzuna:us:5999313590",
+        "adzuna:us:6000249488",
+        "adzuna:us:6000564918"
+      ],
+      "value": 54,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "This is an observed sample of postings.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "recent_7d",
+      "statement": "17 of 54 dated postings appeared in the last 7 days.",
+      "confidence": "Medium",
+      "support_count": 17,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5991850541",
+        "adzuna:us:5992121415",
+        "adzuna:us:5992845670",
+        "adzuna:us:5993215750",
+        "adzuna:us:5994906222",
+        "adzuna:us:5995393791",
+        "adzuna:us:5995393810",
+        "adzuna:us:5995407067",
+        "adzuna:us:5995738521",
+        "adzuna:us:5997863363",
+        "adzuna:us:5998267239",
+        "adzuna:us:5998267300",
+        "adzuna:us:5998477879",
+        "adzuna:us:5999293159",
+        "adzuna:us:5999313590",
+        "adzuna:us:6000249488",
+        "adzuna:us:6000564918"
+      ],
+      "value": 17,
+      "unit": "postings",
+      "window": "Last 7 days within the observed search sample",
+      "caveat": "The denominator includes only postings with usable dates.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "recent_30d",
+      "statement": "54 of 54 dated postings appeared in the last 30 days.",
+      "confidence": "High",
+      "support_count": 54,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5964299231",
+        "adzuna:us:5964302860",
+        "adzuna:us:5964399746",
+        "adzuna:us:5965393093",
+        "adzuna:us:5965555201",
+        "adzuna:us:5967582691",
+        "adzuna:us:5969285717",
+        "adzuna:us:5970373175",
+        "adzuna:us:5971314017",
+        "adzuna:us:5972188394",
+        "adzuna:us:5973205920",
+        "adzuna:us:5974797647",
+        "adzuna:us:5974834886",
+        "adzuna:us:5974989435",
+        "adzuna:us:5974990780",
+        "adzuna:us:5975042666",
+        "adzuna:us:5977982748",
+        "adzuna:us:5978482759",
+        "adzuna:us:5979497520",
+        "adzuna:us:5979574805",
+        "adzuna:us:5979978362",
+        "adzuna:us:5985046493",
+        "adzuna:us:5985047201",
+        "adzuna:us:5985047218",
+        "adzuna:us:5985047232",
+        "adzuna:us:5985047248",
+        "adzuna:us:5986379550",
+        "adzuna:us:5986401748",
+        "adzuna:us:5986751182",
+        "adzuna:us:5987485892",
+        "adzuna:us:5987567008",
+        "adzuna:us:5987673747",
+        "adzuna:us:5990464048",
+        "adzuna:us:5990773886",
+        "adzuna:us:5990879636",
+        "adzuna:us:5991018541",
+        "adzuna:us:5991080420",
+        "adzuna:us:5991850541",
+        "adzuna:us:5992121415",
+        "adzuna:us:5992845670",
+        "adzuna:us:5993215750",
+        "adzuna:us:5994906222",
+        "adzuna:us:5995393791",
+        "adzuna:us:5995393810",
+        "adzuna:us:5995407067",
+        "adzuna:us:5995738521",
+        "adzuna:us:5997863363",
+        "adzuna:us:5998267239",
+        "adzuna:us:5998267300",
+        "adzuna:us:5998477879",
+        "adzuna:us:5999293159",
+        "adzuna:us:5999313590",
+        "adzuna:us:6000249488",
+        "adzuna:us:6000564918"
+      ],
+      "value": 54,
+      "unit": "postings",
+      "window": "Last 30 days within the observed search sample",
+      "caveat": "The denominator includes only postings with usable dates.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "employer_1",
+      "statement": "Amazon appeared in 5 of 54 postings with known employers.",
+      "confidence": "Low",
+      "support_count": 5,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5974990780",
+        "adzuna:us:5986379550",
+        "adzuna:us:5986401748",
+        "adzuna:us:5990773886",
+        "adzuna:us:5993215750"
+      ],
+      "value": 5,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": null,
+      "formula_version": "v1"
+    },
+    {
+      "id": "employer_2",
+      "statement": "KRUSH Tech Inc appeared in 5 of 54 postings with known employers.",
+      "confidence": "Low",
+      "support_count": 5,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5985046493",
+        "adzuna:us:5985047201",
+        "adzuna:us:5985047218",
+        "adzuna:us:5985047232",
+        "adzuna:us:5985047248"
+      ],
+      "value": 5,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": null,
+      "formula_version": "v1"
+    },
+    {
+      "id": "employer_3",
+      "statement": "Acutronic appeared in 4 of 54 postings with known employers.",
+      "confidence": "Low",
+      "support_count": 4,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5972188394",
+        "adzuna:us:5986751182",
+        "adzuna:us:5998477879",
+        "adzuna:us:6000249488"
+      ],
+      "value": 4,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": null,
+      "formula_version": "v1"
+    },
+    {
+      "id": "employer_4",
+      "statement": "Apptronik appeared in 3 of 54 postings with known employers.",
+      "confidence": "Low",
+      "support_count": 3,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5974989435",
+        "adzuna:us:5975042666",
+        "adzuna:us:5991080420"
+      ],
+      "value": 3,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": null,
+      "formula_version": "v1"
+    },
+    {
+      "id": "employer_5",
+      "statement": "Applied Optoelectronics appeared in 2 of 54 postings with known employers.",
+      "confidence": "Low",
+      "support_count": 2,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5998267239",
+        "adzuna:us:5998267300"
+      ],
+      "value": 2,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": null,
+      "formula_version": "v1"
+    },
+    {
+      "id": "pay_disclosure",
+      "statement": "20 of 54 relevant postings disclosed verified pay (37%).",
+      "confidence": "Low",
+      "support_count": 20,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5967582691",
+        "adzuna:us:5969285717",
+        "adzuna:us:5971314017",
+        "adzuna:us:5974834886",
+        "adzuna:us:5974990780",
+        "adzuna:us:5978482759",
+        "adzuna:us:5986379550",
+        "adzuna:us:5986401748",
+        "adzuna:us:5987485892",
+        "adzuna:us:5987567008",
+        "adzuna:us:5990773886",
+        "adzuna:us:5990879636",
+        "adzuna:us:5991018541",
+        "adzuna:us:5992121415",
+        "adzuna:us:5993215750",
+        "adzuna:us:5995393791",
+        "adzuna:us:5995393810",
+        "adzuna:us:5995407067",
+        "adzuna:us:5999313590",
+        "adzuna:us:6000564918"
+      ],
+      "value": 0.37037037037037035,
+      "unit": "ratio",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Includes verified one-sided pay disclosures.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "pay_q1",
+      "statement": "First quartile comparable pay was USD 127,500 per year.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5967582691"
+      ],
+      "value": 127500.0,
+      "unit": "USD per year",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Fewer than five comparable postings support this estimate.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "pay_median",
+      "statement": "Median comparable pay was USD 127,500 per year.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5967582691"
+      ],
+      "value": 127500.0,
+      "unit": "USD per year",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Fewer than five comparable postings support this estimate.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "pay_q3",
+      "statement": "Third quartile comparable pay was USD 127,500 per year.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5967582691"
+      ],
+      "value": 127500.0,
+      "unit": "USD per year",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Fewer than five comparable postings support this estimate.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_1",
+      "statement": "Amazon Web Services was mentioned in 1 of 54 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5974990780"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_2",
+      "statement": "cleanroom construction was mentioned in 1 of 54 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5998267300"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_3",
+      "statement": "Finite Element Analysis was mentioned in 1 of 54 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5995393791"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_4",
+      "statement": "gear manufacturing was mentioned in 1 of 54 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5986379550"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_5",
+      "statement": "hvac purification systems was mentioned in 1 of 54 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5998267300"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_6",
+      "statement": "manufacturing and installation was mentioned in 1 of 54 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5995407067"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_7",
+      "statement": "mechanical engineer (hvac/mep) was mentioned in 1 of 54 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5967582691"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_8",
+      "statement": "mechanical system engineering design was mentioned in 1 of 54 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:6000564918"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_9",
+      "statement": "own projects from concept through build and testing was mentioned in 1 of 54 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5992121415"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_10",
+      "statement": "powder metallurgy was mentioned in 1 of 54 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 54,
+      "posting_ids": [
+        "adzuna:us:5986379550"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    }
+  ],
+  "recommendations": {
+    "title": "Mechanical Engineer",
+    "salary_band": null,
+    "salary_note": "A suggested salary range needs at least five comparable postings in one currency.",
+    "skills": [
+      "Amazon Web Services",
+      "cleanroom construction",
+      "Finite Element Analysis",
+      "gear manufacturing",
+      "hvac purification systems"
+    ]
+  },
+  "hiring_outlook": {
+    "label": "Competitive",
+    "assessed": true,
+    "confidence": "High",
+    "reason": "Employer participation and recent postings indicate mixed demand pressure.",
+    "rule_version": "demand-pressure-v1",
+    "inputs": {
+      "initial_window_days": 30,
+      "dated_ads_in_cohort": 54,
+      "date_coverage": 1.0,
+      "employer_coverage": 1.0,
+      "known_employers": 38,
+      "leading_employer_share": 0.09259259259259259,
+      "last_7_day_share": 0.3148148148148148,
+      "incomplete_coverage": false
+    }
+  },
+  "run_notes": {
+    "provider": "Adzuna",
+    "as_of_utc": "2026-12-12T16:08:20+00:00",
+    "retrieved_pages": 3,
+    "accepted_ads": 54,
+    "analysed_ads": 91,
+    "counts": {
+      "fetched_unique": 149,
+      "reviewed": 91,
+      "accepted": 54,
+      "scope_excluded": 58,
+      "relevance_excluded": 37,
+      "unreviewed": 0,
+      "over_cap": 0,
+      "duplicate_url_ads": 0,
+      "duplicate_source_rows": 1,
+      "invalid_provider_rows": 0,
+      "dated_ads": 54,
+      "known_employer_ads": 54,
+      "analysed_text_ads": 54,
+      "disclosed_pay_ads": 20,
+      "comparable_pay_ads": 1,
+      "other_pay_currency_ads": 0,
+      "assumed_full_time_hours_ads": 0,
+      "pay_excluded_pay_not_verified": 34,
+      "pay_excluded_unverified_currency_or_period": 19,
+      "flagged_pay_outliers": 0
+    },
+    "searches": [
+      {
+        "query": {
+          "country": "us",
+          "days": 30,
+          "location": "Austin, Texas",
+          "title": "Mechanical Engineer"
+        },
+        "page": 1,
+        "returned_rows": 50,
+        "provider_total": 336,
+        "invalid_rows": 0,
+        "duplicate_source_rows": 0,
+        "retrieved_utc": "2026-12-12T16:08:28+00:00"
+      },
+      {
+        "query": {
+          "country": "us",
+          "days": 30,
+          "location": "Austin, Texas",
+          "title": "Mechanical Engineer"
+        },
+        "page": 2,
+        "returned_rows": 50,
+        "provider_total": 336,
+        "invalid_rows": 0,
+        "duplicate_source_rows": 1,
+        "retrieved_utc": "2026-12-12T16:08:54+00:00"
+      },
+      {
+        "query": {
+          "country": "us",
+          "days": 30,
+          "location": "Austin, Texas",
+          "title": "Mechanical Engineer"
+        },
+        "page": 3,
+        "returned_rows": 50,
+        "provider_total": 336,
+        "invalid_rows": 0,
+        "duplicate_source_rows": 0,
+        "retrieved_utc": "2026-12-12T16:09:12+00:00"
+      }
+    ],
+    "exchanges": [
+      {
+        "interrupt_id": "7e8f66e09e177233d6a80d35674fc554",
+        "questions": [
+          "What specific engineering discipline are you looking to recruit for?",
+          "Is the position remote, onsite, or hybrid?",
+          "What seniority level is required for this role?"
+        ],
+        "answers": [
+          "Mechanical Engineer positions in Austin, Texas, United States.",
+          "Include all work arrangements in the Austin market.",
+          "Include all seniority levels."
+        ]
+      }
+    ],
+    "limitations": [
+      "Pay estimates use comparable annual base-pay observations in one currency.",
+      "Skill counts describe mentions in available snippets.",
+      "Hiring outlook uses posting activity as a demand-pressure proxy."
+    ],
+    "usage": {
+      "jobs_calls": 3,
+      "model_calls": 7,
+      "unfinished_calls": 0
+    },
+    "fixture": false,
+    "search_stop_reason": "accepted_target",
+    "source_attribution": {
+      "label": "The Adzuna API",
+      "url": "https://www.adzuna.co.uk/"
+    }
+  }
+}

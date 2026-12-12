@@ -1,0 +1,570 @@
+{
+  "schema_version": "1",
+  "run_id": "f57408d2-4d90-463c-a669-8d9a7024d0b5",
+  "status": "complete",
+  "scope": {
+    "role": "Data Analyst",
+    "location": "Bengaluru",
+    "country": "in",
+    "seniority": null,
+    "work_mode": null,
+    "currency": null,
+    "days": null
+  },
+  "summary": "The search observed 50 relevant unique postings for Data Analyst in Bengaluru. The observed postings did not support a suggested salary range.",
+  "insights": [
+    {
+      "id": "observed_postings",
+      "statement": "The search observed 50 relevant unique postings.",
+      "confidence": "High",
+      "support_count": 50,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5963084588",
+        "adzuna:in:5963463980",
+        "adzuna:in:5964494066",
+        "adzuna:in:5964774530",
+        "adzuna:in:5964782207",
+        "adzuna:in:5965395340",
+        "adzuna:in:5967974292",
+        "adzuna:in:5969568911",
+        "adzuna:in:5970531286",
+        "adzuna:in:5970562569",
+        "adzuna:in:5972370915",
+        "adzuna:in:5972408749",
+        "adzuna:in:5972595057",
+        "adzuna:in:5973111570",
+        "adzuna:in:5975254354",
+        "adzuna:in:5978647204",
+        "adzuna:in:5979238099",
+        "adzuna:in:5982300432",
+        "adzuna:in:5982438950",
+        "adzuna:in:5983333533",
+        "adzuna:in:5983734064",
+        "adzuna:in:5984919007",
+        "adzuna:in:5985833675",
+        "adzuna:in:5986177203",
+        "adzuna:in:5986479610",
+        "adzuna:in:5987233012",
+        "adzuna:in:5987239980",
+        "adzuna:in:5987462482",
+        "adzuna:in:5987835937",
+        "adzuna:in:5988271203",
+        "adzuna:in:5988869388",
+        "adzuna:in:5988869393",
+        "adzuna:in:5989783492",
+        "adzuna:in:5989786317",
+        "adzuna:in:5990723811",
+        "adzuna:in:5991319463",
+        "adzuna:in:5993356835",
+        "adzuna:in:5993508417",
+        "adzuna:in:5993596793",
+        "adzuna:in:5994272064",
+        "adzuna:in:5994548741",
+        "adzuna:in:5995666089",
+        "adzuna:in:5996252513",
+        "adzuna:in:5996255177",
+        "adzuna:in:5996767200",
+        "adzuna:in:5996926719",
+        "adzuna:in:5997996462",
+        "adzuna:in:6000804540",
+        "adzuna:in:6000805227",
+        "adzuna:in:6000805333"
+      ],
+      "value": 50,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "This is an observed sample of postings.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "recent_7d",
+      "statement": "15 of 50 dated postings appeared in the last 7 days.",
+      "confidence": "Medium",
+      "support_count": 15,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5991319463",
+        "adzuna:in:5993356835",
+        "adzuna:in:5993508417",
+        "adzuna:in:5993596793",
+        "adzuna:in:5994272064",
+        "adzuna:in:5994548741",
+        "adzuna:in:5995666089",
+        "adzuna:in:5996252513",
+        "adzuna:in:5996255177",
+        "adzuna:in:5996767200",
+        "adzuna:in:5996926719",
+        "adzuna:in:5997996462",
+        "adzuna:in:6000804540",
+        "adzuna:in:6000805227",
+        "adzuna:in:6000805333"
+      ],
+      "value": 15,
+      "unit": "postings",
+      "window": "Last 7 days within the observed search sample",
+      "caveat": "The denominator includes only postings with usable dates.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "recent_30d",
+      "statement": "50 of 50 dated postings appeared in the last 30 days.",
+      "confidence": "High",
+      "support_count": 50,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5963084588",
+        "adzuna:in:5963463980",
+        "adzuna:in:5964494066",
+        "adzuna:in:5964774530",
+        "adzuna:in:5964782207",
+        "adzuna:in:5965395340",
+        "adzuna:in:5967974292",
+        "adzuna:in:5969568911",
+        "adzuna:in:5970531286",
+        "adzuna:in:5970562569",
+        "adzuna:in:5972370915",
+        "adzuna:in:5972408749",
+        "adzuna:in:5972595057",
+        "adzuna:in:5973111570",
+        "adzuna:in:5975254354",
+        "adzuna:in:5978647204",
+        "adzuna:in:5979238099",
+        "adzuna:in:5982300432",
+        "adzuna:in:5982438950",
+        "adzuna:in:5983333533",
+        "adzuna:in:5983734064",
+        "adzuna:in:5984919007",
+        "adzuna:in:5985833675",
+        "adzuna:in:5986177203",
+        "adzuna:in:5986479610",
+        "adzuna:in:5987233012",
+        "adzuna:in:5987239980",
+        "adzuna:in:5987462482",
+        "adzuna:in:5987835937",
+        "adzuna:in:5988271203",
+        "adzuna:in:5988869388",
+        "adzuna:in:5988869393",
+        "adzuna:in:5989783492",
+        "adzuna:in:5989786317",
+        "adzuna:in:5990723811",
+        "adzuna:in:5991319463",
+        "adzuna:in:5993356835",
+        "adzuna:in:5993508417",
+        "adzuna:in:5993596793",
+        "adzuna:in:5994272064",
+        "adzuna:in:5994548741",
+        "adzuna:in:5995666089",
+        "adzuna:in:5996252513",
+        "adzuna:in:5996255177",
+        "adzuna:in:5996767200",
+        "adzuna:in:5996926719",
+        "adzuna:in:5997996462",
+        "adzuna:in:6000804540",
+        "adzuna:in:6000805227",
+        "adzuna:in:6000805333"
+      ],
+      "value": 50,
+      "unit": "postings",
+      "window": "Last 30 days within the observed search sample",
+      "caveat": "The denominator includes only postings with usable dates.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "employer_1",
+      "statement": "Eurofins GSC IT DC appeared in 3 of 50 postings with known employers.",
+      "confidence": "Low",
+      "support_count": 3,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5969568911",
+        "adzuna:in:5988869388",
+        "adzuna:in:5988869393"
+      ],
+      "value": 3,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": null,
+      "formula_version": "v1"
+    },
+    {
+      "id": "employer_2",
+      "statement": "Euromonitor appeared in 2 of 50 postings with known employers.",
+      "confidence": "Low",
+      "support_count": 2,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5986177203",
+        "adzuna:in:5993356835"
+      ],
+      "value": 2,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": null,
+      "formula_version": "v1"
+    },
+    {
+      "id": "employer_3",
+      "statement": "HyrHub appeared in 2 of 50 postings with known employers.",
+      "confidence": "Low",
+      "support_count": 2,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5963084588",
+        "adzuna:in:5964494066"
+      ],
+      "value": 2,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": null,
+      "formula_version": "v1"
+    },
+    {
+      "id": "employer_4",
+      "statement": "IBM appeared in 2 of 50 postings with known employers.",
+      "confidence": "Low",
+      "support_count": 2,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5982300432",
+        "adzuna:in:5982438950"
+      ],
+      "value": 2,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": null,
+      "formula_version": "v1"
+    },
+    {
+      "id": "employer_5",
+      "statement": "Smiths Detection appeared in 2 of 50 postings with known employers.",
+      "confidence": "Low",
+      "support_count": 2,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5983734064",
+        "adzuna:in:5996767200"
+      ],
+      "value": 2,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": null,
+      "formula_version": "v1"
+    },
+    {
+      "id": "pay_disclosure",
+      "statement": "7 of 50 relevant postings disclosed verified pay (14%).",
+      "confidence": "Low",
+      "support_count": 7,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5963084588",
+        "adzuna:in:5964494066",
+        "adzuna:in:5967974292",
+        "adzuna:in:5987233012",
+        "adzuna:in:5989786317",
+        "adzuna:in:5993596793",
+        "adzuna:in:5997996462"
+      ],
+      "value": 0.14,
+      "unit": "ratio",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Includes verified one-sided pay disclosures.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "pay_q1",
+      "statement": "First quartile comparable pay was INR 1,500,000 per year.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5989786317"
+      ],
+      "value": 1500000.0,
+      "unit": "INR per year",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Fewer than five comparable postings support this estimate.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "pay_median",
+      "statement": "Median comparable pay was INR 1,500,000 per year.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5989786317"
+      ],
+      "value": 1500000.0,
+      "unit": "INR per year",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Fewer than five comparable postings support this estimate.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "pay_q3",
+      "statement": "Third quartile comparable pay was INR 1,500,000 per year.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5989786317"
+      ],
+      "value": 1500000.0,
+      "unit": "INR per year",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Fewer than five comparable postings support this estimate.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_1",
+      "statement": "SQL was mentioned in 4 of 50 available snippets.",
+      "confidence": "Low",
+      "support_count": 4,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5983734064",
+        "adzuna:in:5993596793",
+        "adzuna:in:5996767200",
+        "adzuna:in:6000805227"
+      ],
+      "value": 4,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_2",
+      "statement": "Data Modeling was mentioned in 3 of 50 available snippets.",
+      "confidence": "Low",
+      "support_count": 3,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5986479610",
+        "adzuna:in:5996767200",
+        "adzuna:in:6000805227"
+      ],
+      "value": 3,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_3",
+      "statement": "Power BI was mentioned in 2 of 50 available snippets.",
+      "confidence": "Low",
+      "support_count": 2,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5983734064",
+        "adzuna:in:5996767200"
+      ],
+      "value": 2,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_4",
+      "statement": "Python was mentioned in 2 of 50 available snippets.",
+      "confidence": "Low",
+      "support_count": 2,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5993596793",
+        "adzuna:in:6000805227"
+      ],
+      "value": 2,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_5",
+      "statement": "Statistics was mentioned in 2 of 50 available snippets.",
+      "confidence": "Low",
+      "support_count": 2,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5963084588",
+        "adzuna:in:5964494066"
+      ],
+      "value": 2,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_6",
+      "statement": "azure cloud technologies was mentioned in 1 of 50 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5967974292"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_7",
+      "statement": "clinical data analysis was mentioned in 1 of 50 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5964494066"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_8",
+      "statement": "Data Visualization was mentioned in 1 of 50 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5986479610"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_9",
+      "statement": "digital assets was mentioned in 1 of 50 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5994548741"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    },
+    {
+      "id": "skill_10",
+      "statement": "digital transformation was mentioned in 1 of 50 available snippets.",
+      "confidence": "Low",
+      "support_count": 1,
+      "denominator": 50,
+      "posting_ids": [
+        "adzuna:in:5967974292"
+      ],
+      "value": 1,
+      "unit": "postings",
+      "window": "Approved search window of up to 30 days",
+      "caveat": "Snippet coverage limits this finding.",
+      "formula_version": "v1"
+    }
+  ],
+  "recommendations": {
+    "title": "Data Analyst",
+    "salary_band": null,
+    "salary_note": "A suggested salary range needs at least five comparable postings in one currency.",
+    "skills": [
+      "SQL",
+      "Data Modeling",
+      "Power BI",
+      "Python",
+      "Statistics"
+    ]
+  },
+  "hiring_outlook": {
+    "label": "Competitive",
+    "assessed": true,
+    "confidence": "High",
+    "reason": "Employer participation and recent postings indicate mixed demand pressure.",
+    "rule_version": "demand-pressure-v1",
+    "inputs": {
+      "initial_window_days": 30,
+      "dated_ads_in_cohort": 50,
+      "date_coverage": 1.0,
+      "employer_coverage": 1.0,
+      "known_employers": 44,
+      "leading_employer_share": 0.06,
+      "last_7_day_share": 0.3,
+      "incomplete_coverage": false
+    }
+  },
+  "run_notes": {
+    "provider": "Adzuna",
+    "as_of_utc": "2026-12-12T15:58:59+00:00",
+    "retrieved_pages": 1,
+    "accepted_ads": 50,
+    "analysed_ads": 50,
+    "counts": {
+      "fetched_unique": 50,
+      "reviewed": 50,
+      "accepted": 50,
+      "scope_excluded": 0,
+      "relevance_excluded": 0,
+      "unreviewed": 0,
+      "over_cap": 0,
+      "duplicate_url_ads": 0,
+      "duplicate_source_rows": 0,
+      "invalid_provider_rows": 0,
+      "dated_ads": 50,
+      "known_employer_ads": 50,
+      "analysed_text_ads": 50,
+      "disclosed_pay_ads": 7,
+      "comparable_pay_ads": 1,
+      "other_pay_currency_ads": 0,
+      "assumed_full_time_hours_ads": 0,
+      "pay_excluded_unverified_currency_or_period": 6,
+      "pay_excluded_pay_not_verified": 43,
+      "flagged_pay_outliers": 0
+    },
+    "searches": [
+      {
+        "query": {
+          "country": "in",
+          "days": 30,
+          "location": "Bengaluru",
+          "title": "Data Analyst"
+        },
+        "page": 1,
+        "returned_rows": 50,
+        "provider_total": 211,
+        "invalid_rows": 0,
+        "duplicate_source_rows": 0,
+        "retrieved_utc": "2026-12-12T15:59:07+00:00"
+      }
+    ],
+    "exchanges": [],
+    "limitations": [
+      "Pay estimates use comparable annual base-pay observations in one currency.",
+      "Skill counts describe mentions in available snippets.",
+      "Hiring outlook uses posting activity as a demand-pressure proxy."
+    ],
+    "usage": {
+      "jobs_calls": 1,
+      "model_calls": 4,
+      "unfinished_calls": 0
+    },
+    "fixture": false,
+    "search_stop_reason": "accepted_target",
+    "source_attribution": {
+      "label": "The Adzuna API",
+      "url": "https://www.adzuna.co.uk/"
+    }
+  }
+}
