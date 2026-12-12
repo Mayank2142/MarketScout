@@ -1,0 +1,20 @@
+import { z } from "zod/mini";
+
+export const sourceSchema = z.enum(["fixture", "live"]);
+export type Source = z.infer<typeof sourceSchema>;
+export const runIdSchema = z.guid();
+
+export function normalizeRunId(raw: string) {
+  const compact = raw.trim().replace(/^urn:uuid:/i, "").replace(/^\{(.+)\}$/, "$1").toLowerCase();
+  const formatted = compact.replace(/^([\da-f]{8})([\da-f]{4})([\da-f]{4})([\da-f]{4})([\da-f]{12})$/, "$1-$2-$3-$4-$5");
+  return runIdSchema.safeParse(formatted).data;
+}
+
+export const countsSchema = z.record(z.string(), z.number());
+export const scopeSchema = z.object({
+  role: z.string(), location: z.string(), country: z.string(), days: z.nullable(z.number()),
+  seniority: z.nullable(z.string()), work_mode: z.nullable(z.string()), currency: z.nullable(z.string()),
+});
+export const settingsSchema = z.object({ live_configured: z.boolean() });
+export const acceptedSchema = z.object({ run_id: runIdSchema });
+export const errorSchema = z.object({ error: z.object({ code: z.string() }) });

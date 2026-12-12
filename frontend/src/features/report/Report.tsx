@@ -1,0 +1,146 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Activity, ArrowDownToLine, BadgeDollarSign, BriefcaseBusiness, ChartNoAxesCombined, ClipboardList, FileJson, FileText } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
+import { Button } from "../../components/ui/button";
+import { Loading, Notice } from "../../components/ui/feedback";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
+import { errorMessage } from "../../lib/api";
+import type { Source } from "../../lib/contracts";
+import { int, payLabel, percent } from "../../lib/presentation";
+import { Evidence } from "./Evidence";
+import { Findings } from "./Findings";
+import { RunNotes } from "./RunNotes";
+import { briefQuery, downloadBrief } from "./api";
+import type { MarketBrief } from "./contracts";
+
+const SkillChart = lazy(() => import("./SkillChart"));
+
+function Exports({ source, id }: { source: Source; id: string }) {
+  const download = useMutation({
+    mutationFn: async (format: "md" | "json") => {
+      const blob = await downloadBrief(source, id, format);
+      const href = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.download = `talent-brief-${id}.${format}`;
+      link.href = href;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(href), 10_000);
+    },
+  });
+
+  return <div className="exports">
+    <div className="button-row" aria-label="Download brief">
+      <Button disabled={download.isPending} onClick={() => download.mutate("md")}><ArrowDownToLine size={15} aria-hidden="true" /> Markdown</Button>
+      <Button disabled={download.isPending} onClick={() => download.mutate("json")}><FileJson size={15} aria-hidden="true" /> JSON</Button>
+    </div>
+    {download.isError && <Notice error>{errorMessage(download.error)}</Notice>}
+  </div>;
+}
+
+function Overview({ report }: { report: MarketBrief }) {
+  const disclosure = report.insights.find((item) => item.id === "pay_disclosure");
+  const median = report.insights.find((item) => item.id === "pay_median");
+  const ratio = disclosure?.value;
+  const pay = report.recommendations;
+  const outlook = report.hiring_outlook;
+  const band = pay.salary_band;
+  const skills = report.insights.filter((item) => item.id.startsWith("skill_"));
+
+  return <>
+    <dl className="metrics">
+      <div>
+        <dt><BriefcaseBusiness size={18} aria-hidden="true" />Relevant postings</dt>
+        <dd className="metric-value">{int.format(report.run_notes.accepted_ads)}</dd>
+        <dd className="metric-support">{int.format(report.run_notes.analysed_ads)} postings reviewed</dd>
+      </div>
+      <div>
+        <dt><FileText size={18} aria-hidden="true" />Pay disclosure</dt>
+        <dd className="metric-value">{ratio === null || ratio === undefined ? "Unavailable" : percent.format(ratio)}</dd>
+        <dd className="metric-support">{disclosure?.support_count ?? 0} verified disclosures</dd>
+      </div>
+      <div>
+        <dt><BadgeDollarSign size={18} aria-hidden="true" />Median annual pay</dt>
+        <dd className="metric-value">{payLabel(median?.unit.split(" ")[0] ?? null, median?.value ?? null)}</dd>
+        <dd className="metric-support">{median?.support_count ?? 0} comparable postings</dd>
+      </div>
+    </dl>
+    <div className="insight-overview">
+      <section className="pay-overview" aria-labelledby="pay-title">
+        <div className="section-label"><ChartNoAxesCombined size={17} aria-hidden="true" /><h3 id="pay-title">Recommendations</h3></div>
+        <p className="suggested-title">Suggested title <strong>{pay.title}</strong></p>
+        {band && <div>
+          <div className="qualifier">Advertised annual pay band · middle 50%</div>
+          <div className="range-values" aria-label="Advertised annual pay range">
+            <b>{payLabel(band.currency, band.low)}</b><span aria-hidden="true">–</span><b>{payLabel(band.currency, band.high)}</b>
+          </div>
+          <div className="pay-range-track" aria-hidden="true" />
+          <p className="muted">{band.observations} comparable advertised pay observations</p>
+        </div>}
+        <p className="salary-note">{pay.salary_note}</p>
+        {pay.skills.length > 0 && <div className="recommended-skills">
+          <span className="qualifier">Skills to consider</span>
+          <ul>{pay.skills.map((item) => <li key={item}>{item}</li>)}</ul>
+        </div>}
+      </section>
+      <section className="outlook-overview" aria-labelledby="outlook-title">
+        <div className="section-label"><Activity size={17} aria-hidden="true" /><h3 id="outlook-title">Hiring outlook</h3></div>
+        <div className="outlook-value">{outlook.assessed ? outlook.label : "Unassessed"}</div>
+        <p>{outlook.reason}</p>
+        <span className="confidence">{outlook.confidence} confidence</span>
+        {skills.length > 0 && <div className="top-skills">
+          <h4>Most cited skills</h4>
+          <Suspense fallback={<Loading label="Loading skills chart…" />}><SkillChart skills={skills} /></Suspense>
+        </div>}
+      </section>
+    </div>
+  </>;
+}
+
+function BriefBody({ report, source }: { report: MarketBrief; source: Source }) {
+  const [active, setActive] = useState("findings");
+  const [selected, setSelected] = useState(report.insights[0]?.id ?? "");
+
+  return <article className="surface report">
+    <div className="report-summary">
+      <div>
+        <h2>Brief overview</h2>
+        <p>{report.summary}</p>
+      </div>
+      <Exports id={report.run_id} source={source} />
+    </div>
+    <Overview report={report} />
+    <Tabs value={active} onValueChange={setActive}>
+      <TabsList aria-label="Brief data">
+        <TabsTrigger value="findings">Findings</TabsTrigger>
+        <TabsTrigger value="evidence">Evidence</TabsTrigger>
+        <TabsTrigger value="notes">Run notes</TabsTrigger>
+      </TabsList>
+      <TabsContent value="findings">
+        <Findings findings={report.insights} onInspect={(id) => {
+          setSelected(id);
+          setActive("evidence");
+          window.requestAnimationFrame(() => document.querySelector<HTMLSelectElement>(".finding-select select")?.focus());
+        }} />
+      </TabsContent>
+      <TabsContent value="evidence">
+        <Evidence source={source} id={report.run_id} findings={report.insights} selected={selected} onSelect={setSelected} />
+      </TabsContent>
+      <TabsContent value="notes"><RunNotes notes={report.run_notes} /></TabsContent>
+    </Tabs>
+  </article>;
+}
+
+export default function Report({ source, id }: { source: Source; id: string }) {
+  const query = useQuery(briefQuery(source, id));
+  if (query.isPending) return <Loading label="Opening saved brief…" />;
+  if (query.isError) return <Notice error>{errorMessage(query.error)} <Button variant="quiet" onClick={() => void query.refetch()}>Retry</Button></Notice>;
+  return <>
+    {query.data.status === "partial" && <Notice>Partial result. Some retrieval or review steps were incomplete.</Notice>}
+    {query.data.run_notes.accepted_ads === 0 && <div className="zero-note">
+      <ClipboardList size={17} aria-hidden="true" /> The completed search found no relevant postings in its observed sample.
+    </div>}
+    <BriefBody report={query.data} source={source} />
+  </>;
+}

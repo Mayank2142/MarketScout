@@ -1,0 +1,62 @@
+import { z } from "zod/mini";
+import { countsSchema, runIdSchema, scopeSchema } from "../../lib/contracts";
+
+const detail = z.record(z.string(), z.unknown());
+const confidence = z.enum(["High", "Medium", "Low"]);
+
+const finding = z.object({
+  id: z.string(), statement: z.string(), confidence, support_count: z.number(),
+  denominator: z.number(), posting_ids: z.array(z.string()), value: z.nullable(z.number()),
+  unit: z.string(), window: z.string(), caveat: z.nullable(z.string()), formula_version: z.string(),
+});
+const searchReceipt = z.object({
+  query: z.object({ title: z.string(), location: z.string(), country: z.string(), days: z.number() }),
+  page: z.number(), returned_rows: z.number(), provider_total: z.nullable(z.number()),
+  invalid_rows: z.number(), duplicate_source_rows: z.number(), retrieved_utc: z.string(),
+});
+export const marketBriefSchema = z.object({
+  schema_version: z.literal("1"),
+  run_id: runIdSchema,
+  status: z.enum(["complete", "partial"]),
+  scope: scopeSchema,
+  summary: z.string(),
+  insights: z.array(finding),
+  recommendations: z.object({
+    title: z.string(), salary_note: z.string(), skills: z.array(z.string()),
+    salary_band: z.nullable(z.object({
+      low: z.number(), high: z.number(), currency: z.string(), period: z.literal("annual"),
+      observations: z.number(),
+    })),
+  }),
+  hiring_outlook: z.object({
+    label: z.enum(["Favourable", "Competitive", "Hard to fill"]), assessed: z.boolean(),
+    confidence, reason: z.string(), rule_version: z.string(), inputs: detail,
+  }),
+  run_notes: z.object({
+    provider: z.string(), as_of_utc: z.string(), retrieved_pages: z.number(), accepted_ads: z.number(),
+    analysed_ads: z.number(), searches: z.array(searchReceipt),
+    exchanges: z.array(z.object({
+      interrupt_id: z.string(), questions: z.array(z.string()), answers: z.array(z.string()),
+    })),
+    counts: countsSchema, limitations: z.array(z.string()), usage: countsSchema, fixture: z.boolean(),
+    search_stop_reason: z.nullable(z.string()),
+  }),
+});
+
+const posting = z.object({
+  posting_id: z.string(), title: z.string(), employer: z.nullable(z.string()),
+  posted_at: z.nullable(z.string()), url: z.nullable(z.string()),
+  pay: z.nullable(z.object({
+    disclosed: z.boolean(), currency: z.nullable(z.string()), annual_midpoint: z.nullable(z.number()),
+    source: z.nullable(z.string()), assumed_full_time_hours: z.nullable(z.number()),
+    exclusion_reason: z.nullable(z.string()),
+  })),
+  verified_skills: z.nullable(z.array(z.object({
+    label: z.string(), requirement: z.enum(["required", "preferred", "mentioned"]),
+  }))),
+});
+export const evidenceSchema = z.object({ run_id: runIdSchema, finding, postings: z.array(posting) });
+
+export type Finding = z.infer<typeof finding>;
+export type EvidencePosting = z.infer<typeof posting>;
+export type MarketBrief = z.infer<typeof marketBriefSchema>;

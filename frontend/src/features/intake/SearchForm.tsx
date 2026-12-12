@@ -1,0 +1,130 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowRight, Database, Globe2, LoaderCircle } from "lucide-react";
+import { useRef } from "react";
+import { useForm } from "react-hook-form";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { z } from "zod/mini";
+import { Button } from "../../components/ui/button";
+import { Notice } from "../../components/ui/feedback";
+import { ApiError, errorMessage, runPath, settingsQuery, startRun } from "../../lib/api";
+import { sourceSchema, type Source } from "../../lib/contracts";
+
+type SearchFields = { request: string };
+type Draft = SearchFields & { id: string; source: Source };
+const requestSchema = z.string().check(z.trim(), z.minLength(1, "Enter a hiring request."), z.maxLength(4000, "Use 4,000 characters or fewer."));
+
+const examples = [
+  { label: "Data Analyst · Austin", request: "Data Analyst, Austin, Texas" },
+  { label: "Engineer · Texas", request: "Engineer, Texas" },
+];
+
+export function SearchForm() {
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const draft = useRef<Draft>(null);
+  const submitting = useRef(false);
+  const source = sourceSchema.safeParse(params.get("source")).data ?? "fixture";
+  const settings = useQuery({ ...settingsQuery, enabled: source === "live" });
+  const {
+    register, setValue, setFocus, setError, clearErrors, handleSubmit, formState: { errors },
+  } = useForm<SearchFields>({
+    defaultValues: { request: "" },
+  });
+  const mutation = useMutation({
+    mutationFn: ({ source, id, request }: Draft) => startRun(source, id, request),
+    onSuccess: ({ run_id }, { source }) => navigate(runPath(source, run_id)),
+    onSettled: () => { submitting.current = false; },
+  });
+  const chooseSource = (selected: Source) => {
+    setParams(selected === "live" ? { source: selected } : {}, { replace: true, preventScrollReset: true });
+    mutation.reset();
+  };
+  const request = register("request");
+  const liveUnavailable = source === "live" && settings.data?.live_configured === false;
+  const unknownSubmission = mutation.error instanceof ApiError && mutation.error.status === 0;
+  const retryDraft = mutation.variables;
+
+  return <section className="search-panel" aria-labelledby="search-title" id="search">
+    <div className="search-intro">
+      <div className="search-icon" aria-hidden="true"><Database size={21} strokeWidth={1.6} /></div>
+      <h2 id="search-title">Start a search</h2>
+      <p>Include the role and location. Add seniority or a time window if it matters.</p>
+    </div>
+    <form className="intake-form" noValidate onSubmit={handleSubmit((values) => {
+      if (submitting.current) return;
+      const parsed = requestSchema.safeParse(values.request);
+      if (!parsed.success) {
+        setError("request", { message: parsed.error.issues[0].message }, { shouldFocus: true });
+        return;
+      }
+      const previous = draft.current;
+      const active = previous?.source === source && previous.request === parsed.data
+        ? previous
+        : { id: crypto.randomUUID(), source, request: parsed.data };
+      draft.current = active;
+      submitting.current = true;
+      mutation.mutate(active);
+    })}>
+      <div className="field">
+        <label htmlFor="hiring-request">Hiring request</label>
+        <textarea className="control request-field" id="hiring-request" rows={2}
+          maxLength={4000} placeholder="e.g. Data Analyst, Austin, Texas"
+          disabled={mutation.isPending}
+          aria-invalid={Boolean(errors.request)}
+          aria-describedby={errors.request ? "request-error" : undefined}
+          {...request}
+          onChange={(event) => {
+            clearErrors("request");
+            request.onChange(event);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }} />
+        {errors.request && <span id="request-error" className="field-error" role="alert">{errors.request.message}</span>}
+      </div>
+      {source === "fixture" && <div className="examples">
+        <span>Try an example</span>
+        {examples.map((item) => <button key={item.request} className="example-button" type="button"
+          disabled={mutation.isPending} onClick={() => {
+            mutation.reset();
+            clearErrors("request");
+            setValue("request", item.request);
+            setFocus("request");
+          }}>{item.label}</button>)}
+      </div>}
+      <div className="intake-actions">
+        <fieldset className="sources" disabled={mutation.isPending}>
+          <legend>Data source</legend>
+          <div className="source-options">
+            <label className="source-option">
+              <input type="radio" className="sr-only" name="source" value="fixture"
+                checked={source === "fixture"} onChange={() => chooseSource("fixture")} />
+              <Database size={15} aria-hidden="true" /> Synthetic fixture
+            </label>
+            <label className="source-option">
+              <input type="radio" className="sr-only" name="source" value="live"
+                checked={source === "live"} onChange={() => chooseSource("live")} />
+              <Globe2 size={15} aria-hidden="true" /> Live providers
+            </label>
+          </div>
+        </fieldset>
+        <Button type="submit" variant="primary" className="start-button" disabled={mutation.isPending || liveUnavailable}>
+          {mutation.isPending ? "Starting search…" : "Start search"}
+          {mutation.isPending
+            ? <LoaderCircle className="spinner" size={17} aria-hidden="true" />
+            : <ArrowRight size={18} aria-hidden="true" />}
+        </Button>
+      </div>
+      {liveUnavailable && <Notice>{errorMessage("live_unavailable")}</Notice>}
+      {mutation.isError && <Notice error>
+        {errorMessage(mutation.error)}
+        {unknownSubmission && retryDraft && <Link className="text-link" to={runPath(retryDraft.source, retryDraft.id)}>
+          Check run status
+        </Link>}
+      </Notice>}
+    </form>
+  </section>;
+}

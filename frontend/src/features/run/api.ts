@@ -1,0 +1,19 @@
+import { queryOptions } from "@tanstack/react-query";
+import { apiRun, scoutJson } from "../../lib/api";
+import { acceptedSchema, type Source } from "../../lib/contracts";
+import { runViewSchema } from "./contracts";
+
+export const runQuery = (source: Source, id: string) => queryOptions({
+  queryKey: ["run", source, id],
+  queryFn: ({ signal }) => scoutJson(apiRun(source, id), runViewSchema, { signal }),
+  refetchInterval: (query) => query.state.data?.activity.active ? 650 : false,
+});
+
+export const runActions = {
+  resume: (source: Source, id: string, interrupt_id: string, answers: Record<string, string>) =>
+    scoutJson(apiRun(source, id) + "/resume", acceptedSchema, { body: { interrupt_id, answers } }),
+  cancel: (source: Source, id: string, interrupt_id: string) =>
+    scoutJson(apiRun(source, id) + "/cancel", acceptedSchema, { body: { interrupt_id } }),
+  recover: (source: Source, id: string) =>
+    scoutJson(apiRun(source, id) + "/recover", acceptedSchema, { body: {} }),
+};

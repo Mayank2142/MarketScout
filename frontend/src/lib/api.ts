@@ -1,0 +1,105 @@
+import { queryOptions } from "@tanstack/react-query";
+import type { ZodMiniType } from "zod/mini";
+import { acceptedSchema, errorSchema, settingsSchema, type Source } from "./contracts";
+
+const root = "/api/v1";
+
+export class ApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, status: number) {
+    super(code);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const messages: Record<string, string> = {
+  network: "The connection to Market Scout was lost. Check that the local server is running.",
+  timeout: "Market Scout took too long to reply. If you submitted a search, check its status before retrying.",
+  unexpected_response: "Market Scout returned an unexpected response. Refresh and try again.",
+  live_unavailable: "Live providers require server-side OpenAI and Adzuna credentials. You can still use the synthetic fixture.",
+  run_not_found: "No saved run matches that ID and data source.",
+  invalid_input: "Check the request, run ID or clarification answers and try again.",
+  invalid_request: "Enter a hiring request of up to 4,000 characters.",
+  invalid_answers: "Answer each clarification question to resume.",
+  stale_interrupt: "This clarification has already changed. The current run has been reloaded.",
+  run_in_progress: "Another action is running for this source. Wait for it to finish and try again.",
+  run_configuration_changed: "Restore the provider and model settings used to start this run.",
+  conflicting_request: "This run ID belongs to another request. Start a new search.",
+  checkpoint_missing_with_provider_activity: "This run has provider activity but no recoverable checkpoint.",
+  brief_not_available: "A brief has not been saved for this run.",
+  invalid_saved_brief: "The saved brief could not be read. Open a different run or start a new search.",
+  finding_not_found: "The selected finding is not in this brief.",
+  jobs_credentials: "Adzuna rejected the configured credentials.",
+  jobs_rate_limited: "The jobs provider rate-limited this run.",
+  intake_unavailable: "The model could not process the request.",
+  analysis_incomplete: "There is insufficient verified evidence to save a brief.",
+  storage_unavailable: "Local run storage is unavailable or uses an incompatible layout.",
+  action_failed: "The action stopped unexpectedly. Check the run status before retrying.",
+};
+
+export function errorMessage(error: unknown) {
+  const code = error instanceof ApiError ? error.code : typeof error === "string" ? error : "";
+  return Object.hasOwn(messages, code)
+    ? messages[code]
+    : "The request could not be completed. Check the run and try again.";
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+type FetchOptions = { body?: object; signal?: AbortSignal };
+
+export async function fetchScout<T>(
+  path: string, read: (response: Response) => Promise<T>, { body, signal }: FetchOptions = {},
+) {
+  const timeout = AbortSignal.timeout(12_000);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const request = body === undefined
+    ? { signal: combined }
+    : {
+        method: "POST", body: JSON.stringify(body), signal: combined,
+        headers: { "Content-Type": "application/json", "X-Scout-Request": "1" },
+      };
+
+  try {
+    const response = await fetch(root + path, request);
+    if (!response.ok) {
+      const problem = errorSchema.safeParse(await readJson(response));
+      throw new ApiError(problem.data?.error.code ?? "unexpected_response", response.status);
+    }
+    return await read(response);
+  } catch (error) {
+    if (signal?.aborted || error instanceof ApiError) throw error;
+    throw new ApiError(timeout.aborted ? "timeout" : "network", 0);
+  }
+}
+
+export function scoutJson<T>(path: string, schema: ZodMiniType<T>, options?: FetchOptions) {
+  return fetchScout(path, async (response) => {
+    const payload = schema.safeParse(await readJson(response));
+    if (!payload.success) throw new ApiError("unexpected_response", response.status);
+    return payload.data;
+  }, options);
+}
+
+export const apiRun = (source: Source, id: string) => `/${source}/runs/${encodeURIComponent(id)}`;
+export const runPath = (source: Source, id: string) => `/runs/${source}/${encodeURIComponent(id)}`;
+
+export const settingsQuery = queryOptions({
+  queryKey: ["settings"],
+  queryFn: ({ signal }) => scoutJson("/settings", settingsSchema, { signal }),
+  staleTime: 15_000,
+});
+
+export function startRun(source: Source, id: string, request: string) {
+  return scoutJson(`/${source}/runs`, acceptedSchema, { body: { run_id: id, request } });
+}

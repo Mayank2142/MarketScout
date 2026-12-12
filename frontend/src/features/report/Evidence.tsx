@@ -1,0 +1,107 @@
+import { useQuery } from "@tanstack/react-query";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { useState } from "react";
+import { Button } from "../../components/ui/button";
+import { Loading, Notice } from "../../components/ui/feedback";
+import { errorMessage } from "../../lib/api";
+import type { Source } from "../../lib/contracts";
+import { evidenceQuery } from "./api";
+import type { EvidencePosting, Finding } from "./contracts";
+import { payLabel, safeListing, utcDate } from "../../lib/presentation";
+
+const pageSize = 12;
+
+function EvidenceTable({ postings }: { postings: EvidencePosting[] }) {
+  const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState("recent");
+  const [page, setPage] = useState(1);
+  const search = filter.trim().toLocaleLowerCase();
+  const results = postings.filter(({ title, employer, posting_id }) =>
+    [title, employer, posting_id].some((item) => item?.toLocaleLowerCase().includes(search)));
+  results.sort((a, b) => sort === "employer"
+    ? (a.employer || "").localeCompare(b.employer || "") || a.posting_id.localeCompare(b.posting_id)
+    : (b.posted_at || "").localeCompare(a.posted_at || "") || a.posting_id.localeCompare(b.posting_id));
+  const pages = Math.max(1, Math.ceil(results.length / pageSize));
+  const showPay = postings.some((item) => item.pay);
+  const showSkills = postings.some((item) => item.verified_skills);
+
+  return <>
+    <div className="data-toolbar">
+      <label className="field evidence-search"><span>Search postings</span>
+        <span className="input-with-icon">
+          <Search size={16} aria-hidden="true" />
+          <input className="control" type="search" value={filter} placeholder="Title, employer, or ID"
+            onChange={(event) => { setFilter(event.target.value); setPage(1); }} />
+        </span>
+      </label>
+      <label className="field">Sort postings
+        <select className="control" value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }}>
+          <option value="recent">Most recent</option><option value="employer">Employer A–Z</option>
+        </select>
+      </label>
+    </div>
+    {!results.length ? <p className="empty-row">No postings match your search.</p> : <>
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Supporting postings table">
+        <table>
+          <thead><tr>
+            <th scope="col">Posting</th><th scope="col">Employer</th><th scope="col">Posted</th>
+            {showPay && <th scope="col">Annual midpoint</th>}
+            {showSkills && <th scope="col">Verified skills</th>}
+            <th scope="col">Source</th>
+          </tr></thead>
+          <tbody>{results.slice((page - 1) * pageSize, page * pageSize).map((item) => {
+            const url = safeListing(item.url);
+            return <tr key={item.posting_id}>
+              <td><strong>{item.title}</strong><span className="table-detail mono">{item.posting_id}</span></td>
+              <td>{item.employer || "Unknown"}</td><td className="mono nowrap">{utcDate(item.posted_at)}</td>
+              {showPay && <td>{item.pay ? payLabel(item.pay.currency, item.pay.annual_midpoint) : "Unavailable"}</td>}
+              {showSkills && <td>{item.verified_skills?.map((skill) => skill.label).join(", ") || "None verified"}</td>}
+              <td>{url ? <a className="listing-link" href={url} target="_blank" rel="noopener noreferrer">
+                Open listing <ArrowUpRight size={14} aria-hidden="true" />
+              </a> : <span className="table-detail">No listing URL</span>}</td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
+      <div className="pagination">
+        <span role="status">{results.length} {results.length === 1 ? "posting" : "postings"} · Page {page} of {pages}</span>
+        {pages > 1 && <div className="button-row">
+          <Button aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft size={16} aria-hidden="true" /></Button>
+          <Button aria-label="Next page" disabled={page >= pages} onClick={() => setPage(page + 1)}><ChevronRight size={16} aria-hidden="true" /></Button>
+        </div>}
+      </div>
+    </>}
+  </>;
+}
+
+function EvidenceDetail({ source, id, finding }: { source: Source; id: string; finding: Finding }) {
+  const query = useQuery(evidenceQuery(source, id, finding.id));
+  return <>
+    <p className="narrow-finding">{finding.statement}</p>
+    <p className="evidence-coverage">
+      <strong>{finding.support_count} of {finding.denominator}</strong> eligible postings · {finding.confidence} confidence
+    </p>
+    {finding.caveat && <p className="muted">{finding.caveat}</p>}
+    {query.isPending && <Loading label="Loading supporting postings…" />}
+    {query.isError && <Notice error>{errorMessage(query.error)} <Button variant="quiet" onClick={() => void query.refetch()}>Retry</Button></Notice>}
+    {query.data && (query.data.postings.length
+      ? <EvidenceTable postings={query.data.postings} />
+      : <p className="empty-row">This finding has no supporting postings.</p>)}
+  </>;
+}
+
+export function Evidence({ source, id, findings, selected, onSelect }: {
+  source: Source; id: string; findings: Finding[]; selected: string; onSelect: (id: string) => void;
+}) {
+  const finding = findings.find((item) => item.id === selected);
+  if (!finding) return <p className="empty-row">There are no findings to inspect.</p>;
+  return <div className="evidence-content">
+    <label className="field finding-select">
+      <span>Finding to inspect</span>
+      <select className="control" value={selected} onChange={(event) => onSelect(event.target.value)}>
+        {findings.map((item) => <option key={item.id} value={item.id}>{item.statement}</option>)}
+      </select>
+    </label>
+    <EvidenceDetail source={source} id={id} finding={finding} key={finding.id} />
+  </div>;
+}
