@@ -141,3 +141,71 @@ def test_shared_origin_and_namespace_keep_local_data_private(tmp_path):
         _login(client, key)
         assert client.get(RUNS + "/" + run_id).status_code == 404
         assert client.get(LIBRARY).json() == {"items": [], "next_cursor": None}
+
+
+def test_pre_checkpoint_admission_and_quota_are_atomic_and_recoverable_by_owner(tmp_path, monkeypatch):
+    accounts = Accounts(tmp_path / "shared" / "accounts.db")
+    key = accounts.issue_key("operator")
+    other_key = accounts.issue_key("other")
+    shared = SharedConfig(ORIGIN, runs_per_day=1)
+    run_id = str(uuid4())
+    request = {"run_id": run_id, "request": "Engineer, Texas"}
+    path = RUNS + "/" + run_id
+
+    def cannot_dispatch(*_):
+        raise RuntimeError("Worker exited before dispatch")
+
+    with TestClient(create_app(tmp_path, shared=shared), base_url=ORIGIN) as first:
+        _login(first, key)
+        monkeypatch.setattr(first.app.state.scout._executor, "submit", cannot_dispatch)
+        assert first.post(RUNS, json=request, headers=HEADERS).status_code == 202
+        assert accounts.owner_of("fixture", run_id) == "operator"
+        token = first.cookies[SESSION_COOKIE]
+        with accounts.connect() as db:
+            assert db.execute("SELECT used FROM daily_usage WHERE category='run'").fetchall() == [(1,)]
+            assert db.execute("SELECT run_id FROM pending_actions").fetchall() == [(run_id,)]
+
+    app = create_app(tmp_path, shared=shared)
+    with TestClient(app, base_url=ORIGIN) as owner, closing(TestClient(app, base_url=ORIGIN)) as other:
+        owner.cookies.set(SESSION_COOKIE, token)
+        _login(other, other_key)
+        assert owner.get(path).json()["activity"]["recoverable"]
+        assert other.get(path).status_code == 404
+        assert other.post(path + "/recover", json={}, headers=HEADERS).status_code == 404
+        response = owner.post(RUNS, json={**request, "run_id": str(uuid4())}, headers=HEADERS)
+        assert response.status_code == 429
+        assert owner.post(path + "/recover", json={}, headers=HEADERS).status_code == 202
+        assert _wait(owner, path)["status"] == "waiting_input"
+        paused = LIBRARY + "?view=needs_input"
+        assert [item["run_id"] for item in owner.get(paused).json()["items"]] == [run_id]
+        assert other.get(paused).json()["items"] == []
+
+
+def test_workspace_provider_caps_cover_runs_and_questions_across_restarts(tmp_path):
+    accounts = Accounts(tmp_path / "accounts.db")
+    accounts.issue_key("alice")
+    accounts.issue_key("bob")
+    config = SharedConfig(ORIGIN, jobs_calls_per_day=1, model_calls_per_day=2)
+    path = tmp_path / "evidence.db"
+    store = EvidenceStore(path, reserve_outbound=lambda service: accounts.reserve_provider_call(service, config))
+    for run in ("a", "b"):
+        store.start(run, {})
+
+    assert store.begin_call("a", "jobs:0", "jobs", 4)
+    assert not store.begin_call("a", "jobs:0", "jobs", 4)
+    assert not store.begin_call("b", "jobs:0", "jobs", 4)
+    assert store.usage("b")["jobs_calls"] == 0
+    assert store.begin_call("b", "model:0", "model", 4)
+    assert accounts.reserve_question("alice", 2, workspace_model_cap=config.model_calls_per_day)
+
+    restarted = Accounts(accounts.path)
+    assert not restarted.reserve_question("bob", 2, workspace_model_cap=config.model_calls_per_day)
+    store = EvidenceStore(path, reserve_outbound=lambda service: restarted.reserve_provider_call(service, config))
+    assert not store.begin_call("a", "model:0", "model", 4)
+    with restarted.connect() as db:
+        assert db.execute("SELECT service,used FROM workspace_provider_usage ORDER BY service").fetchall() == [
+            ("jobs", 1), ("model", 2),
+        ]
+        assert db.execute("SELECT account,used FROM daily_usage WHERE category='ai_question'").fetchall() == [
+            ("alice", 1),
+        ]

@@ -1,0 +1,51 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PYTHON_DOTENV_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.14"
+          enable-cache: true
+      - name: Install locked Python dependencies
+        run: uv sync --locked --python 3.11
+      - name: Check Python and saved-data evaluation
+        run: |
+          uv run --locked --no-sync ruff check src tests
+          uv run --locked --no-sync pytest -q -m "not live"
+          uv run --locked --no-sync python -m scout.evaluate_questions
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Check and build the locked frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run fonts
+          npm run lint
+          npm test
+          npm run build
+      - name: Check browser workflows with fixtures
+        working-directory: frontend
+        env:
+          SCOUT_BROWSER_CHANNEL: bundled
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e

@@ -7,7 +7,7 @@ import { Loading, Notice } from "../components/ui/feedback";
 import { briefQuery } from "../features/report/api";
 import type { MarketBrief } from "../features/report/contracts";
 import { briefKey, parseBriefKey, type BriefRef } from "../features/report/library";
-import { compareReports, payBenchmark, searchWindows } from "../features/report/marketData";
+import { compareReports, payBenchmark, searchStopLabel, searchWindows } from "../features/report/marketData";
 import { errorMessage, runPath } from "../lib/api";
 import { int, payLabel, percent, utcDate } from "../lib/presentation";
 import "../styles/library.css";
@@ -25,12 +25,15 @@ function Snapshot({ report, entry }: { report: MarketBrief; entry: BriefRef }) {
       <div><dt>Source</dt><dd>{entry.source === "fixture" ? "Synthetic fixture" : report.run_notes.provider}</dd></div>
       <div><dt>Captured (UTC)</dt><dd>{utcDate(report.run_notes.as_of_utc)}</dd></div>
       <div><dt>Search windows</dt><dd>{windows.length ? windows.join(", ") + " days" : "Unavailable"}</dd></div>
+      <div><dt>Search stopped</dt><dd>{searchStopLabel(report)}</dd></div>
+      <div><dt>Postings reviewed</dt><dd>{int.format(report.run_notes.analysed_ads)}</dd></div>
       <div><dt>Relevant postings</dt><dd>{int.format(report.run_notes.accepted_ads)}</dd></div>
       <div><dt>Pay disclosure</dt><dd>{disclosure?.value == null ? "Unavailable" : percent.format(disclosure.value)}
         {disclosure && <small>{int.format(disclosure.support_count)} of {int.format(disclosure.denominator)} postings</small>}
       </dd></div>
       <div><dt>Median annual pay</dt><dd>{pay.usable ? payLabel(pay.band?.currency ?? null, pay.median?.value ?? null) : "Insufficient sample"}
-        <small>{int.format(pay.observations)} comparable {pay.observations === 1 ? "posting" : "postings"}</small>
+        <small>{pay.coverageLabel}</small>
+        {pay.directional && <small>Directional estimate</small>}
       </dd></div>
       <div><dt>Top skills</dt><dd>{report.recommendations.skills.join(", ") || "Unavailable"}</dd></div>
     </dl>
@@ -58,13 +61,15 @@ function Comparison({ left, right }: { left: BriefRef; right: BriefRef }) {
       {result.blockers.length > 0 && <ul>{result.blockers.map((item) => <li key={item}>{item}</li>)}</ul>}
       <dl className="compare-fields">
         <div><dt>Median annual pay</dt><dd>{median === null
-          ? <><strong>Unavailable</strong><small>{result.payBlockers.join(" · ")}</small></>
+          ? <><strong>Unavailable</strong>{result.payBlockers.filter((item) => !result.blockers.includes(item))
+            .map((item) => <small key={item}>{item}</small>)}</>
           : <strong>{median > 0 ? "+" : median < 0 ? "−" : ""}{payLabel(currency, Math.abs(median))} in {second.data.scope.location} versus {first.data.scope.location}</strong>}
         </dd></div>
-        <div><dt>Pay disclosure</dt><dd>{disclosure === null ? "Unavailable"
+        <div><dt>Pay disclosure</dt><dd>{disclosure === null
+          ? <><strong>Unavailable</strong>{result.disclosureBlockers.map((item) => <small key={item}>{item}</small>)}</>
           : (disclosure * 100).toLocaleString("en-US", { maximumFractionDigits: 1, signDisplay: "exceptZero" }) + " percentage points in the second brief"}</dd></div>
       </dl>
-      <p className="muted">Posting counts describe each observed search sample. Coverage, filters, and stopping rules can affect the counts.</p>
+      <p className="muted">Differences describe the observed samples. They can reflect which employers posted and disclosed pay.</p>
     </section>
   </>;
 }

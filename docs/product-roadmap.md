@@ -13,13 +13,13 @@ Public app hosting, trend analytics and production operating checks are future s
 | Order | Feature | Implementation and acceptance criteria |
 | --- | --- | --- |
 | Complete locally | **Evidence-backed brief assistant** | Accept questions about one saved brief. Display findings, their caveats, and a clear response when evidence is insufficient. Every cited finding must belong to the requested run. |
-| Complete locally | **Saved-brief library** | Search completed and partial briefs by role, location or run ID, filter by source, and page through saved results. |
-| Complete locally | **Compare markets** | Inspect the demand sample, advertised pay and skills side by side. Show differences for compatible inputs and explain where the inputs differ. |
+| Complete locally | **Saved-brief library** | Search and page through reports or runs awaiting clarification. Filter by data source and reopen paused runs directly. |
+| Complete locally | **Compare markets** | Inspect the sample, pay coverage, search stop reasons and skills side by side. Gate numeric differences on comparable search execution and sufficient evidence. |
 | 4 | **Pay and evidence explorer** | Add disclosure coverage, a pay-distribution chart, classifications such as required and preferred skills, and a compact source drawer. Keep sample sizes, qualifications, and a table available alongside every chart. Only disclose figures that meet the corresponding evidence thresholds. |
 | 5 | **Editable search plan** | Let the user review the resolved title, region, timeframe, seniority, and constraints before running or widening a search. Allow tracked edits and preserve the original and approved scopes in the run. |
 | 6 | **Trend snapshots and watchlists** | Compare repeated searches with the same approved scope. Label the source, capture date, and observed sample coverage. Leave gaps when a snapshot failed or is missing. Refreshes count against the provider budget, and alerts require explicit opt-in. |
 | 7 | **AI-generated hiring brief draft** | Produce an editable job brief or stakeholder memo using saved titles, verified skills, and stated limitations. Show the source for each factual block and keep the draft separate from the measured brief. Add CSV and printable PDF exports when users need them. |
-| Pilot implemented | **Shared workspace** | Sign in with a provisioned access key. Scope routes and library results by owner. Persist per-account quotas. Validate the deployment proxy, backups, retention and expected load before onboarding. |
+| Pilot implemented | **Shared workspace** | Sign in with a provisioned access key. Scope routes and library results by owner. Persist accepted actions and both account and workspace allowances. Validate the deployment proxy, backups, retention and expected load before onboarding. |
 
 ## Brief assistant contract
 

@@ -1,9 +1,13 @@
-"""Read a searchable, paginated projection of saved briefs."""
+"""Read owner-scoped pages of saved briefs and pending clarifications."""
 
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
+from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import ValidationError
 
 from .contracts import Contract
@@ -14,11 +18,11 @@ from .service import ServiceError
 class LibraryItem(Contract):
     run_id: UUID
     created_utc: str
-    as_of_utc: str
+    as_of_utc: str | None
     role: str
     location: str
-    status: Literal["complete", "partial"]
-    accepted_ads: int
+    status: Literal["complete", "partial", "waiting_input"]
+    accepted_ads: int | None
 
 
 class LibraryPage(Contract):
@@ -37,6 +41,13 @@ def _cursor(value: str | None) -> tuple[str, str]:
         return parsed.astimezone(UTC).isoformat(timespec="seconds"), str(UUID(run_id))
     except ValueError:
         raise ServiceError("invalid_input") from None
+
+
+def _page(items: list[LibraryItem], limit: int) -> LibraryPage:
+    if len(items) > limit:
+        last = items[limit - 1]
+        return LibraryPage(items=items[:limit], next_cursor=f"{last.created_utc}|{last.run_id}")
+    return LibraryPage(items=items)
 
 
 def list_briefs(
@@ -79,10 +90,59 @@ def list_briefs(
             },
         ).fetchall()
     try:
-        items = [LibraryItem.model_validate(dict(row)) for row in rows[:limit]]
+        items = [LibraryItem.model_validate(dict(row)) for row in rows]
     except ValidationError:
         raise ServiceError("invalid_saved_brief") from None
-    if len(rows) > limit:
-        last = items[-1]
-        return LibraryPage(items=items, next_cursor=f"{last.created_utc}|{last.run_id}")
-    return LibraryPage(items=items)
+    return _page(items, limit)
+
+
+def list_needs_input(
+    store: EvidenceStore | None, checkpoint_path: Path, *, query: str, limit: int,
+    before: str | None, owned_runs: list[str] | None = None,
+) -> LibraryPage:
+    created, ident = _cursor(before)
+    if store is None or owned_runs == [] or not checkpoint_path.is_file():
+        return LibraryPage(items=[])
+    needle = query.strip().casefold()
+    uri = checkpoint_path.resolve().as_uri() + "?mode=ro"
+    with store.connect() as db, closing(sqlite3.connect(uri, uri=True, timeout=5)) as checkpoints:
+        if checkpoints.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('checkpoints','writes')",
+        ).fetchone()[0] != 2:
+            # The worker may have opened a new file before the first checkpoint.
+            return LibraryPage(items=[])
+        saver = SqliteSaver(checkpoints)
+        candidates = db.execute(
+            """
+            SELECT run_id, created_utc FROM runs
+            WHERE brief_json IS NULL
+              AND (:created = '' OR (created_utc, run_id) < (:created, :run_id))
+              AND (:owned IS NULL OR run_id IN (SELECT value FROM json_each(:owned)))
+            ORDER BY created_utc DESC, run_id DESC
+            """,
+            {"created": created, "run_id": ident,
+             "owned": serialize(owned_runs) if owned_runs is not None else None},
+        )
+        items = []
+        for run_id, created_utc in candidates:
+            checkpoint = saver.get_tuple({"configurable": {"thread_id": run_id}})
+            if checkpoint is None or not any(
+                channel == "__interrupt__" for _, channel, _ in checkpoint.pending_writes or []
+            ):
+                continue
+            state = checkpoint.checkpoint["channel_values"]
+            if state.get("status") != "waiting_input":
+                continue
+            scope = state.get("scope") or {}
+            raw = " ".join(state.get("raw_request", "").split())
+            role = scope.get("role") or raw[:180] or "Hiring request"
+            place = scope.get("location") or ""
+            if needle not in f"{role} {place} {raw} {run_id}".casefold():
+                continue
+            items.append(LibraryItem(
+                run_id=run_id, created_utc=created_utc, as_of_utc=None, role=role,
+                location=place, status="waiting_input", accepted_ads=None,
+            ))
+            if len(items) > limit:
+                break
+    return _page(items, limit)

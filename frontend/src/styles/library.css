@@ -4,6 +4,7 @@
 .library-head p { margin-block: 8px 4px; color: var(--quiet); }
 .library-panel { --list-pad: clamp(15px, 3.1vw, 40px); overflow: clip; min-width: 0; }
 .library-tools { padding: var(--list-pad); display: grid; gap: 14px; border-bottom: 1px solid var(--line); }
+.library-views { display: flex; gap: 8px; flex-wrap: wrap; }
 .library-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 225px) auto; align-items: end; gap: 9px; }
 .compare-selection { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .compare-selection ul { display: flex; flex-wrap: wrap; min-width: 0; gap: 5px; }

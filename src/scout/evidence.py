@@ -2,7 +2,7 @@ import hashlib
 import json
 import sqlite3
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -42,8 +42,9 @@ def _layout(db: sqlite3.Connection) -> dict[str, str]:
 
 
 class EvidenceStore:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, reserve_outbound: Callable[[str], bool] | None = None):
         self.path = path
+        self._reserve_outbound = reserve_outbound
         path.parent.mkdir(parents=True, exist_ok=True)
         ddl = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
         with self.connect() as db:
@@ -121,11 +122,15 @@ class EvidenceStore:
             ).fetchone()[0]
             if total >= cap:
                 return False
-            return bool(db.execute(
+            reserved = bool(db.execute(
                 "INSERT INTO api_calls(run_id,call_key,service,started_utc) "
                 "VALUES (?,?,?,?) ON CONFLICT(run_id,call_key) DO NOTHING",
                 (run_id, call_key, service, utc_now()),
             ).rowcount)
+            if reserved and self._reserve_outbound is not None and not self._reserve_outbound(service):
+                db.rollback()
+                return False
+            return reserved
 
     @staticmethod
     def _finish(db, run_id, call_key, outcome, receipt):

@@ -31,14 +31,20 @@ An authenticated account can list, inspect, resume, export, and compare only run
 | `SCOUT_SHARED_RUNS_PER_DAY` | 20 | New fixture and live runs per account |
 | `SCOUT_SHARED_LIVE_RUNS_PER_DAY` | 4 | New live runs per account, within the total allowance |
 | `SCOUT_SHARED_AI_PER_DAY` | 10 | Model question attempts per account |
+| `SCOUT_SHARED_JOBS_CALLS_PER_DAY` | 50 | Adzuna call attempts across the workspace |
+| `SCOUT_SHARED_MODEL_CALLS_PER_DAY` | 120 | OpenAI call attempts across the workspace, including brief questions |
 | `SCOUT_SHARED_LIVE` | 0 | Set to `1` when the account permits shared live use |
 
-Allowances reset at midnight UTC and persist across restarts. A retry of the same run ID and request keeps the original admission. Existing per-run provider caps still apply during resume and recovery. These limits count admitted operations and model attempts. The provider account remains responsible for billed usage.
+Allowances reset at midnight UTC and persist across restarts. A retry of the same run ID and request keeps the original admission. Each live provider attempt requires a workspace slot and the applicable per-run or per-account slot. A dispatched failure or a process exit around dispatch can consume a slot. Synthetic fixture work stays outside provider allowances. Provider billing and client activity outside this shared process have their own limits.
 
 Live mode is disabled by default. Confirm actual provider limits and terms before enabling it for a team. [Adzuna API terms](https://developer.adzuna.com/docs/terms_of_service)
 
+## Recover an accepted action
+
+The HTTP worker stores each accepted start, resume, cancel or recovery action in `accounts.db` alongside shared ownership and admission quotas. Open the run's URL after a restart and choose **Recover run**. An accepted start can be recovered even before its first graph checkpoint. Recovery reuses the same run ID and the saved provider receipts. Settling an action removes its payload from the pending journal. The **Needs input** library shows runs paused for clarification and scopes them to the signed-in account.
+
 ## Operations
 
-- Back up the entire shared directory as a consistent set, including account data, evidence and checkpoints. Test restoring it on an isolated host. Set retention and deletion procedures before onboarding users.
+- Back up the entire shared directory as a consistent set, including the account database with its action journal, evidence and checkpoints. Test restoring it on an isolated host. Set retention and deletion procedures before onboarding users.
 - Configure proxy rate limits and session auditing for the deployment. Track storage growth, provider usage and service availability with the safe outcome codes and counters.
 - Test the intended proxy and TLS configuration, browser sign-in, recovery and representative concurrent use before opening access. The local checks exercise HTTPS session handling, cross-account denial, atomic quotas and restart behavior.

@@ -45,6 +45,12 @@ CREATE TABLE IF NOT EXISTS daily_usage (
     used INTEGER NOT NULL CHECK (used > 0),
     PRIMARY KEY (day,account,category)
 );
+CREATE TABLE IF NOT EXISTS workspace_provider_usage (
+    day TEXT NOT NULL,
+    service TEXT NOT NULL CHECK (service IN ('jobs','model')),
+    used INTEGER NOT NULL CHECK (used > 0),
+    PRIMARY KEY (day,service)
+);
 """
 
 
@@ -61,6 +67,8 @@ class SharedConfig:
     runs_per_day: int = 20
     live_runs_per_day: int = 4
     ai_questions_per_day: int = 10
+    jobs_calls_per_day: int = 50
+    model_calls_per_day: int = 120
 
     def __post_init__(self):
         url = urlsplit(self.origin)
@@ -69,7 +77,10 @@ class SharedConfig:
                 or not self.origin.isascii()):
             raise ValueError("Use an exact HTTPS origin for SCOUT_SHARED_ORIGIN.")
         # Accessing port also validates its format and range.
-        if url.port == 0 or min(self.runs_per_day, self.live_runs_per_day, self.ai_questions_per_day) < 1:
+        if url.port == 0 or min(
+            self.runs_per_day, self.live_runs_per_day, self.ai_questions_per_day,
+            self.jobs_calls_per_day, self.model_calls_per_day,
+        ) < 1:
             raise ValueError("Shared ports and allowances must be positive.")
 
     @property
@@ -86,12 +97,14 @@ class SharedConfig:
             runs_per_day=int(os.environ.get("SCOUT_SHARED_RUNS_PER_DAY", "20")),
             live_runs_per_day=int(os.environ.get("SCOUT_SHARED_LIVE_RUNS_PER_DAY", "4")),
             ai_questions_per_day=int(os.environ.get("SCOUT_SHARED_AI_PER_DAY", "10")),
+            jobs_calls_per_day=int(os.environ.get("SCOUT_SHARED_JOBS_CALLS_PER_DAY", "50")),
+            model_calls_per_day=int(os.environ.get("SCOUT_SHARED_MODEL_CALLS_PER_DAY", "120")),
         )
 
 
 @contextmanager
-def single_shared_worker(directory: Path):
-    """Hold an OS file lock for the lifespan of the shared graph worker."""
+def single_web_worker(directory: Path):
+    """Hold an OS file lock for the lifespan of the HTTP graph worker."""
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / "worker.lock").open("a+b") as lease:
         if lease.tell() == 0:
@@ -106,7 +119,7 @@ def single_shared_worker(directory: Path):
                 import fcntl
                 fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise RuntimeError("A shared Market Scout worker already owns this data directory.") from None
+            raise RuntimeError("A Market Scout web worker already owns this data directory.") from None
         # Closing the descriptor releases the lock, including after process failure.
         yield
 
@@ -225,33 +238,58 @@ class Accounts:
     ) -> None:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            if not db.execute("SELECT 1 FROM accounts WHERE name=? AND enabled=1", (name,)).fetchone():
-                raise SharedError("signin_required", 401)
-            existing = db.execute(
-                "SELECT account,request_digest FROM owned_runs WHERE source=? AND run_id=?",
-                (source, run_id),
-            ).fetchone()
-            if existing:
-                if existing[0] != name:
-                    raise SharedError("run_not_found", 404)
-                if existing[1] != request_digest:
-                    raise SharedError("conflicting_request", 409)
-                return
-            if evidence_exists:
-                raise SharedError("run_not_found", 404)
-            day = datetime.now(UTC).date().isoformat()
-            if not self._charge(db, name, day, "run", config.runs_per_day):
-                raise SharedError("daily_run_limit", 429)
-            if source == "live" and not self._charge(db, name, day, "live_run", config.live_runs_per_day):
-                raise SharedError("daily_live_limit", 429)
-            db.execute("INSERT INTO owned_runs VALUES (?,?,?,?)", (source, run_id, name, request_digest))
+            self.claim_run_in(db, name, source, run_id, request_digest, config, evidence_exists=evidence_exists)
 
-    def reserve_question(self, name: str, cap: int) -> bool:
+    def claim_run_in(
+        self, db: sqlite3.Connection, name: str, source: str, run_id: str, request_digest: str,
+        config: SharedConfig, *, evidence_exists: bool,
+    ) -> None:
+        """Claim ownership in the same transaction as the HTTP action journal."""
+        if not db.execute("SELECT 1 FROM accounts WHERE name=? AND enabled=1", (name,)).fetchone():
+            raise SharedError("signin_required", 401)
+        existing = db.execute(
+            "SELECT account,request_digest FROM owned_runs WHERE source=? AND run_id=?", (source, run_id),
+        ).fetchone()
+        if existing:
+            if existing[0] != name:
+                raise SharedError("run_not_found", 404)
+            if existing[1] != request_digest:
+                raise SharedError("conflicting_request", 409)
+            return
+        if evidence_exists:
+            raise SharedError("run_not_found", 404)
+        day = datetime.now(UTC).date().isoformat()
+        if not self._charge(db, name, day, "run", config.runs_per_day):
+            raise SharedError("daily_run_limit", 429)
+        if source == "live" and not self._charge(db, name, day, "live_run", config.live_runs_per_day):
+            raise SharedError("daily_live_limit", 429)
+        db.execute("INSERT INTO owned_runs VALUES (?,?,?,?)", (source, run_id, name, request_digest))
+
+    @staticmethod
+    def _charge_provider(db: sqlite3.Connection, day: str, service: str, cap: int) -> bool:
+        return bool(db.execute(
+            "INSERT INTO workspace_provider_usage VALUES (?,?,1) "
+            "ON CONFLICT(day,service) DO UPDATE SET used=used+1 WHERE used < ?",
+            (day, service, cap),
+        ).rowcount)
+
+    def reserve_provider_call(self, service: str, config: SharedConfig) -> bool:
+        cap = {"jobs": config.jobs_calls_per_day, "model": config.model_calls_per_day}[service]
+        with self.connect() as db:
+            return self._charge_provider(db, datetime.now(UTC).date().isoformat(), service, cap)
+
+    def reserve_question(self, name: str, cap: int, *, workspace_model_cap: int | None = None) -> bool:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM accounts WHERE name=? AND enabled=1", (name,)).fetchone():
                 return False
-            return self._charge(db, name, datetime.now(UTC).date().isoformat(), "ai_question", cap)
+            day = datetime.now(UTC).date().isoformat()
+            if not self._charge(db, name, day, "ai_question", cap):
+                return False
+            if workspace_model_cap is not None and not self._charge_provider(db, day, "model", workspace_model_cap):
+                db.rollback()
+                return False
+            return True
 
 
 def main(argv: list[str] | None = None) -> int:

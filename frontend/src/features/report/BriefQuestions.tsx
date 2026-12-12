@@ -21,15 +21,17 @@ const fallbackMessages = {
   busy: "Another AI question is in progress. Showing results from the saved brief.",
   limit: "The AI question limit was reached. Questions can still use the saved brief.",
 };
+const payDistribution = new Set(["pay_median", "pay_q1", "pay_q3"]);
 
-function AnswerFinding({ finding, multiple, onInspect }: {
-  finding: Finding; multiple: boolean; onInspect: (id: string) => void;
+function AnswerFinding({ finding, multiple, directional, onInspect }: {
+  finding: Finding; multiple: boolean; directional: boolean; onInspect: (id: string) => void;
 }) {
   const action = finding.posting_ids.length ? "View supporting postings" : "View finding details";
   return <div className="brief-answer-body">
     <p className="brief-answer-statement">{finding.statement}</p>
     <p className="brief-answer-support">
       {int.format(finding.support_count)} of {int.format(finding.denominator)} eligible postings · {finding.confidence} confidence
+      {directional && " · Directional estimate"}
     </p>
     <p className="brief-answer-note">{finding.window}</p>
     {finding.caveat && <p className="brief-answer-note">{finding.caveat}</p>}
@@ -67,11 +69,11 @@ export function BriefQuestions({ report, source, onInspect }: {
   const findingIds = preset ? [preset.id] : result?.finding_ids ?? [];
   const pay = payBenchmark(report);
   const answers = findingIds.flatMap((id) => {
-    if (!pay.usable && ["pay_median", "pay_q1", "pay_q3"].includes(id)) return [];
+    if (!pay.usable && payDistribution.has(id)) return [];
     return report.insights.find((item) => item.id === id) ?? [];
   });
   const empty = preset?.id === "pay_median" && !pay.usable
-    ? String(pay.observations) + " comparable pay observations. The benchmark requires at least " + MIN_PAY_OBSERVATIONS + "."
+    ? `${pay.coverageLabel}. An annual benchmark requires at least ${MIN_PAY_OBSERVATIONS} comparable postings.`
     : preset?.empty ?? "The saved brief has insufficient evidence to answer this question.";
   const error = request.error instanceof ApiError && request.error.code === "timeout"
     ? "The question took too long. Try again or choose a suggested question." : errorMessage(request.error);
@@ -116,7 +118,7 @@ export function BriefQuestions({ report, source, onInspect }: {
           </p>}
         </div>
         {answers.map((finding) => <AnswerFinding key={finding.id} finding={finding} multiple={answers.length > 1}
-          onInspect={onInspect} />)}
+          directional={pay.directional && payDistribution.has(finding.id)} onInspect={onInspect} />)}
       </>}
     </div>
   </section>;

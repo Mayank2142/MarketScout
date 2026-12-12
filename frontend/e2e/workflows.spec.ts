@@ -22,6 +22,8 @@ test("runs fixture search, inspects evidence, exports both formats, reopens the 
   const id = await start(page, /Data Analyst · Austin/);
   await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
   await expect(page.getByText("USD 65,000", { exact: true })).toBeVisible();
+  await expect(page.getByText("6 of 6 relevant postings with comparable pay (100%)", { exact: true })).toBeVisible();
+  await expect(page.getByText("Directional estimate", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Hiring outlook" })).toBeVisible();
   await expect(page.getByText("Unassessed", { exact: true })).toBeVisible();
   const chart = page.getByRole("group", { name: "Skills in reviewed snippets" });
@@ -96,23 +98,27 @@ test("finds saved briefs and compares them without surfacing a sparse median", a
   await page.getByRole("link", { name: "Compare briefs" }).click();
   await expect(page.getByRole("heading", { name: "Compare briefs" })).toBeVisible();
   await expect(page.getByText("Insufficient comparable pay observations", { exact: true })).toBeVisible();
+  await expect(page.getByText("Search stopped", { exact: true })).toHaveCount(2);
   await expect(page.getByRole("link", { name: "Open brief" })).toHaveCount(2);
   await checkAccess(page);
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
-test("resumes a saved clarification after reopening and preserves the run ID", async ({ page }) => {
+test("finds a paused run in the library and resumes it on the same ID", async ({ page }) => {
   const id = await start(page, /Engineer · Texas/);
   await expect(page.getByRole("heading", { name: "Clarify your request" })).toBeVisible();
   await checkAccess(page);
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open saved run" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
+  await page.getByRole("link", { name: "Saved briefs" }).click();
+  await page.getByRole("button", { name: "Needs input" }).click();
+  const search = page.getByRole("searchbox", { name: "Find a paused run" });
+  await search.fill(id);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const rows = page.getByRole("list", { name: "Matching runs" });
+  await expect(rows.getByRole("link")).toHaveAttribute("href", `/runs/fixture/${id}`);
+  await expect(rows.getByRole("checkbox")).toHaveCount(0);
   await checkAccess(page);
-  await dialog.getByLabel("Run ID").fill(id);
-  await dialog.getByRole("button", { name: "Open run" }).click();
+  await rows.getByRole("link").click();
   await expect(page.getByRole("heading", { name: "Clarify your request" })).toBeVisible();
   const first = page.getByRole("textbox", { name: /engineering discipline/ });
   await first.fill("Mechanical engineer");
@@ -124,6 +130,27 @@ test("resumes a saved clarification after reopening and preserves the run ID", a
   await expect(page).toHaveURL(new RegExp(`/runs/fixture/${id}$`));
   await page.getByRole("tab", { name: "Run notes" }).click();
   await expect(page.getByRole("heading", { name: "Clarification", exact: true })).toBeVisible();
+});
+
+test("offers recovery for a saved action before the first checkpoint", async ({ page }) => {
+  const id = "9b6a68d7-7670-401a-bf26-84d6dfc387bc";
+  const endpoint = `**/api/v1/fixture/runs/${id}`;
+  let recovered = false;
+  await page.route(endpoint, (route) => route.fulfill({ json: {
+    run: null,
+    read_only: false,
+    activity: { active: recovered, recoverable: !recovered, operation: "start", events: [], error_code: null },
+  } }));
+  await page.route(endpoint + "/recover", (route) => {
+    expect(route.request().method()).toBe("POST");
+    recovered = true;
+    return route.fulfill({ status: 202, json: { run_id: id } });
+  });
+  await page.goto(`/runs/fixture/${id}`);
+  await expect(page.getByText("Your action was saved and is waiting to continue.")).toBeVisible();
+  await page.getByRole("button", { name: "Recover run" }).click();
+  await expect(page.getByRole("heading", { name: "Search in progress" })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/runs/fixture/${id}$`));
 });
 
 test("cancels a pending run and handles invalid and unknown IDs", async ({ page }) => {

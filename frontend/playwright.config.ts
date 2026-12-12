@@ -10,17 +10,18 @@ const port = Number(process.env.SCOUT_TEST_PORT ?? 8719);
 const baseURL = `http://127.0.0.1:${port}`;
 const engine = process.env.SCOUT_TEST_BROWSER;
 const otherEngine = engine === "firefox" || engine === "webkit" ? engine : undefined;
+const channel = process.env.SCOUT_BROWSER_CHANNEL || "chrome";
 
 export default defineConfig({
   testDir: "./e2e",
-  outputDir: `../output/playwright/test-results/${otherEngine ?? "chrome"}`,
+  outputDir: `../output/playwright/test-results/${otherEngine ?? channel}`,
   workers: 1,
   timeout: 45_000,
   expect: { timeout: 10_000 },
   use: {
     baseURL,
     browserName: otherEngine ?? "chromium",
-    channel: otherEngine ? undefined : process.env.SCOUT_BROWSER_CHANNEL || "chrome",
+    channel: otherEngine || channel === "bundled" ? undefined : channel,
     launchOptions: otherEngine ? undefined : { args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] },
     reducedMotion: "reduce",
     screenshot: "only-on-failure",

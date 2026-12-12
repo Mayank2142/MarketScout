@@ -8,9 +8,9 @@ Talent Market Scout turns a hiring request into a saved market brief backed by j
 
 ## What you can do
 
-- **Start, clarify, and resume a market search.** Enter a role and location in plain language. An ambiguous request pauses before retrieval, and the saved checkpoint resumes with the same run ID.
-- **Inspect and export a brief.** Follow findings back to postings, sample sizes, confidence and caveats. Download the stored report in Markdown or JSON. Advertised pay benchmarks require five comparable annual observations in one currency.
-- **Find and compare earlier research.** Search completed and partial briefs by role, location or run ID. Open two side by side and see which figures support a direct comparison.
+- **Start, clarify, and resume a market search.** An ambiguous request pauses before retrieval. Open it from **Saved briefs → Needs input** and continue on the same run ID. Recover an accepted browser action from its run page after a server restart.
+- **Inspect and export a brief.** Follow findings back to postings, sample sizes, confidence and caveats. Download the report in Markdown or JSON. The dashboard shows comparable pay coverage next to the median and labels small or partial estimates directional.
+- **Find and compare earlier research.** Search completed and partial briefs by role, location or run ID. See why each search stopped and which figures support a direct comparison.
 - **Ask the brief a question.** Get answers from saved findings with links to evidence. Live briefs offer optional OpenAI-assisted selection of relevant findings.
 - **Explore the interface in 3D.** The desktop instrument has separate Demand, Pay and Skills layers. Reports also have data-driven coverage tiles that open the matching evidence. Mobile, reduced-motion and non-WebGL browsers use a static hero.
 - **Choose an operating mode.** Use synthetic fixtures locally, configure live providers for private research, or enable the single-host shared workspace with accounts, run ownership and daily allowances.
@@ -59,17 +59,19 @@ Copy [`.env.example`](.env.example) to a private `.env` for live searches. Set t
 | `SCOUT_DATA_DIR` | Optional web data directory. Live runs use the parent folder, and fixture runs use its `search-fixtures/` subfolder. |
 | `SCOUT_SHARED_ORIGIN` | Enables shared mode at an exact HTTPS origin. See the [shared workspace setup](docs/shared-workspace.md) for account provisioning and limits. |
 
-Run one server process per data directory. Keep SQLite evidence and checkpoint files together for restart and recovery. Saved local live briefs can be read and exported when provider credentials are unavailable.
+Run one server process per data directory. Keep the action journal, evidence and checkpoint databases together for recovery. Saved local live briefs can be read and exported when provider credentials are unavailable.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
     Browser["React workspace"] -->|"Same-origin /api/v1"| API["FastAPI boundary"]
-    API -->|"Start, resume, cancel, recover"| Worker["Background worker<br/>One active action per source"]
+    API -->|"Commit action before HTTP 202"| Journal[("SQLite action journal")]
+    Journal -->|"Dispatch or recover"| Worker["Background worker<br/>One active action per source"]
     API -->|"Library, findings, evidence and exports"| Evidence[("SQLite evidence and briefs")]
     API -->|"Ask this brief"| Assistant["Saved-brief assistant"]
     API -.->|"Shared mode"| Accounts[("SQLite accounts, sessions and quotas")]
+    Accounts -.- Journal
     Worker --> Workflow["RunService + LangGraph"]
     CLI["Python CLI"] --> Workflow
     Workflow <-->|"Pause, resume and recovery"| Checkpoints[("SQLite graph checkpoints")]
@@ -85,7 +87,7 @@ flowchart TD
 3. Python computes metrics from the accepted sample. Pay comparability, search coverage, missing data, and partial outcomes are stored with the report.
 4. The browser and CLI reuse the saved report and evidence. The assistant selects only supported findings from the requested brief, so its answer can use the stored figures and caveats.
 
-The shared mode enforces single-process operation, uses HTTPS sessions, scopes reads and writes to the account's runs, and persists daily allowances. Production proxy validation, backup recovery and representative load checks remain rollout gates. [API and component notes](docs/frontend-migration.md) · [Shared workspace setup](docs/shared-workspace.md)
+Shared mode uses HTTPS sessions, scopes reads and writes to each account's runs, and persists both per-account and workspace provider allowances. Ownership, admission quota and the accepted action commit together. Production proxy validation, backup recovery and representative load checks remain rollout gates. [API and component notes](docs/frontend-migration.md) · [Shared workspace setup](docs/shared-workspace.md)
 
 ### API overview
 
@@ -96,11 +98,11 @@ Open the [OpenAPI contract](http://127.0.0.1:8765/api/openapi.json) after starti
 | Session and capabilities | `GET /session`, `POST /session`, `POST /session/end`, `GET /settings` |
 | Start and follow a run | `POST /{source}/runs`, `GET /{source}/runs/{run_id}` |
 | Continue or stop a run | `POST /{source}/runs/{run_id}/resume`, `/cancel`, `/recover` |
-| Search saved briefs | `GET /{source}/library` with optional search text and pagination cursor |
+| Find reports or paused runs | `GET /{source}/library` with optional `q`, `before` cursor and `view=briefs` or `view=needs_input` |
 | Read a brief or ask a question | `GET /{source}/runs/{run_id}/brief`, `POST /{source}/runs/{run_id}/questions` |
 | Inspect or export saved evidence | `GET /{source}/runs/{run_id}/evidence/{finding_id}`, `GET /{source}/runs/{run_id}/export/{format}` |
 
-Browser mutations use JSON and the `X-Scout-Request: 1` header. The background run routes return `202 Accepted`, and the browser polls the run endpoint for progress.
+Browser mutations use JSON and the `X-Scout-Request: 1` header. The background run routes return `202 Accepted` after saving the action. The status endpoint can return `activity.recoverable` with a null `run` when the worker stopped before the first graph checkpoint.
 
 ## Tech stack
 
@@ -111,7 +113,7 @@ Browser mutations use JSON and the `X-Scout-Request: 1` header. The background r
 | API and CLI | Python, FastAPI, Uvicorn, Pydantic, HTTPX |
 | Agent workflow | LangGraph, LangChain tool binding, OpenAI structured outputs |
 | Jobs and persistence | Adzuna API, synthetic job fixtures, SQLite for evidence, checkpoints and shared account data |
-| Build and testing | uv, npm, Ruff, pytest, ESLint, Vitest, Playwright, axe |
+| Build and testing | uv, npm, Ruff, pytest, ESLint, Vitest, Playwright, axe, GitHub Actions |
 
 The font setup fetches Satoshi from Indian Type Foundry. Geist and Geist Mono are installed from Fontsource. [Satoshi](https://www.fontshare.com/fonts/satoshi) · [Fontshare license](https://www.fontshare.com/licenses/itf-ffl)
 
@@ -133,6 +135,7 @@ These captures use synthetic fixture data.
 MarketScout/
 ├── src/scout/
 │   ├── api.py, web_runtime.py     HTTP API and background actions
+│   ├── run_journal.py             Durable browser action admission and recovery
 │   ├── cli.py                    Terminal workflows and exports
 │   ├── graph.py, service.py      Agent graph, checkpoints and run lifecycle
 │   ├── search.py, adzuna.py      Approved queries, retrieval and provider adapter
@@ -140,7 +143,7 @@ MarketScout/
 │   ├── report.py, render.py      Brief composition and export rendering
 │   ├── evidence.py, schema.sql   SQLite evidence and reporting storage
 │   ├── brief_questions.py        Grounded questions about one saved brief
-│   ├── library.py                Search and pagination over saved briefs
+│   ├── library.py                Owner-scoped list of reports and paused runs
 │   ├── shared.py                 Accounts, sessions, ownership and daily allowances
 │   └── evaluate_questions.py     Saved-brief question evaluation
 ├── frontend/
@@ -150,8 +153,10 @@ MarketScout/
 │   ├── e2e/                     Browser workflows and visual checks
 │   └── scripts/                  Font setup and poster rendering
 ├── tests/                        Python workflow, metrics, API and account tests
+├── benchmarks/                   Frozen synthetic assistant evaluation briefs and questions
 ├── samples/                      Two audited live briefs and their conversations
 ├── docs/                         Technical guides, quality checks and screenshots
+├── .github/workflows/checks.yml  Locked tests, build and Chromium workflows
 ├── .env.example                  Server configuration template
 ├── pyproject.toml                Python package and tooling configuration
 └── uv.lock                       Locked Python dependencies
@@ -159,7 +164,7 @@ MarketScout/
 
 ## Verification
 
-The local regression suite passed **92 Python tests, 9 frontend tests and 12 Chrome tests**. The quality report also covers the **10-case saved-data benchmark**, **8-case OpenAI recheck**, and the additional London and Chicago market runs. [Quality validation](docs/quality-validation.md)
+The locked Python and frontend suites, production build and Chromium workflows run for pushes to `main` and pull requests. The quality report records the published-sample regression, the separate held-out OpenAI evaluation, and what the live market samples support. [GitHub Actions checks](https://github.com/Mayank2142/MarketScout/actions/workflows/checks.yml) · [Quality report](docs/quality-validation.md)
 
 ```sh
 uv run --locked ruff check src tests
@@ -171,7 +176,7 @@ npm --prefix frontend run test:e2e
 uv run --locked python -m scout.evaluate_questions
 ```
 
-The browser suite starts a loopback server using a separate fixture directory. It defaults to installed Chrome. For additional engines, install Firefox and WebKit using Playwright and set `SCOUT_TEST_BROWSER` accordingly. The question evaluator's explicit `--live` option exercises the configured OpenAI model on saved public samples.
+The browser suite starts a loopback server using a separate fixture directory. Use the installed Chrome by default, or install Playwright Chromium and set `SCOUT_BROWSER_CHANNEL=bundled`. For Firefox or WebKit, install that engine and set `SCOUT_TEST_BROWSER`. Run `uv run --locked python -m scout.evaluate_questions --suite holdout --live` to exercise the configured OpenAI model on synthetic briefs.
 
 ## Samples and project notes
 

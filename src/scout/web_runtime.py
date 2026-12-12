@@ -8,7 +8,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
-from typing import Literal
 
 from pydantic import Field
 
@@ -16,20 +15,18 @@ from .brief_questions import BriefAssistant
 from .config import Settings
 from .contracts import Contract
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
+from .run_journal import Admission, Operation, RunAction, RunJournal, RunKey, Source
 from .runtime import Runtime, open_runtime
-from .service import ProgressCallback, RunService, ServiceError
-from .state import RunProgress, RunSnapshot
+from .service import RunService, ServiceError
+from .state import RunProgress
 
-Source = Literal["fixture", "live"]
-Operation = Literal["start", "resume", "cancel", "recover"]
-RunAction = Callable[[ProgressCallback], RunSnapshot]
-RunKey = tuple[Source, str]
 STORAGE_ERRORS = (OSError, sqlite3.DatabaseError, IncompatibleEvidenceSchema)
 _LOG = logging.getLogger(__name__)
 
 
 class Activity(Contract):
     active: bool = False
+    recoverable: bool = False
     operation: Operation | None = None
     events: list[RunProgress] = Field(default_factory=list)
     error_code: str | None = None
@@ -37,8 +34,7 @@ class Activity(Contract):
 
 @dataclass
 class Job:
-    operation: Operation
-    signature: str
+    action: RunAction
     events: deque[RunProgress] = field(default_factory=lambda: deque(maxlen=24))
     active: bool = True
     error_code: str | None = None
@@ -47,8 +43,13 @@ class Job:
 class WebRuntime:
     """One local process with one permitted action for each source."""
 
-    def __init__(self, directory: Path):
+    def __init__(
+        self, directory: Path, *, journal_path: Path | None = None,
+        reserve_outbound: Callable[[str], bool] | None = None,
+    ):
         self.directory = directory
+        self.journal = RunJournal(journal_path or directory / "web.db")
+        self._reserve_outbound = reserve_outbound
         self.assistant = BriefAssistant()
         self._runtimes: dict[Source, Runtime] = {}
         self._stores: dict[Source, EvidenceStore] = {}
@@ -60,11 +61,15 @@ class WebRuntime:
     def _directory(self, source: Source) -> Path:
         return self.directory / "search-fixtures" if source == "fixture" else self.directory
 
+    def checkpoint_path(self, source: Source) -> Path:
+        return self._directory(source) / "checkpoints.db"
+
     def service(self, source: Source) -> RunService:
         with self._resources_lock:
             if source not in self._runtimes:
                 self._runtimes[source] = open_runtime(
                     self._directory(source), live=source == "live", search=True,
+                    reserve_outbound=self._reserve_outbound if source == "live" else None,
                 )
             return self._runtimes[source].service
 
@@ -98,45 +103,73 @@ class WebRuntime:
     def activity(self, key: RunKey) -> Activity:
         with self._jobs_lock:
             job = self._jobs.get(key)
-            if job is None:
-                return Activity()
+            pending = self.journal.pending(key) if job is None or not job.active else None
+            action = job.action if job else pending
             return Activity(
-                active=job.active, operation=job.operation,
-                events=list(job.events), error_code=job.error_code,
+                active=bool(job and job.active), recoverable=pending is not None,
+                operation=action.operation if action else None,
+                events=list(job.events) if job else [], error_code=job.error_code if job else None,
             )
 
-    def submit(
-        self, key: RunKey, operation: Operation, signature: str, action: RunAction, *,
-        admit: Callable[[], None] | None = None,
-    ) -> None:
+    def submit(self, key: RunKey, action: RunAction, *, admit: Admission | None = None) -> None:
         with self._jobs_lock:
+            pending = self.journal.pending(key)
+            if pending is not None:
+                if action.operation == "recover":
+                    action = pending
+                elif pending != action:
+                    raise ServiceError("saved_action_pending")
             for other_key, job in self._jobs.items():
                 if job.active and other_key[0] == key[0]:
-                    if other_key == key and job.operation == operation and job.signature == signature:
-                        if admit is not None:
-                            admit()
+                    if other_key == key and job.action == action:
                         return
                     raise ServiceError("run_in_progress")
-            if admit is not None:
-                admit()
+            self.journal.accept(key, action, admit)
             previous = self._jobs.pop(key, None)
             events = deque(previous.events if previous else (), maxlen=24)
-            job = Job(operation, signature, events)
+            job = Job(action, events)
             self._jobs[key] = job
             if len(self._jobs) > 32:
                 finished = next(item for item, value in self._jobs.items() if not value.active)
                 del self._jobs[finished]
-            self._executor.submit(self._execute, job, action)
+            try:
+                self._executor.submit(self._execute, key, job, pending is not None)
+            except RuntimeError:
+                # Admission is already durable. A later request can recover it.
+                job.active = False
 
-    def _execute(self, job: Job, action: RunAction) -> None:
+    def _execute(self, key: RunKey, job: Job, replay: bool) -> None:
         def progress(event: RunProgress) -> None:
             with self._jobs_lock:
                 job.events.append(event)
 
         code = None
+        settled = False
         try:
-            action(progress)
-        except (ServiceError, InvalidSavedBrief) as error:
+            source, run_id = key
+            service = self.service(source)
+            action = job.action
+            if action.operation == "start":
+                service.start(action.payload["request"], run_id=run_id, on_progress=progress)
+                if replay:
+                    service.recover(run_id, on_progress=progress)
+            elif action.operation == "recover" or (
+                replay and service.inspect(run_id).interrupt_id != action.payload["interrupt_id"]
+            ):
+                # A consumed interrupt has a successor checkpoint. Replay from there.
+                service.recover(run_id, on_progress=progress)
+            elif action.operation == "resume":
+                service.resume(
+                    run_id, action.payload["interrupt_id"], action.payload["answers"],
+                    on_progress=progress,
+                )
+            else:
+                service.cancel(run_id, action.payload["interrupt_id"])
+            settled = True
+        except ServiceError as error:
+            code = str(error)
+            settled = code not in {"run_configuration_changed", "run_in_progress"}
+        except InvalidSavedBrief as error:
             code = str(error)
         except STORAGE_ERRORS:
             code = "storage_unavailable"
@@ -144,6 +177,11 @@ class WebRuntime:
             _LOG.error("Scout worker error type=%s", type(error).__name__)
             code = "action_failed"
         finally:
+            if settled:
+                try:
+                    self.journal.finish(key, job.action)
+                except STORAGE_ERRORS:
+                    code = "storage_unavailable"
             with self._jobs_lock:
                 job.active = False
                 job.error_code = code

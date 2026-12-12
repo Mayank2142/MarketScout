@@ -3,7 +3,7 @@
 import mimetypes
 import os
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
@@ -21,8 +21,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .brief_questions import QuestionAnswer
 from .contracts import Contract, Finding, MarketBrief
 from .evidence import InvalidSavedBrief, fingerprint
-from .library import LibraryPage, list_briefs
+from .library import LibraryPage, list_briefs, list_needs_input
 from .render import ReportUnavailable, finding_evidence, render_export
+from .run_journal import RunAction, Source
 from .runtime import ProviderSetupError
 from .service import ServiceError
 from .shared import (
@@ -31,10 +32,10 @@ from .shared import (
     Accounts,
     SharedConfig,
     SharedError,
-    single_shared_worker,
+    single_web_worker,
 )
 from .state import RunSnapshot
-from .web_runtime import STORAGE_ERRORS, Activity, Source, WebRuntime
+from .web_runtime import STORAGE_ERRORS, Activity, WebRuntime
 
 API = "/api/v1"
 _MUTATION_LIMIT = 65_536
@@ -203,9 +204,19 @@ def create_app(
         root = directory or Path(os.environ.get("SCOUT_DATA_DIR", "data")).resolve()
         if shared is not None:
             root /= "shared"
-        with single_shared_worker(root) if shared is not None else nullcontext():
-            app.state.accounts = Accounts(root / "accounts.db") if shared is not None else None
-            app.state.scout = WebRuntime(root)
+
+        def reserve_outbound(service: str) -> bool:
+            if accounts is None or shared is None:
+                raise RuntimeError("Workspace provider allowance is unavailable.")
+            return accounts.reserve_provider_call(service, shared)
+
+        with single_web_worker(root):
+            accounts = Accounts(root / "accounts.db") if shared is not None else None
+            app.state.accounts = accounts
+            app.state.scout = WebRuntime(
+                root, journal_path=accounts.path if accounts is not None else None,
+                reserve_outbound=reserve_outbound if accounts is not None else None,
+            )
             try:
                 yield
             finally:
@@ -309,11 +320,17 @@ def create_app(
         q: Annotated[str, Query(max_length=100)] = "",
         limit: Annotated[int, Query(ge=1, le=50)] = 20,
         before: Annotated[str | None, Query(max_length=80)] = None,
+        view: Literal["briefs", "needs_input"] = "briefs",
     ) -> LibraryPage:
         accounts, user = authenticated(http)
         ids = accounts.run_ids(user, source) if accounts is not None and user is not None else None
-        return list_briefs(runtime(http).store_if_present(source), query=q, limit=limit,
-                           before=before, owned_runs=ids)
+        web = runtime(http)
+        store = web.store_if_present(source)
+        if view == "needs_input":
+            return list_needs_input(
+                store, web.checkpoint_path(source), query=q, limit=limit, before=before, owned_runs=ids,
+            )
+        return list_briefs(store, query=q, limit=limit, before=before, owned_runs=ids)
 
     @app.post(API + "/{source}/runs", status_code=202)
     def start(http: Request, source: Source, body: StartRequest) -> Accepted:
@@ -324,19 +341,17 @@ def create_app(
             raise SharedError("run_not_found", 404)
         check_provider_write(source)
         service = web.service(source)
-        signature = fingerprint(body.request)
+        evidence_exists = accounts is not None and service.store.has_run(run_id)
 
-        def admit() -> None:
+        def admit(db) -> None:
             if accounts is not None and user is not None and shared is not None:
-                accounts.claim_run(
-                    user, source, run_id, signature, shared, evidence_exists=service.store.has_run(run_id),
+                accounts.claim_run_in(
+                    db, user, source, run_id, fingerprint(body.request), shared,
+                    evidence_exists=evidence_exists,
                 )
 
-        web.submit(
-            (source, run_id), "start", signature,
-            lambda progress: service.start(body.request, run_id=run_id, on_progress=progress),
-            admit=admit if accounts is not None else None,
-        )
+        web.submit((source, run_id), RunAction("start", {"request": body.request}),
+                   admit=admit if accounts is not None else None)
         return Accepted(run_id=run_id)
 
     @app.get(API + "/{source}/runs/{run_id}")
@@ -344,6 +359,7 @@ def create_app(
         web = authorized_run(http, source, run_id)
         key = (source, str(run_id))
         activity = web.activity(key)
+        writes_disabled = source == "live" and not live_allowed()
         if activity.active:
             return RunView(activity=activity)
         try:
@@ -353,6 +369,8 @@ def create_app(
                 brief = web.store(source).brief(key[1])
             except ServiceError:
                 brief = None
+            if brief is None and activity.recoverable:
+                return RunView(activity=activity, read_only=True)
             if brief is None:
                 raise
             run = RunSnapshot(
@@ -361,34 +379,26 @@ def create_app(
             )
             return RunView(run=run, activity=activity, read_only=True)
         except ServiceError as error:
-            if activity.error_code and str(error) == "run_not_found":
-                return RunView(activity=activity)
+            if (activity.recoverable or activity.error_code) and str(error) == "run_not_found":
+                return RunView(activity=activity, read_only=writes_disabled)
             raise
-        return RunView(run=run, activity=activity)
+        return RunView(run=run, activity=activity, read_only=writes_disabled)
 
     @app.post(API + "/{source}/runs/{run_id}/resume", status_code=202)
     def resume(http: Request, source: Source, run_id: UUID, body: ResumeRequest) -> Accepted:
         web = authorized_run(http, source, run_id)
         check_provider_write(source)
         ident = str(run_id)
-        service = web.service(source)
-        web.submit(
-            (source, ident), "resume", fingerprint(body.model_dump()),
-            lambda progress: service.resume(
-                ident, body.interrupt_id, body.answers, on_progress=progress,
-            ),
-        )
+        web.service(source)
+        web.submit((source, ident), RunAction("resume", body.model_dump()))
         return Accepted(run_id=ident)
 
     @app.post(API + "/{source}/runs/{run_id}/cancel", status_code=202)
     def cancel(http: Request, source: Source, run_id: UUID, body: CancelRequest) -> Accepted:
         web = authorized_run(http, source, run_id)
         ident = str(run_id)
-        service = web.service(source)
-        web.submit(
-            (source, ident), "cancel", fingerprint(body.interrupt_id),
-            lambda _progress: service.cancel(ident, body.interrupt_id),
-        )
+        web.service(source)
+        web.submit((source, ident), RunAction("cancel", body.model_dump()))
         return Accepted(run_id=ident)
 
     @app.post(API + "/{source}/runs/{run_id}/recover", status_code=202)
@@ -396,11 +406,8 @@ def create_app(
         web = authorized_run(http, source, run_id)
         check_provider_write(source)
         ident = str(run_id)
-        service = web.service(source)
-        web.submit(
-            (source, ident), "recover", "recover",
-            lambda progress: service.recover(ident, on_progress=progress),
-        )
+        web.service(source)
+        web.submit((source, ident), RunAction("recover", {}))
         return Accepted(run_id=ident)
 
     def saved_brief(web: WebRuntime, source: Source, run_id: UUID) -> MarketBrief:
@@ -421,7 +428,9 @@ def create_app(
 
         def reserve() -> bool:
             return (accounts is not None and user is not None and shared is not None
-                    and accounts.reserve_question(user, shared.ai_questions_per_day))
+                    and accounts.reserve_question(
+                        user, shared.ai_questions_per_day, workspace_model_cap=shared.model_calls_per_day,
+                    ))
 
         return web.assistant.answer(
             report, body.question, use_ai=body.use_ai and source == "live" and live_allowed(),

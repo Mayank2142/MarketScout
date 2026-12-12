@@ -4,12 +4,13 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from scout.api import create_app
-from scout.brief_questions import BriefAssistant
+from scout.brief_questions import BriefAssistant, QuestionAnswer
 from scout.contracts import MarketBrief
-from scout.evaluate_questions import evaluate
+from scout.evaluate_questions import Case, Holdout, evaluate, evaluate_holdout, score_case
 from scout.evidence import EvidenceStore
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+HOLDOUT = SAMPLES.parent / "benchmarks" / "brief-questions.json"
 
 
 def test_published_sparse_pay_is_preserved_as_evidence_and_withheld_as_a_benchmark():
@@ -34,6 +35,35 @@ def test_time_to_fill_abstains_before_the_model_or_quota_check():
         brief, "How many days does it take to fill this role?", use_ai=True, reserve_model_call=unexpected,
     )
     assert answer.mode == "saved" and answer.finding_ids == [] and answer.fallback is None
+
+
+def test_frozen_holdout_has_supported_and_unsupported_cases_on_distinct_synthetic_briefs():
+    holdout = Holdout.model_validate_json(HOLDOUT.read_bytes())
+    assert len(holdout.briefs) == 3
+    assert len({case.name for case in holdout.cases}) == len(holdout.cases) == 11
+    for case in holdout.cases:
+        brief = holdout.briefs[case.sample]
+        assert brief.run_notes.fixture
+        assert set(case.required) <= {item.id for item in brief.insights}
+    report = evaluate_holdout(HOLDOUT)
+    assert report["model_calls"] == report["unavailable"] == 0
+    assert report["correct_refusals"] + report["correct_answers"] == report["passed"]
+    assert report["passed"] + report["incorrect_answers"] + report["incorrect_refusals"] == report["total"]
+
+
+def test_holdout_scores_incorrect_evidence_refusals_and_unavailable_separately():
+    case = Case("count", "springfield_ma", "How many in the sample?", ("observed_postings",))
+    refusal = Case("foreign", "springfield_ma", "How many in a different market?")
+    correct = QuestionAnswer(mode="ai", finding_ids=["observed_postings"])
+    empty = QuestionAnswer(mode="ai", finding_ids=[])
+    wrong = QuestionAnswer(mode="ai", finding_ids=["recent_7d"])
+    fallback = QuestionAnswer(finding_ids=[], fallback="unavailable")
+    assert score_case(case, correct, live=True) == "pass"
+    assert score_case(case, empty, live=True) == "incorrect_refusal"
+    assert score_case(case, wrong, live=True) == "incorrect_answer"
+    assert score_case(refusal, correct, live=True) == "incorrect_answer"
+    assert score_case(refusal, empty, live=True) == "pass"
+    assert score_case(case, fallback, live=True) == "unavailable"
 
 
 def test_library_searches_legacy_briefs_and_paginates_without_provider_setup(tmp_path, monkeypatch):

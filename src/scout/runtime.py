@@ -1,5 +1,6 @@
 """Construct and release the dependencies shared by the terminal and HTTP API."""
 
+from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,7 +38,7 @@ class Runtime:
 
 def open_runtime(
     directory: Path, *, live: bool, search: bool, report: bool = True,
-    limits: Limits | None = None,
+    limits: Limits | None = None, reserve_outbound: Callable[[str], bool] | None = None,
 ) -> Runtime:
     limits = limits or Limits()
     search_adapters = None
@@ -68,6 +69,7 @@ def open_runtime(
             directory, intake, countries=countries, model_version=model, limits=limits,
             paid_intake=live, search_adapters=search_adapters,
             analysis_adapter=review if report else None,
+            reserve_outbound=reserve_outbound if live else None,
         )
         resources.callback(service.close)
         return Runtime(service, resources.pop_all())

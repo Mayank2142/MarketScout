@@ -177,6 +177,12 @@ def test_pause_restarts_resume_and_rejects_stale_interrupt(tmp_path):
         assert pending["progress_counts"]["jobs_calls"] == 0
 
     with client(tmp_path) as web:
+        library = "/api/v1/fixture/library?view=needs_input&q=" + pending["run_id"]
+        listing = web.get(library)
+        assert listing.status_code == 200, listing.text
+        [item] = listing.json()["items"]
+        assert item["run_id"] == pending["run_id"]
+        assert item["status"] == "waiting_input" and item["accepted_ads"] is None
         stored = web.get(path).json()["run"]
         assert stored == pending
         answers = dict(zip(
@@ -191,6 +197,7 @@ def test_pause_restarts_resume_and_rejects_stale_interrupt(tmp_path):
         done = finished(web, path)
         assert done["run"]["status"] == "complete"
         assert done["run"]["scope"]["role"] == "Mechanical Engineer"
+        assert web.get(library).json()["items"] == []
         post(web, path + "/resume", request)
         repeated = finished(web, path)
         assert repeated["activity"]["error_code"] == "stale_interrupt"
@@ -257,6 +264,59 @@ def test_background_failure_can_recover_the_saved_checkpoint(tmp_path, monkeypat
         post(web, path + "/recover", {})
         assert finished(web, path)["run"]["status"] == "complete"
         assert web.get(path + "/brief").json()["run_notes"]["accepted_ads"] == 6
+
+
+def test_accepted_start_is_recoverable_after_restart_before_the_first_checkpoint(tmp_path, monkeypatch):
+    with client(tmp_path) as web:
+        runtime = web.app.state.scout
+
+        def cannot_dispatch(*_):
+            raise RuntimeError("Worker exited before dispatch")
+
+        monkeypatch.setattr(runtime._executor, "submit", cannot_dispatch)
+        path = start(web, CLEAR)
+        key = "fixture", path.split("/")[-1]
+        assert runtime.journal.pending(key).payload == {"request": CLEAR}
+        assert not runtime.store("fixture").has_run(key[1])
+
+    with client(tmp_path) as web:
+        parked = web.get(path)
+        assert parked.status_code == 200
+        assert parked.json()["run"] is None
+        assert parked.json()["activity"] == {
+            "active": False, "recoverable": True, "operation": "start", "events": [], "error_code": None,
+        }
+        post(web, path + "/recover", {})
+        view = finished(web, path)
+        assert view["run"]["status"] == "complete"
+        assert not view["activity"]["recoverable"]
+        assert web.app.state.scout.journal.pending(key) is None
+        assert web.get(path + "/brief").json()["run_notes"]["accepted_ads"] == 6
+
+
+def test_recovering_an_already_consumed_resume_does_not_repeat_the_search(tmp_path, monkeypatch):
+    with client(tmp_path) as web:
+        path = start(web, AMBIGUOUS)
+        pending = finished(web, path)["run"]
+        answers = dict(zip(
+            (question["id"] for question in pending["pending_questions"]),
+            ["Mechanical engineer", "Austin, Texas"], strict=True,
+        ))
+
+        def cannot_settle(*_):
+            raise OSError("Worker exited before settling the journal")
+
+        monkeypatch.setattr(web.app.state.scout.journal, "finish", cannot_settle)
+        post(web, path + "/resume", {"interrupt_id": pending["interrupt_id"], "answers": answers})
+        saved = finished(web, path)
+        assert saved["run"]["status"] == "complete" and saved["activity"]["recoverable"]
+
+    with client(tmp_path) as web:
+        post(web, path + "/recover", {})
+        recovered = finished(web, path)
+        assert recovered["run"] == saved["run"]
+        assert not recovered["activity"]["recoverable"]
+        assert len(web.get(path + "/brief").json()["run_notes"]["exchanges"]) == 1
 
 
 def test_invalid_saved_brief_returns_a_safe_error_on_reads(tmp_path, capsys):

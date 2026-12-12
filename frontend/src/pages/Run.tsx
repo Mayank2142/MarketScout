@@ -35,7 +35,19 @@ function RunId({ id }: { id: string }) {
   </div>;
 }
 
-function Inactive({ run, onRecover, busy }: { run: RunSnapshot; onRecover: () => void; busy: boolean }) {
+function Recovery({ accepted, readOnly, busy, onRecover }: {
+  accepted: boolean; readOnly: boolean; busy: boolean; onRecover: () => void;
+}) {
+  return <section className="surface blank-state">
+    <h2>Interrupted run</h2>
+    <p>{accepted ? "Your action was saved and is waiting to continue." : "Continue the run from its saved checkpoint."}</p>
+    <Button variant="primary" onClick={onRecover} disabled={busy || readOnly}>
+      Recover run <RotateCcw size={16} aria-hidden="true" />
+    </Button>
+  </section>;
+}
+
+function Inactive({ run }: { run: RunSnapshot }) {
   if (run.status === "waiting_input") return null;
   if (run.status === "cancelled") return <section className="surface blank-state">
     <h2>Run cancelled</h2>
@@ -53,15 +65,6 @@ function Inactive({ run, onRecover, busy }: { run: RunSnapshot; onRecover: () =>
     <Notice error>{errorMessage(run.error_code || "brief_not_available")}</Notice>
     <Button asChild><Link to="/">New search</Link></Button>
   </section>;
-  if (run.status === "running") {
-    return <section className="surface blank-state">
-      <h2>Interrupted run</h2>
-      <p>Continue the run from its saved checkpoint.</p>
-      <Button variant="primary" onClick={onRecover} disabled={busy}>
-        Recover run <RotateCcw size={16} aria-hidden="true" />
-      </Button>
-    </section>;
-  }
   return <section className="surface blank-state"><h2>No brief saved</h2><p>Start a new search to generate a report.</p></section>;
 }
 
@@ -94,6 +97,7 @@ function RunDetail({ source, id }: { source: Source; id: string }) {
   const view = query.data;
   const run = view?.run;
   const isActive = view?.activity.active ?? false;
+  const recoverable = !isActive && Boolean(view?.activity.recoverable || run?.status === "running");
   const isReport = Boolean(run?.brief_available && !isActive);
   const interrupt = run?.interrupt_id;
   const scope = run?.scope;
@@ -134,14 +138,16 @@ function RunDetail({ source, id }: { source: Source; id: string }) {
     </Notice>}
     {mutation.error && <Notice error>{errorMessage(mutation.error)}</Notice>}
     {view?.activity.error_code && <Notice error>{errorMessage(view.activity.error_code)}</Notice>}
-    {view?.read_only && <div className="read-only-note"><Notice>Saved report. Live providers are currently unavailable.</Notice></div>}
+    {view?.read_only && <div className="read-only-note"><Notice>Live providers are currently unavailable. Saved run details can still be viewed.</Notice></div>}
     {isActive && view && <ActiveRun activity={view.activity} />}
-    {!isActive && run?.status === "waiting_input" && interrupt && <Clarification key={interrupt}
-      run={run} busy={busy}
+    {recoverable && <Recovery accepted={Boolean(view?.activity.recoverable)} readOnly={Boolean(view?.read_only)}
+      busy={busy} onRecover={() => act({ kind: "recover" })} />}
+    {!isActive && !recoverable && run?.status === "waiting_input" && interrupt && <Clarification key={interrupt}
+      run={run} busy={busy || Boolean(view?.read_only)}
       onResume={(answers) => act({ kind: "resume", interrupt, answers })}
       onCancel={() => act({ kind: "cancel", interrupt })} />}
     {isReport && <Suspense fallback={<Loading label="Loading market brief…" />}><Report source={source} id={id} /></Suspense>}
-    {!busy && run && !isReport && <Inactive run={run} busy={busy} onRecover={() => act({ kind: "recover" })} />}
+    {!busy && run && !isReport && !recoverable && <Inactive run={run} />}
     {view && <RunActivity activity={view.activity} />}
   </div>;
 }

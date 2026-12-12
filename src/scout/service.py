@@ -41,6 +41,7 @@ class RunService:
         fetch_page: SearchBoundary | None = None,
         search_adapters: SearchAdapters | None = None,
         analysis_adapter: ModelCallable | None = None,
+        reserve_outbound: Callable[[str], bool] | None = None,
     ):
         if fetch_page is not None and search_adapters is not None:
             raise ValueError("Choose one search execution boundary.")
@@ -48,7 +49,7 @@ class RunService:
             raise ValueError("Analysis requires a jobs search execution boundary.")
         limits = limits or Limits()
         self._recursion_limit = 48 + 4 * limits.pages + 4 * limits.jobs_calls
-        self.store = EvidenceStore(directory / "evidence.db")
+        self.store = EvidenceStore(directory / "evidence.db", reserve_outbound=reserve_outbound)
         self._checkpoint = sqlite3.connect(
             directory / "checkpoints.db", timeout=5, check_same_thread=False,
         )

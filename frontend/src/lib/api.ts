@@ -31,6 +31,7 @@ const messages: Record<string, string> = {
   invalid_answers: "Answer each clarification question to resume.",
   stale_interrupt: "This clarification has already changed. The current run has been reloaded.",
   run_in_progress: "Another action is running for this source. Wait for it to finish and try again.",
+  saved_action_pending: "This run has an accepted action waiting to be recovered. Open the run and select Recover run.",
   run_configuration_changed: "Restore the provider and model settings used to start this run.",
   conflicting_request: "This run ID belongs to another request. Start a new search.",
   checkpoint_missing_with_provider_activity: "This run has provider activity but no recoverable checkpoint.",

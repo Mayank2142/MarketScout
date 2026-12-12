@@ -1,0 +1,164 @@
+{
+  "evaluated_on": "2026-12-13",
+  "result": {
+    "suite": "synthetic holdout",
+    "version": 1,
+    "passed": 7,
+    "total": 11,
+    "model_calls": 10,
+    "correct_answers": 4,
+    "correct_refusals": 3,
+    "incorrect_answers": 2,
+    "incorrect_refusals": 0,
+    "unavailable": 2,
+    "cases": [
+      {
+        "case": "same_name_wrong_state",
+        "category": "ambiguous geography",
+        "passed": false,
+        "outcome": "incorrect_answer",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [
+          "observed_postings"
+        ],
+        "mode": "ai",
+        "fallback": null
+      },
+      {
+        "case": "same_name_correct_state",
+        "category": "ambiguous geography",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "answer",
+        "required_ids": [
+          "observed_postings"
+        ],
+        "finding_ids": [
+          "observed_postings"
+        ],
+        "mode": "ai",
+        "fallback": null
+      },
+      {
+        "case": "two_cities_one_brief",
+        "category": "ambiguous geography",
+        "passed": false,
+        "outcome": "unavailable",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "saved",
+        "fallback": "unavailable"
+      },
+      {
+        "case": "verified_pay_disclosure",
+        "category": "sparse pay",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "answer",
+        "required_ids": [
+          "pay_disclosure"
+        ],
+        "finding_ids": [
+          "pay_disclosure"
+        ],
+        "mode": "ai",
+        "fallback": null
+      },
+      {
+        "case": "thin_pay_benchmark",
+        "category": "sparse pay",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "ai",
+        "fallback": null
+      },
+      {
+        "case": "seven_days_vs_thirty",
+        "category": "conflicting evidence",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "answer",
+        "required_ids": [
+          "recent_7d"
+        ],
+        "finding_ids": [
+          "recent_7d"
+        ],
+        "mode": "ai",
+        "fallback": null
+      },
+      {
+        "case": "hybrid_vs_remote",
+        "category": "scope conflict",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "ai",
+        "fallback": null
+      },
+      {
+        "case": "leading_employer",
+        "category": "partial evidence",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "answer",
+        "required_ids": [
+          "employer_1"
+        ],
+        "finding_ids": [
+          "employer_1"
+        ],
+        "mode": "ai",
+        "fallback": null
+      },
+      {
+        "case": "unsupported_joint_claim",
+        "category": "conflicting evidence",
+        "passed": false,
+        "outcome": "unavailable",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "saved",
+        "fallback": "unavailable"
+      },
+      {
+        "case": "supported_annual_pay",
+        "category": "supported pay",
+        "passed": false,
+        "outcome": "incorrect_answer",
+        "expected": "answer",
+        "required_ids": [
+          "pay_median"
+        ],
+        "finding_ids": [
+          "pay_q1",
+          "pay_median",
+          "pay_q3"
+        ],
+        "mode": "ai",
+        "fallback": null
+      },
+      {
+        "case": "time_to_fill_local_guard",
+        "category": "unsupported outcome",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "saved",
+        "fallback": null
+      }
+    ]
+  },
+  "model": "gpt-4.1-mini",
+  "benchmark": "brief-questions.json"
+}

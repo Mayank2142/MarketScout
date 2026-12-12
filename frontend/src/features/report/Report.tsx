@@ -68,10 +68,9 @@ function Overview({ report }: { report: MarketBrief }) {
         <dd className="metric-value" data-sparse={!benchmark.usable}>
           {benchmark.usable ? payLabel(band?.currency ?? null, benchmark.median?.value ?? null) : "Insufficient sample"}
         </dd>
-        <dd className="metric-support">{int.format(benchmark.observations)} comparable {benchmark.observations === 1 ? "posting" : "postings"}
-          {benchmark.usable ? " · " + benchmark.median?.confidence + " confidence"
-            : " · " + MIN_PAY_OBSERVATIONS + " needed for a benchmark"}
-        </dd>
+        <dd className="metric-support">{benchmark.coverageLabel}</dd>
+        <dd className="metric-support">{benchmark.directional ? "Directional estimate" : benchmark.usable
+          ? benchmark.median?.confidence + " confidence" : MIN_PAY_OBSERVATIONS + " comparable postings needed"}</dd>
       </div>
     </dl>
     <div className="insight-overview">
@@ -79,7 +78,7 @@ function Overview({ report }: { report: MarketBrief }) {
         <div className="section-label"><ChartNoAxesCombined size={17} aria-hidden="true" /><h3 id="pay-title">Recommendations</h3></div>
         <p className="suggested-title">Suggested title <strong>{pay.title}</strong></p>
         {band && <div>
-          <div className="qualifier">Advertised annual pay band · middle 50%</div>
+          <div className="qualifier">{benchmark.directional ? "Directional advertised pay band" : "Advertised annual pay band"} · middle 50%</div>
           <div className="range-values" aria-label="Advertised annual pay range">
             <b>{payLabel(band.currency, band.low)}</b><span aria-hidden="true">–</span><b>{payLabel(band.currency, band.high)}</b>
           </div>
