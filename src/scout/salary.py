@@ -1,0 +1,243 @@
+"""Conservative compensation extraction and annual comparability."""
+
+import math
+import re
+from dataclasses import dataclass
+
+from .adzuna import CURRENCIES
+from .contracts import Extraction, Posting
+from .grounding import normalized
+
+_CURRENCY_CODES = frozenset(CURRENCIES.values())
+_DOLLAR_CURRENCIES = frozenset({"USD", "CAD", "AUD", "NZD", "SGD"})
+_CODES = "|".join(sorted(code.lower() for code in _CURRENCY_CODES))
+_SYMBOLS = {
+    "us$": "USD", "ca$": "CAD", "c$": "CAD", "au$": "AUD", "a$": "AUD",
+    "nz$": "NZD", "sg$": "SGD", "£": "GBP", "€": "EUR", "₹": "INR",
+}
+_CURRENCY = rf"(?:us\$|ca\$|au\$|nz\$|sg\$|c\$|a\$|[$£€₹]|{_CODES})"
+_AMOUNT = r"(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?"
+_MAGNITUDE = r"(?:k|lakhs?)"
+_PERIOD = (
+    r"(?:lpa|per\s+(?:year|annum|month|hour)|/\s*(?:year|yr|annum|month|mo|hour|hr|h)"
+    r"|annually|yearly|monthly|hourly|a\s+(?:year|month|hour))"
+)
+_PAY = re.compile(
+    rf"(?<![\w.,$€£₹+\-])"
+    rf"(?:(?P<bound>up to|starting at|at least|from|minimum|maximum)\s+)?"
+    rf"(?P<currency>{_CURRENCY})?\s*(?P<low>{_AMOUNT})(?![\d,.]\d)"
+    rf"(?:\s*(?P<low_magnitude>{_MAGNITUDE})\b)?"
+    rf"(?:\s*(?:-|to|and)\s*(?P<high_currency>{_CURRENCY})?\s*"
+    rf"(?P<high>{_AMOUNT})(?:\s*(?P<high_magnitude>{_MAGNITUDE})\b)?)?"
+    rf"(?:\s*(?P<suffix_currency>{_CODES})\b)?"
+    rf"(?:\s*(?P<period>{_PERIOD})\b)?(?![\w]|[.,]\d)"
+)
+_CUE = re.compile(
+    r"\b(?:(?P<period>annual|yearly|monthly|hourly)\s+)?"
+    r"(?:base salary|salary|base pay|pay|hourly rate|wage)"
+    r"(?:\s+(?:range|of|is|between))*\s*[:=]?\s*$"
+)
+_NON_BASE = re.compile(
+    r"\b(?:bonus|commission|ote|equity|allowance|relocation|budget|revenue|benefits?)"
+    r"(?:\s+(?:range|of|is|between|up to|from))*\s*[:=]?\s*$"
+)
+_NON_BASE_SUFFIX = re.compile(r"^\s*(?:in\s+)?(?:bonus|commission|equity|allowance)\b")
+_HOURS = re.compile(r"(?<![\d\-])\b([1-9]\d?(?:\.\d+)?)\s*hours?\s*(?:per|/|a)\s*week\b")
+_PART_TIME = re.compile(r"\bpart[- ]time\b")
+_FULL_TIME = re.compile(r"\bfull[- ]time\b")
+
+
+@dataclass(frozen=True)
+class PayEvidence:
+    low: float | None
+    high: float | None
+    currency: str | None
+    period: str | None
+    source: str
+
+
+@dataclass(frozen=True)
+class PayObservation:
+    disclosed: bool
+    currency: str | None = None
+    annual: float | None = None
+    reason: str | None = None
+    assumed_hours: bool = False
+    source: str | None = None
+
+
+def _currency(label: str | None, country: str) -> str | None:
+    if not label:
+        return None
+    if label == "$":
+        local = CURRENCIES.get(country)
+        return local if local in _DOLLAR_CURRENCIES else None
+    return _SYMBOLS.get(label, label.upper())
+
+
+def _period(text: str | None) -> str | None:
+    if text is None:
+        return None
+    if text == "lpa" or any(word in text for word in ("year", "annual", "annum")) or text.endswith("yr"):
+        return "annual"
+    if "month" in text or text.endswith("mo"):
+        return "monthly"
+    if "hour" in text or text.rstrip().endswith(("hr", "h")):
+        return "hourly"
+    return None
+
+
+def _scaled(raw: str, magnitude: str | None) -> float:
+    numeric = float(raw.replace(",", ""))
+    if magnitude == "k":
+        return numeric * 1000
+    if magnitude:
+        return numeric * 100_000
+    return numeric
+
+
+def _match_pay(match: re.Match[str], snippet: str, country: str) -> tuple[PayEvidence, str] | None:
+    # Strip leading whitespace that came from the optional currency in the pattern.
+    start = match.start() + len(match.group(0)) - len(match.group(0).lstrip())
+    left = snippet[max(0, start - 65):start]
+    cue = _CUE.search(left)
+    period_token = match["period"]
+    if (not cue and not period_token) or _NON_BASE.search(left):
+        return None
+    if _NON_BASE_SUFFIX.search(snippet[match.end():]):
+        return None
+
+    labels = {
+        label for label in (match["currency"], match["high_currency"], match["suffix_currency"])
+        if label
+    }
+    currencies = {_currency(label, country) for label in labels if label != "$"}
+    if len(currencies) > 1:
+        return None
+    currency = next(iter(currencies), _currency("$", country) if "$" in labels else None)
+    if "$" in labels and currency and currency not in _DOLLAR_CURRENCIES:
+        return None
+    low_mag, high_mag = match["low_magnitude"], match["high_magnitude"]
+    if period_token == "lpa":
+        if low_mag == "k" or high_mag == "k" or currency not in (None, "INR"):
+            return None
+        currency = currency or ("INR" if country == "in" else None)
+        low_mag = high_mag = "lakh"
+
+    high_raw = match["high"]
+    low_raw = match["low"]
+    if high_raw:
+        if not low_mag and high_mag and _scaled(low_raw, None) < 1000:
+            low_mag = high_mag
+        if low_mag and not high_mag and _scaled(high_raw, None) < 1000:
+            high_mag = low_mag
+    low = _scaled(low_raw, low_mag)
+    high = _scaled(high_raw, high_mag) if high_raw else low
+    if not (math.isfinite(low) and math.isfinite(high) and 0 < low <= high):
+        return None
+
+    period = _period(period_token or (cue["period"] if cue else None))
+    if cue and "hourly rate" in cue.group(0) and period is None:
+        period = "hourly"
+    # A bare duration or quantity is insufficient without a salary cue or a currency-like unit.
+    if not cue and not (labels or period_token == "lpa"):
+        return None
+    if not high_raw:
+        if match["bound"] in {"up to", "maximum"}:
+            low = None
+        elif match["bound"] in {"from", "starting at", "at least", "minimum"}:
+            high = None
+    quote_start = max(0, start - 65) + cue.start() if cue else start
+    return PayEvidence(low, high, currency, period, "text"), snippet[quote_start:match.end()].strip()
+
+
+def explicit_pay(text: str, country: str) -> tuple[PayEvidence, str] | None:
+    """Keep a single unambiguous base-pay claim. Quotes use the normalized source text."""
+    snippet = normalized(text)
+    options = {}
+    for match in _PAY.finditer(snippet):
+        parsed = _match_pay(match, snippet, country)
+        if parsed:
+            evidence, quote = parsed
+            if len(quote) <= 200:
+                options.setdefault(evidence, quote)
+    return next(iter(options.items())) if len(options) == 1 else None
+
+
+def _provider_pay(posting: Posting) -> PayEvidence | None:
+    if posting.salary_predicted is not False:
+        return None
+    low, high = posting.salary_min, posting.salary_max
+    amounts = [value for value in (low, high) if value is not None]
+    if not amounts or any(not math.isfinite(value) or value <= 0 for value in amounts):
+        return None
+    if low is not None and high is not None and low > high:
+        return None
+    currency = (posting.salary_currency or "").upper()
+    return PayEvidence(
+        low, high, currency if currency in _CURRENCY_CODES else None,
+        posting.salary_period, "provider",
+    )
+
+
+def _annual_bounds(
+    evidence: PayEvidence, posting: Posting,
+) -> tuple[tuple[float, float] | None, str | None, bool]:
+    if evidence.low is None or evidence.high is None:
+        return None, "one_sided", False
+    if not evidence.period or not evidence.currency:
+        return None, "unverified_currency_or_period", False
+    contract = normalized(posting.contract_time or "").replace("_", " ")
+    text = normalized(posting.description)
+    if _PART_TIME.search(contract) or (not _FULL_TIME.search(contract) and _PART_TIME.search(text)):
+        return None, "part_time", False
+    factor = 12.0 if evidence.period == "monthly" else 1.0
+    assumed = False
+    if evidence.period == "hourly":
+        if not (_FULL_TIME.search(contract) or _FULL_TIME.search(text)):
+            return None, "hourly_schedule_unverified", False
+        hours = {
+            float(match.group(1)) for match in _HOURS.finditer(text)
+            if 1 <= float(match.group(1)) <= 80
+            and not re.search(r"\d\s*-\s*$", text[max(0, match.start() - 12):match.start()])
+        }
+        assumed = len(hours) != 1
+        factor = 2080.0 if assumed else hours.pop() * 52
+    low = evidence.low * factor
+    high = evidence.high * factor
+    if not (math.isfinite(low) and math.isfinite(high)):
+        return None, "invalid_annual_amount", False
+    return (low, high), None, assumed
+
+
+def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayObservation:
+    sources: list[PayEvidence] = []
+    if extraction.pay_quote and normalized(extraction.pay_quote) in normalized(posting.description):
+        matches = explicit_pay(extraction.pay_quote, country)
+        if matches:
+            sources.append(matches[0])
+    if provider := _provider_pay(posting):
+        sources.append(provider)
+    if not sources:
+        return PayObservation(False, reason="pay_not_verified")
+
+    evaluated = [(item, *_annual_bounds(item, posting)) for item in sources]
+    comparable = [entry for entry in evaluated if entry[1] is not None]
+    if len(comparable) == 2:
+        first, second = comparable
+        first_bounds, second_bounds = first[1], second[1]
+        assert first_bounds is not None and second_bounds is not None
+        same_currency = first[0].currency == second[0].currency
+        if not same_currency or max(first_bounds[0], second_bounds[0]) > min(
+            first_bounds[1], second_bounds[1]
+        ):
+            return PayObservation(True, reason="conflicting_pay_sources")
+    if comparable:
+        item, bounds, _, assumed = comparable[0]
+        assert bounds is not None
+        return PayObservation(
+            True, item.currency, bounds[0] / 2 + bounds[1] / 2,
+            assumed_hours=assumed, source=item.source,
+        )
+    item, _, reason, _ = evaluated[0]
+    return PayObservation(True, item.currency, reason=reason, source=item.source)

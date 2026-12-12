@@ -1,0 +1,301 @@
+"""Deterministic demand, compensation, skills and hiring-outlook calculations."""
+
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from .adzuna import CURRENCIES
+from .contracts import (
+    Confidence,
+    Extraction,
+    Finding,
+    HiringRequest,
+    Outlook,
+    PayBand,
+    Posting,
+    Recommendations,
+)
+from .grounding import normalized, parse_date
+from .salary import PayObservation, observe_pay
+
+_FORMULA_VERSION = "v1"
+_UNKNOWN_EMPLOYERS = {"unknown", "confidential", "undisclosed", "not provided", "n/a", "na"}
+
+
+@dataclass(frozen=True)
+class MarketMetrics:
+    findings: list[Finding]
+    recommendations: Recommendations
+    outlook: Outlook
+    counts: dict[str, int]
+    limitations: list[str]
+
+
+def confidence(support: int, coverage: float, *, ceiling: Confidence = "High") -> Confidence:
+    if support >= 50 and coverage >= 0.8 and ceiling == "High":
+        return "High"
+    if support >= 15 and coverage >= 0.5 and ceiling != "Low":
+        return "Medium"
+    return "Low"
+
+
+def percentile(values: list[float], fraction: float) -> float | None:
+    if not values:
+        return None
+    if not 0 <= fraction <= 1:
+        raise ValueError("Percentile fraction must be between 0 and 1.")
+    ordered = sorted(values)
+    index = (len(ordered) - 1) * fraction
+    lower = int(index)
+    part = index - lower
+    return ordered[lower] * (1 - part) + ordered[min(lower + 1, len(ordered) - 1)] * part
+
+
+def _ratio(numerator: int, denominator: int) -> float:
+    return numerator / denominator if denominator else 0.0
+
+
+def _employer(value: str | None) -> str | None:
+    name = normalized(value or "").replace(",", "").strip(" .")
+    return name if name and name not in _UNKNOWN_EMPLOYERS else None
+
+
+def _within(day: datetime, at: datetime, days: int) -> bool:
+    return at - timedelta(days=days) <= day <= at
+
+
+def _finding(
+    name: str, statement: str, ids: list[str], denominator: int, value: float | None,
+    unit: str, window: str, coverage: float, ceiling: Confidence, caveat: str | None = None,
+) -> Finding:
+    return Finding(
+        id=name, statement=statement, confidence=confidence(len(ids), coverage, ceiling=ceiling),
+        support_count=len(ids), denominator=denominator, posting_ids=sorted(ids),
+        value=value, unit=unit, window=window, caveat=caveat, formula_version=_FORMULA_VERSION,
+    )
+
+
+def _outlook(
+    scope: HiringRequest, dated: dict[str, datetime], employers: dict[str, str],
+    at: datetime, total: int, incomplete: bool,
+) -> Outlook:
+    cohort = {pid for pid, day in dated.items() if _within(day, at, 30)}
+    missing_dates = total - len(dated)
+    date_coverage = _ratio(len(cohort), len(cohort) + missing_dates)
+    employer_counts = Counter(employers[pid] for pid in cohort if pid in employers)
+    employer_ads = sum(employer_counts.values())
+    employer_coverage = _ratio(employer_ads, len(cohort))
+    leading = _ratio(max(employer_counts.values(), default=0), employer_ads)
+    recent = _ratio(sum(_within(dated[pid], at, 7) for pid in cohort), len(cohort))
+    inputs = {
+        "initial_window_days": 30, "dated_ads_in_cohort": len(cohort),
+        "date_coverage": date_coverage, "employer_coverage": employer_coverage,
+        "known_employers": len(employer_counts), "leading_employer_share": leading,
+        "last_7_day_share": recent, "incomplete_coverage": incomplete,
+    }
+    if (
+        incomplete or len(cohort) < 30 or date_coverage < 0.8 or employer_coverage < 0.8
+        or (scope.days is not None and scope.days < 30)
+    ):
+        return Outlook(
+            label="Competitive", assessed=False, confidence="Low",
+            reason="Insufficient evidence to judge hiring difficulty from the original 30-day cohort.",
+            inputs=inputs,
+        )
+    if len(employer_counts) >= 15 and leading <= 0.35 and recent >= 0.35:
+        label = "Hard to fill"
+        reason = "Recent postings and broad employer participation indicate sustained demand pressure."
+    elif 2 <= len(employer_counts) <= 8 and leading <= 0.5 and recent < 0.15:
+        label = "Favourable"
+        reason = "Few employers and limited recent postings indicate lower observed demand pressure."
+    else:
+        label = "Competitive"
+        reason = "Employer participation and recent postings indicate mixed demand pressure."
+    ceiling = "Medium" if leading > 0.5 else "High"
+    return Outlook(
+        label=label, assessed=True,
+        confidence=confidence(len(cohort), min(date_coverage, employer_coverage), ceiling=ceiling),
+        reason=reason, inputs=inputs,
+    )
+
+
+def _pay_currency(scope: HiringRequest, observations: dict[str, PayObservation]) -> str | None:
+    if scope.currency:
+        return scope.currency.strip().upper()
+    available = Counter(
+        item.currency for item in observations.values()
+        if item.annual is not None and item.currency
+    )
+    local = CURRENCIES.get(scope.country)
+    if local in available or not available:
+        return local
+    return min(available, key=lambda currency: (-available[currency], currency))
+
+
+def _pay_findings(
+    scope: HiringRequest,
+    rows: list[tuple[Posting, Extraction]],
+    window: str,
+    ceiling: Confidence,
+) -> tuple[list[Finding], PayBand | None, str, dict[str, int], list[str]]:
+    observations = {
+        posting.posting_id: observe_pay(posting, extraction, scope.country)
+        for posting, extraction in rows
+    }
+    total = len(rows)
+    disclosed = [pid for pid, item in observations.items() if item.disclosed]
+    currency = _pay_currency(scope, observations)
+    comparable = {
+        pid: item.annual for pid, item in observations.items()
+        if item.annual is not None and item.currency == currency
+    }
+    values = list(comparable.values())
+    quartiles = [percentile(values, p) for p in (0.25, 0.5, 0.75)]
+    disclosure = _ratio(len(disclosed), total)
+    pay_label = f"{currency} per year" if currency else "annual pay"
+    out = [_finding(
+        "pay_disclosure",
+        f"{len(disclosed)} of {total} relevant postings disclosed verified pay ({disclosure:.0%})."
+        if total else "Pay disclosure is unavailable because no relevant postings were observed.",
+        disclosed, total, disclosure if total else None, "ratio", window, disclosure, ceiling,
+        "Includes verified one-sided pay disclosures.",
+    )]
+    for ident, title, amount in zip(
+        ("pay_q1", "pay_median", "pay_q3"),
+        ("First quartile", "Median", "Third quartile"),
+        quartiles, strict=True,
+    ):
+        out.append(_finding(
+            ident, f"{title} comparable pay was {currency} {amount:,.0f} per year."
+            if amount is not None else f"{title} comparable pay is unavailable.",
+            list(comparable), total, amount, pay_label, window,
+            _ratio(len(comparable), total), ceiling,
+            "Fewer than five comparable postings support this estimate."
+            if 0 < len(comparable) < 5 else None,
+        ))
+
+    counts = {
+        "disclosed_pay_ads": len(disclosed), "comparable_pay_ads": len(comparable),
+        "other_pay_currency_ads": sum(
+            item.annual is not None and item.currency != currency for item in observations.values()
+        ),
+        "assumed_full_time_hours_ads": sum(
+            observations[pid].assumed_hours for pid in comparable
+        ),
+    }
+    counts.update(Counter(f"pay_excluded_{item.reason}" for item in observations.values() if item.reason))
+    low, _, high = quartiles
+    outliers = 0
+    if len(comparable) >= 5 and low is not None and high is not None:
+        spread = high - low
+        outliers = sum(value < low - 3 * spread or value > high + 3 * spread for value in values)
+    counts["flagged_pay_outliers"] = outliers
+    notes = ["Pay estimates use comparable annual base-pay observations in one currency."]
+    if counts["other_pay_currency_ads"]:
+        notes.append("Amounts in other currencies were excluded from the salary distribution.")
+    if counts["assumed_full_time_hours_ads"]:
+        notes.append("Full-time hourly pay was annualized using 2,080 hours where weekly hours were unspecified.")
+    if outliers:
+        notes.append("Flagged unusual pay values remain in the percentile calculation.")
+    if low is not None and high is not None and len(comparable) >= 5 and currency:
+        band = PayBand(low=low, high=high, currency=currency, observations=len(comparable))
+        return out, band, "The suggested range uses the middle half of comparable advertised pay.", counts, notes
+    return out, None, "A suggested salary range needs at least five comparable postings in one currency.", counts, notes
+
+
+def analyse_market(
+    scope: HiringRequest,
+    accepted: list[tuple[Posting, Extraction]],
+    *,
+    at: datetime,
+    window_days: int,
+    incomplete: bool,
+) -> MarketMetrics:
+    # Stable identities keep every calculation independent of batch and input order.
+    rows_by_id = {posting.posting_id: (posting, result) for posting, result in accepted}
+    ids = sorted(rows_by_id)
+    rows = [rows_by_id[pid] for pid in ids]
+    total = len(rows)
+    window = f"Approved search window of up to {window_days} days"
+    dated = {
+        posting.posting_id: day
+        for posting, _ in rows
+        if (day := parse_date(posting.posted_at)) is not None and day <= at
+    }
+    employers = {
+        posting.posting_id: name for posting, _ in rows if (name := _employer(posting.employer))
+    }
+    employer_counts = Counter(employers.values())
+    dominant = _ratio(max(employer_counts.values(), default=0), len(employers)) > 0.5
+    ceiling = "Medium" if incomplete or dominant else "High"
+    findings = [_finding(
+        "observed_postings", f"The search observed {total} relevant unique postings.",
+        ids, total, total, "postings", window, 1.0 if total else 0.0, ceiling,
+        "This is an observed sample of postings.",
+    )]
+    for days in (7, 30):
+        recent = [pid for pid, day in dated.items() if _within(day, at, days)]
+        findings.append(_finding(
+            f"recent_{days}d",
+            f"{len(recent)} of {len(dated)} dated postings appeared in the last {days} days."
+            if dated else f"Posting dates could not verify activity in the last {days} days.",
+            recent, len(dated), len(recent) if dated else None, "postings",
+            f"Last {days} days within the observed search sample",
+            _ratio(len(dated), total), ceiling,
+            "The denominator includes only postings with usable dates.",
+        ))
+
+    employer_display = {}
+    for posting, _ in rows:
+        if posting.posting_id in employers:
+            employer_display.setdefault(employers[posting.posting_id], posting.employer)
+    ranked_employers = sorted(employer_counts, key=lambda name: (-employer_counts[name], name))
+    for position, name in enumerate(ranked_employers[:5], 1):
+        matches = [pid for pid, employer in employers.items() if employer == name]
+        findings.append(_finding(
+            f"employer_{position}",
+            f"{employer_display[name]} appeared in {len(matches)} of {len(employers)} postings with known employers.",
+            matches, len(employers), len(matches), "postings", window,
+            _ratio(len(employers), total), ceiling,
+        ))
+
+    salary, band, salary_note, pay_counts, limitations = _pay_findings(scope, rows, window, ceiling)
+    findings.extend(salary)
+    text_ads = 0
+    skills: dict[str, set[str]] = {}
+    for posting, review in rows:
+        if not posting.description.strip():
+            continue
+        text_ads += 1
+        for mention in review.skills:
+            skills.setdefault(mention.label, set()).add(posting.posting_id)
+    rank = sorted(skills, key=lambda label: (-len(skills[label]), label.casefold(), label))
+    for position, label in enumerate(rank[:10], 1):
+        matches = sorted(skills[label])
+        findings.append(_finding(
+            f"skill_{position}", f"{label} was mentioned in {len(matches)} of {text_ads} available snippets.",
+            matches, text_ads, len(matches), "postings", window,
+            _ratio(text_ads, total), "Medium", "Snippet coverage limits this finding.",
+        ))
+    if not rank:
+        limitations.append("No verified skill mentions were available in the reviewed snippets.")
+    else:
+        limitations.append("Skill counts describe mentions in available snippets.")
+    if len(dated) < total:
+        limitations.append("Some relevant postings had missing or invalid dates.")
+    if len(employers) < total:
+        limitations.append("Some relevant postings did not identify the employer.")
+    if dominant:
+        limitations.append("One employer supplied more than half of postings with known employers.")
+    outlook = _outlook(scope, dated, employers, at, total, incomplete)
+    limitations.append("Hiring outlook uses posting activity as a demand-pressure proxy.")
+    return MarketMetrics(
+        findings,
+        Recommendations(title=scope.role, salary_band=band, salary_note=salary_note, skills=rank[:5]),
+        outlook,
+        {
+            "dated_ads": len(dated), "known_employer_ads": len(employers),
+            "analysed_text_ads": text_ads, **pay_counts,
+        },
+        limitations,
+    )

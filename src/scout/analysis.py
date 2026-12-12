@@ -1,0 +1,203 @@
+"""Bounded model review of postings with deterministic evidence verification."""
+
+import json
+from dataclasses import dataclass
+
+from .config import Limits
+from .contracts import Extraction, HiringRequest, Posting
+from .evidence import EvidenceStore, fingerprint
+from .grounding import ground, pre_extract_skills
+from .models import ModelCallable, ModelError
+from .salary import explicit_pay
+from .state import ScoutState
+
+_SNIPPET_CHARS = 850
+_CONTEXT_PRIORITY = {"mentioned": 0, "preferred": 1, "required": 2}
+
+
+@dataclass(frozen=True)
+class ReviewItem:
+    posting: Posting
+    input_fields: dict
+
+
+def _posting_input(posting: Posting, country: str) -> dict:
+    description = posting.description[:_SNIPPET_CHARS]
+    return {
+        "posting_id": posting.posting_id,
+        "title": posting.title[:160],
+        "employer": (posting.employer or "")[:100],
+        "posted_at": (posting.posted_at or "")[:40],
+        "description": description,
+        "known_skills": [item.label for item in pre_extract_skills(description)[:8]],
+        "has_pay_cue": explicit_pay(description, country) is not None,
+    }
+
+
+def _payload(scope: HiringRequest, items: list[ReviewItem], *, repair: bool) -> dict:
+    return {
+        "scope": scope.model_dump(mode="json"),
+        "postings": [item.input_fields for item in items],
+        "repair_missing_or_invalid": repair,
+    }
+
+
+def review_batches(
+    postings: list[Posting], scope: HiringRequest, limits: Limits,
+) -> tuple[list[list[ReviewItem]], list[str]]:
+    groups: list[list[ReviewItem]] = []
+    oversized: list[str] = []
+    batch: list[ReviewItem] = []
+
+    def fits(items: list[ReviewItem]) -> bool:
+        # ASCII-escaped JSON length is a conservative input-size bound before prompt overhead.
+        return len(json.dumps(_payload(scope, items, repair=False), ensure_ascii=True)) <= (
+            limits.batch_chars
+        )
+
+    for posting in postings:
+        item = ReviewItem(posting, _posting_input(posting, scope.country))
+        if not fits([item]):
+            item = ReviewItem(posting, {
+                "posting_id": posting.posting_id, "title": posting.title[:160],
+                "description": posting.description[:min(120, limits.batch_chars // 8)],
+            })
+        if not fits([item]):
+            oversized.append(posting.posting_id)
+            continue
+        if len(batch) >= limits.batch_size or not fits([*batch, item]):
+            groups.append(batch)
+            batch = []
+        batch.append(item)
+    if batch:
+        groups.append(batch)
+    return groups, oversized
+
+
+def verified_records(payload: object, expected: set[str]) -> dict[str, Extraction]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("records"), list):
+        return {}
+    records: dict[str, Extraction] = {}
+    seen = set()
+    for raw in payload["records"]:
+        if not isinstance(raw, dict):
+            continue
+        posting_id = raw.get("posting_id")
+        if not isinstance(posting_id, str) or posting_id not in expected:
+            continue
+        if posting_id in seen:
+            records.pop(posting_id, None)
+            continue
+        seen.add(posting_id)
+        try:
+            records[posting_id] = Extraction.model_validate(raw, strict=True)
+        except ValueError:
+            continue
+    return records
+
+
+def ground_review(record: Extraction, posting: Posting, country: str) -> Extraction:
+    if not record.relevant:
+        return Extraction(posting_id=posting.posting_id, relevant=False)
+    checked = ground(record, posting)
+    skills = {item.label: item for item in pre_extract_skills(posting.description)}
+    for item in checked.skills:
+        before = skills.get(item.label)
+        if before is None or _CONTEXT_PRIORITY[item.requirement] > _CONTEXT_PRIORITY[before.requirement]:
+            skills[item.label] = item
+    # Use the full matched claim to avoid converting a quoted range endpoint into a fixed salary.
+    match = explicit_pay(posting.description, country)
+    return Extraction(
+        posting_id=posting.posting_id,
+        relevant=True,
+        skills=[skills[name] for name in sorted(skills)],
+        pay_quote=match[1] if match else None,
+    )
+
+
+class AnalysisWorkflow:
+    def __init__(self, store: EvidenceStore, adapter: ModelCallable, limits: Limits):
+        self.store = store
+        self.adapter = adapter
+        self.limits = limits
+
+    def _request(
+        self, run_id: str, scope: HiringRequest, items: list[ReviewItem], *, repair: bool,
+    ) -> dict[str, Extraction]:
+        payload = _payload(scope, items, repair=repair)
+        operation = f"model:review:{fingerprint(payload)}"
+        attempts = self.store.calls(run_id, operation)
+        expected = {item.posting.posting_id for item in items}
+        for attempt in attempts:
+            if attempt["outcome"] == "ok":
+                return verified_records(json.loads(attempt["receipt_json"]), expected)
+            if attempt["outcome"] == "error":
+                return {}
+        if len(attempts) >= 2:
+            return {}
+        key = f"{operation}:{len(attempts)}"
+        if not self.store.begin_call(run_id, key, "model", self.limits.model_calls):
+            return {}
+        try:
+            result = self.adapter(payload)
+        except (ModelError, ValueError):
+            self.store.finish_call(run_id, key, "error", {"code": "review_request_failed"})
+            return {}
+
+        verified = verified_records(result.payload, expected)
+        by_id = {item.posting.posting_id: item.posting for item in items}
+        grounded = {
+            posting_id: ground_review(record, by_id[posting_id], scope.country)
+            for posting_id, record in verified.items()
+        }
+        self.store.finish_call(run_id, key, "ok", {
+            "records": [grounded[posting_id].model_dump(mode="json") for posting_id in sorted(grounded)],
+            "input_tokens": result.input_tokens,
+            "output_tokens": result.output_tokens,
+        })
+        return grounded
+
+    def review(self, state: ScoutState) -> dict:
+        run_id = state["run_id"]
+        scope = HiringRequest.model_validate(state["scope"])
+        page_ids = set(state["review_page_ids"])
+        pending = [
+            posting for posting, disposition in self.store.postings(run_id)
+            if disposition == "candidate" and posting.posting_id in page_ids
+        ]
+        accepted = self.store.dispositions(run_id).get("accepted", 0)
+        groups, oversized = review_batches(pending, scope, self.limits)
+        self.store.exclude(run_id, [
+            (posting_id, "analysis_incomplete", "review_input_budget") for posting_id in oversized
+        ])
+        for items in groups:
+            if accepted >= self.limits.accepted:
+                self.store.exclude(run_id, [
+                    (item.posting.posting_id, "over_cap", "accepted_cap") for item in items
+                ])
+                continue
+            first = self._request(run_id, scope, items, repair=False)
+            missing = [item for item in items if item.posting.posting_id not in first]
+            if missing:
+                first.update(self._request(run_id, scope, missing, repair=True))
+
+            pending_reason = (
+                "review_call_budget"
+                if self.store.usage(run_id)["model_calls"] >= self.limits.model_calls
+                else "review_missing_or_invalid"
+            )
+            updates = []
+            for item in items:
+                posting_id = item.posting.posting_id
+                record = first.get(posting_id)
+                if record is None:
+                    updates.append((posting_id, None, "analysis_incomplete", pending_reason))
+                elif not record.relevant:
+                    updates.append((posting_id, record, "excluded", "role_irrelevant"))
+                elif accepted < self.limits.accepted:
+                    updates.append((posting_id, record, "accepted", None))
+                    accepted += 1
+                else:
+                    updates.append((posting_id, record, "over_cap", "accepted_cap"))
+            self.store.save_analysis(run_id, updates)
+        return {"stage": "review_postings"}
