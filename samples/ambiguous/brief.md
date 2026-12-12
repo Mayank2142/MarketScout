@@ -24,14 +24,16 @@ The search observed 54 relevant unique postings for Mechanical Engineer in Austi
 
 ## Compensation
 
+Comparable pay covered 1 of 54 relevant postings.
+
 - 20 of 54 relevant postings disclosed verified pay \(37%\). (Low confidence · 20 supporting of 54 eligible · pay\_disclosure)
   Includes verified one-sided pay disclosures.
-- First quartile comparable pay was USD 127,500 per year. (Low confidence · 1 supporting of 54 eligible · pay\_q1)
-  Fewer than five comparable postings support this estimate.
-- Median comparable pay was USD 127,500 per year. (Low confidence · 1 supporting of 54 eligible · pay\_median)
-  Fewer than five comparable postings support this estimate.
-- Third quartile comparable pay was USD 127,500 per year. (Low confidence · 1 supporting of 54 eligible · pay\_q3)
-  Fewer than five comparable postings support this estimate.
+- First pay quartile · Insufficient sample (Low confidence · 1 supporting of 54 eligible · pay\_q1)
+  Annual pay benchmarks require at least 5 comparable postings.
+- Median annual pay · Insufficient sample (Low confidence · 1 supporting of 54 eligible · pay\_median)
+  Annual pay benchmarks require at least 5 comparable postings.
+- Third pay quartile · Insufficient sample (Low confidence · 1 supporting of 54 eligible · pay\_q3)
+  Annual pay benchmarks require at least 5 comparable postings.
 
 ## Skills
 
@@ -59,6 +61,7 @@ The search observed 54 relevant unique postings for Mechanical Engineer in Austi
 ## Recommendations
 
 - **Job title** Mechanical Engineer
+- **Salary band** Insufficient sample.
 - A suggested salary range needs at least five comparable postings in one currency.
 - **Skills to consider** Amazon Web Services, cleanroom construction, Finite Element Analysis, gear manufacturing, hvac purification systems
 

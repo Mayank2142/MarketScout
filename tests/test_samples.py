@@ -4,6 +4,7 @@ import pytest
 
 from scout.cli import main
 from scout.evidence import EvidenceStore
+from scout.render import publish_brief
 from scout.runtime import open_runtime
 
 CLEAR = "Data Analyst, Austin, Texas"
@@ -54,7 +55,7 @@ def test_terminal_packages_audited_exports_and_actual_clarification(tmp_path, ca
     assert {path.name for path in dest.iterdir()} == {"brief.json", "brief.md", "conversation.md"}
     brief = store.brief(ident)
     assert brief is not None
-    assert json.loads((dest / "brief.json").read_bytes()) == brief.model_dump(mode="json")
+    assert json.loads((dest / "brief.json").read_bytes()) == publish_brief(brief).model_dump(mode="json")
     exported = tmp_path / "market.md"
     assert cli(capsys, root, "export", ident, "--format", "md", "--output", str(exported))[0] == 0
     assert (dest / "brief.md").read_bytes() == exported.read_bytes()

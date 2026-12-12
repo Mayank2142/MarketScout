@@ -63,6 +63,9 @@ def test_shared_accounts_isolate_runs_and_disable_live_access_by_default(tmp_pat
         assert alice.post(own_path + "/questions", json={"question": "pay"}, headers=HEADERS).status_code == 200
         assert [item["run_id"] for item in alice.get(LIBRARY).json()["items"]] == [run_id]
         assert bob.get(LIBRARY).json()["items"] == []
+        comparison = f"/api/v1/compare?left_source=fixture&left_id={run_id}&right_source=fixture&right_id={run_id}"
+        assert alice.get(comparison).status_code == 200
+        assert bob.get(comparison).status_code == 404
         for suffix in ("", "/brief", "/export/json", "/evidence/pay_median"):
             assert bob.get(own_path + suffix).status_code == 404
         for suffix, payload in (

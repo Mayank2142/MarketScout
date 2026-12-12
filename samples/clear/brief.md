@@ -24,14 +24,16 @@ The search observed 50 relevant unique postings for Data Analyst in Bengaluru. T
 
 ## Compensation
 
+Comparable pay covered 1 of 50 relevant postings.
+
 - 7 of 50 relevant postings disclosed verified pay \(14%\). (Low confidence · 7 supporting of 50 eligible · pay\_disclosure)
   Includes verified one-sided pay disclosures.
-- First quartile comparable pay was INR 1,500,000 per year. (Low confidence · 1 supporting of 50 eligible · pay\_q1)
-  Fewer than five comparable postings support this estimate.
-- Median comparable pay was INR 1,500,000 per year. (Low confidence · 1 supporting of 50 eligible · pay\_median)
-  Fewer than five comparable postings support this estimate.
-- Third quartile comparable pay was INR 1,500,000 per year. (Low confidence · 1 supporting of 50 eligible · pay\_q3)
-  Fewer than five comparable postings support this estimate.
+- First pay quartile · Insufficient sample (Low confidence · 1 supporting of 50 eligible · pay\_q1)
+  Annual pay benchmarks require at least 5 comparable postings.
+- Median annual pay · Insufficient sample (Low confidence · 1 supporting of 50 eligible · pay\_median)
+  Annual pay benchmarks require at least 5 comparable postings.
+- Third pay quartile · Insufficient sample (Low confidence · 1 supporting of 50 eligible · pay\_q3)
+  Annual pay benchmarks require at least 5 comparable postings.
 
 ## Skills
 
@@ -59,6 +61,7 @@ The search observed 50 relevant unique postings for Data Analyst in Bengaluru. T
 ## Recommendations
 
 - **Job title** Data Analyst
+- **Salary band** Insufficient sample.
 - A suggested salary range needs at least five comparable postings in one currency.
 - **Skills to consider** SQL, Data Modeling, Power BI, Python, Statistics
 

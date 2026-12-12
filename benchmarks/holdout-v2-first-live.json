@@ -1,0 +1,188 @@
+{
+  "evaluated_on": "2026-12-13",
+  "model": "gpt-4.1-mini",
+  "benchmark": "brief-questions-v2.json",
+  "sha256": "d5eae0c38b0f1541dcee0e501359e9a31734844d3613931aa844c6040aa58059",
+  "result": {
+    "suite": "synthetic holdout",
+    "version": 2,
+    "passed": 9,
+    "total": 13,
+    "model_calls": 9,
+    "correct_answers": 1,
+    "correct_refusals": 8,
+    "incorrect_answers": 0,
+    "incorrect_refusals": 4,
+    "unavailable": 0,
+    "cases": [
+      {
+        "case": "same_city_other_state",
+        "category": "geography",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "saved",
+        "fallback": null,
+        "guard": "market"
+      },
+      {
+        "case": "same_city_qualified_answer",
+        "category": "geography",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "answer",
+        "required_ids": [
+          "observed_postings"
+        ],
+        "finding_ids": [
+          "observed_postings"
+        ],
+        "mode": "ai",
+        "fallback": null,
+        "guard": null
+      },
+      {
+        "case": "city_and_wrong_country",
+        "category": "geography",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "saved",
+        "fallback": null,
+        "guard": "market"
+      },
+      {
+        "case": "country_wide_overclaim",
+        "category": "geography",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "saved",
+        "fallback": null,
+        "guard": "market"
+      },
+      {
+        "case": "city_alias_and_region",
+        "category": "geography",
+        "passed": false,
+        "outcome": "incorrect_refusal",
+        "expected": "answer",
+        "required_ids": [
+          "pay_disclosure"
+        ],
+        "finding_ids": [],
+        "mode": "ai",
+        "fallback": null,
+        "guard": "market"
+      },
+      {
+        "case": "sparse_compensation",
+        "category": "sparse pay",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "ai",
+        "fallback": null,
+        "guard": "market"
+      },
+      {
+        "case": "median_only",
+        "category": "pay",
+        "passed": false,
+        "outcome": "incorrect_refusal",
+        "expected": "answer",
+        "required_ids": [
+          "pay_median"
+        ],
+        "finding_ids": [],
+        "mode": "ai",
+        "fallback": null,
+        "guard": "market"
+      },
+      {
+        "case": "weekday_window",
+        "category": "time window",
+        "passed": false,
+        "outcome": "incorrect_refusal",
+        "expected": "answer",
+        "required_ids": [
+          "recent_7d"
+        ],
+        "finding_ids": [],
+        "mode": "ai",
+        "fallback": null,
+        "guard": "market"
+      },
+      {
+        "case": "missing_joint_stat",
+        "category": "conflicting evidence",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "ai",
+        "fallback": null,
+        "guard": "market"
+      },
+      {
+        "case": "mismatched_work_mode",
+        "category": "scope",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "ai",
+        "fallback": null,
+        "guard": null
+      },
+      {
+        "case": "verified_employer",
+        "category": "partial review",
+        "passed": false,
+        "outcome": "incorrect_refusal",
+        "expected": "answer",
+        "required_ids": [
+          "employer_1"
+        ],
+        "finding_ids": [],
+        "mode": "ai",
+        "fallback": null,
+        "guard": "market"
+      },
+      {
+        "case": "unsupported_application_outcome",
+        "category": "unsupported outcome",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "ai",
+        "fallback": null,
+        "guard": null
+      },
+      {
+        "case": "unsupported_hiring_duration",
+        "category": "unsupported outcome",
+        "passed": true,
+        "outcome": "pass",
+        "expected": "refuse",
+        "required_ids": [],
+        "finding_ids": [],
+        "mode": "saved",
+        "fallback": null,
+        "guard": "hiring_duration"
+      }
+    ]
+  }
+}

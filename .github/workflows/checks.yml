@@ -26,7 +26,7 @@ jobs:
         run: uv sync --locked --python 3.11
       - name: Check Python and saved-data evaluation
         run: |
-          uv run --locked --no-sync ruff check src tests
+          uv run --locked --no-sync ruff check src tests scripts
           uv run --locked --no-sync pytest -q -m "not live"
           uv run --locked --no-sync python -m scout.evaluate_questions
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

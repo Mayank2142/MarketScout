@@ -84,6 +84,10 @@ class Narrative(Contract):
 class QuestionSelection(Contract):
     finding_ids: list[str] = Field(max_length=3)
     insufficient_evidence: bool
+    market_quotes: list[str] = Field(
+        default_factory=list, max_length=6,
+        description="Copy named places from the question exactly. Use [] if the question names no place.",
+    )
 
 
 Confidence = Literal["High", "Medium", "Low"]
@@ -109,6 +113,12 @@ class PayBand(Contract):
     currency: str
     period: Literal["annual"] = "annual"
     observations: int
+
+
+class PayBenchmark(Contract):
+    status: Literal["insufficient", "directional", "supported"]
+    observations: int
+    eligible: int
 
 
 class Recommendations(Contract):
@@ -164,3 +174,8 @@ class MarketBrief(Contract):
     recommendations: Recommendations
     hiring_outlook: Outlook
     run_notes: RunNotes
+    pay_benchmark: PayBenchmark | None = None
+
+
+class PublishedBrief(MarketBrief):
+    pay_benchmark: PayBenchmark

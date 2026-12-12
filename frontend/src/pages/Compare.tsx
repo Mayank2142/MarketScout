@@ -4,10 +4,10 @@ import { Link, useSearchParams } from "react-router-dom";
 import { MissingPage } from "../components/RouteError";
 import { Button } from "../components/ui/button";
 import { Loading, Notice } from "../components/ui/feedback";
-import { briefQuery } from "../features/report/api";
+import { briefQuery, comparisonQuery } from "../features/report/api";
 import type { MarketBrief } from "../features/report/contracts";
 import { briefKey, parseBriefKey, type BriefRef } from "../features/report/library";
-import { compareReports, payBenchmark, searchStopLabel, searchWindows } from "../features/report/marketData";
+import { payBenchmark, searchStopLabel, searchWindows } from "../features/report/marketData";
 import { errorMessage, runPath } from "../lib/api";
 import { int, payLabel, percent, utcDate } from "../lib/presentation";
 import "../styles/library.css";
@@ -44,15 +44,16 @@ function Snapshot({ report, entry }: { report: MarketBrief; entry: BriefRef }) {
 function Comparison({ left, right }: { left: BriefRef; right: BriefRef }) {
   const first = useQuery(briefQuery(left.source, left.id));
   const second = useQuery(briefQuery(right.source, right.id));
-  const error = first.error ?? second.error;
+  const comparison = useQuery(comparisonQuery(left, right));
+  const error = first.error ?? second.error ?? comparison.error;
   if (error) return <Notice error>{errorMessage(error)}
-    <Button variant="quiet" onClick={() => { void first.refetch(); void second.refetch(); }}>Retry</Button>
+    <Button variant="quiet" onClick={() => { void first.refetch(); void second.refetch(); void comparison.refetch(); }}>Retry</Button>
   </Notice>;
-  if (!first.data || !second.data) return <Loading label="Opening both briefs…" />;
+  if (!first.data || !second.data || !comparison.data) return <Loading label="Opening both briefs…" />;
 
-  const result = compareReports(first.data, left.source, second.data, right.source);
-  const median = result.medianDifference;
-  const disclosure = result.disclosureDifference;
+  const result = comparison.data;
+  const median = result.median_difference;
+  const disclosure = result.disclosure_difference;
   const currency = second.data.recommendations.salary_band?.currency ?? null;
   return <>
     <div className="compare-grid"><Snapshot report={first.data} entry={left} /><Snapshot report={second.data} entry={right} /></div>
@@ -61,12 +62,11 @@ function Comparison({ left, right }: { left: BriefRef; right: BriefRef }) {
       {result.blockers.length > 0 && <ul>{result.blockers.map((item) => <li key={item}>{item}</li>)}</ul>}
       <dl className="compare-fields">
         <div><dt>Median annual pay</dt><dd>{median === null
-          ? <><strong>Unavailable</strong>{result.payBlockers.filter((item) => !result.blockers.includes(item))
-            .map((item) => <small key={item}>{item}</small>)}</>
+          ? <><strong>Unavailable</strong>{result.pay_blockers.map((item) => <small key={item}>{item}</small>)}</>
           : <strong>{median > 0 ? "+" : median < 0 ? "−" : ""}{payLabel(currency, Math.abs(median))} in {second.data.scope.location} versus {first.data.scope.location}</strong>}
         </dd></div>
         <div><dt>Pay disclosure</dt><dd>{disclosure === null
-          ? <><strong>Unavailable</strong>{result.disclosureBlockers.map((item) => <small key={item}>{item}</small>)}</>
+          ? <><strong>Unavailable</strong>{result.disclosure_blockers.map((item) => <small key={item}>{item}</small>)}</>
           : (disclosure * 100).toLocaleString("en-US", { maximumFractionDigits: 1, signDisplay: "exceptZero" }) + " percentage points in the second brief"}</dd></div>
       </dl>
       <p className="muted">Differences describe the observed samples. They can reflect which employers posted and disclosed pay.</p>

@@ -133,7 +133,12 @@ class ChatModels:
             QuestionSelection,
             "Select up to three distinct finding IDs that directly answer the question from "
             "this saved brief. The approved scope defines the only role, location, and "
-            "cohort you can answer about. Report insufficient_evidence=true with an empty "
+            "cohort you can answer about. Copy every explicitly requested place (including "
+            "any state or country qualifier) verbatim from the question into market_quotes. "
+            "Use an empty list if there is no named place. A same-name city in a different "
+            "region is a different market. A city brief cannot answer for the whole region. "
+            "For a typical or median pay question select only pay_median. Report "
+            "insufficient_evidence=true with an empty "
             "list if the brief cannot support the answer, including other markets, forecasts, "
             "individual advice, or missing coverage. For an answer that is supported, set "
             "insufficient_evidence=false. For time-to-fill, hiring outcomes, or any other "

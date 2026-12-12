@@ -14,6 +14,8 @@ uv run --locked python -m uvicorn scout.api:app --host 127.0.0.1 --port 8765 --w
 
 The server rejects mismatched origins and reserves the shared data directory with a process lock. Shared reports, accounts and checkpoints reside under the `shared` subdirectory. [FastAPI deployment behind a proxy](https://fastapi.tiangolo.com/advanced/behind-a-proxy/)
 
+The Caddy reference profile forwards to the loopback application port. Set `SCOUT_PROXY_ADDRESS` to the public hostname or private HTTPS origin and `SCOUT_HTTP_PORT` to the application port. `SCOUT_PROXY_BIND` defaults to loopback. Set it to the intended ingress interface for a reachable pilot. The reference profile was verified locally with a private CA. [Proxy profile](../ops/Caddyfile) · [Caddy reverse proxy documentation](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) · [Pilot evidence](shared-pilot-results.md)
+
 ## Provision an account
 
 ~~~powershell
@@ -47,4 +49,4 @@ The HTTP worker stores each accepted start, resume, cancel or recovery action in
 
 - Back up the entire shared directory as a consistent set, including the account database with its action journal, evidence and checkpoints. Test restoring it on an isolated host. Set retention and deletion procedures before onboarding users.
 - Configure proxy rate limits and session auditing for the deployment. Track storage growth, provider usage and service availability with the safe outcome codes and counters.
-- Test the intended proxy and TLS configuration, browser sign-in, recovery and representative concurrent use before opening access. The local checks exercise HTTPS session handling, cross-account denial, atomic quotas and restart behavior.
+- Validate the target host, its certificates and team workload before opening access. The local Caddy run verified HTTPS sign-in, account isolation, restore and synthetic burst behavior. [Pilot evidence](shared-pilot-results.md)

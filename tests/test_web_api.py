@@ -14,6 +14,7 @@ from scout.evidence import EvidenceStore
 from scout.fixtures import FixtureJobs
 from scout.models import ModelError, ModelResult
 from scout.ports import ProviderError
+from scout.render import publish_brief
 from scout.runtime import open_runtime
 from scout.service import RunService
 
@@ -161,12 +162,42 @@ def test_live_question_ai_is_opt_in_bounded_and_validated(tmp_path, monkeypatch)
             "finding_ids": ["pay_median", "pay_disclosure"], "mode": "ai", "fallback": None,
         }
         assert ask("Pay", True) == {"finding_ids": ["pay_median"], "mode": "saved", "fallback": "unavailable"}
-        assert ask("How much is pay in London?", True) == {"finding_ids": [], "mode": "ai", "fallback": None}
+        assert ask("How much is pay in London?", True) == {"finding_ids": [], "mode": "saved", "fallback": None}
+        assert len(calls) == 2
+        assert ask("How many applicants were rejected?", True) == {"finding_ids": [], "mode": "ai", "fallback": None}
         assert ask("Pay", True)["fallback"] == "unavailable"
         assert ask("Pay", True) == {"finding_ids": ["pay_median"], "mode": "saved", "fallback": "limit"}
         assert len(calls) == 4
-        assert web.get(path + "/export/json").json() == brief.model_dump(mode="json")
+        assert web.get(path + "/export/json").json() == publish_brief(brief).model_dump(mode="json")
     assert EvidenceStore(tmp_path / "evidence.db").usage(run_id) == before
+
+
+def test_sparse_legacy_pay_stays_visible_only_as_posting_evidence(tmp_path):
+    with client(tmp_path) as web:
+        path = start(web, CLEAR)
+        run_id = finished(web, path)["run"]["run_id"]
+        store = web.app.state.scout.store("fixture")
+        raw = store.brief(run_id)
+        raw.recommendations.salary_band = None
+        for item in raw.insights:
+            if item.id in {"pay_q1", "pay_median", "pay_q3"}:
+                item.value, item.support_count = 40_000, 1
+                item.posting_ids = item.posting_ids[:1]
+                item.statement = "Comparable pay was USD 40,000 per year."
+        with store.connect() as db:
+            db.execute("UPDATE runs SET brief_json=? WHERE run_id=?", (raw.model_dump_json(), run_id))
+        public = web.get(path + "/brief").json()
+        assert public["pay_benchmark"] == {"status": "insufficient", "observations": 1, "eligible": 6}
+        assert web.get(path + "/export/json").json() == public
+        markdown = web.get(path + "/export/md").text
+        assert "Insufficient sample" in markdown and "40,000" not in markdown
+        for finding in public["insights"]:
+            if finding["id"] in {"pay_q1", "pay_median", "pay_q3"}:
+                assert finding["value"] is None and "Insufficient sample" in finding["statement"]
+        evidence = web.get(path + "/evidence/pay_median").json()
+        assert evidence["finding"]["value"] is None
+        assert evidence["postings"][0]["pay"]["annual_midpoint"] == 40_000
+        assert next(item for item in store.brief(run_id).insights if item.id == "pay_median").value == 40_000
 
 
 def test_pause_restarts_resume_and_rejects_stale_interrupt(tmp_path):

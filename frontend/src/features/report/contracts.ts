@@ -20,6 +20,10 @@ export const marketBriefSchema = z.object({
   status: z.enum(["complete", "partial"]),
   scope: scopeSchema,
   summary: z.string(),
+  pay_benchmark: z.object({
+    status: z.enum(["insufficient", "directional", "supported"]),
+    observations: z.number(), eligible: z.number(),
+  }),
   insights: z.array(finding),
   recommendations: z.object({
     title: z.string(), salary_note: z.string(), skills: z.array(z.string()),
@@ -44,6 +48,11 @@ export const marketBriefSchema = z.object({
       label: z.literal("The Adzuna API"), url: z.literal("https://www.adzuna.co.uk/"),
     }))),
   }),
+});
+
+export const comparisonSchema = z.object({
+  blockers: z.array(z.string()), pay_blockers: z.array(z.string()), disclosure_blockers: z.array(z.string()),
+  median_difference: z.nullable(z.number()), disclosure_difference: z.nullable(z.number()),
 });
 
 const posting = z.object({

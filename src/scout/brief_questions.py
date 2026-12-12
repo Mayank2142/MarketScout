@@ -12,8 +12,9 @@ from pydantic import Field
 
 from .config import ModelSettings
 from .contracts import Contract, Finding, MarketBrief, QuestionSelection
+from .market_scope import MarketScope
 from .models import ChatModels, ModelError
-from .salary import MIN_PAY_OBSERVATIONS, PAY_DISTRIBUTION_IDS, supports_pay_benchmark
+from .salary import PAY_DISTRIBUTION_IDS, pay_benchmark
 
 _LOG = logging.getLogger(__name__)
 _MODEL_CALLS_PER_HOUR = 10
@@ -49,6 +50,7 @@ class QuestionAnswer(Contract):
     finding_ids: list[str] = Field(max_length=3)
     mode: Literal["saved", "ai"] = "saved"
     fallback: Literal["unavailable", "busy", "limit"] | None = None
+    guard: Literal["market", "hiring_duration"] | None = Field(default=None, exclude=True)
 
 
 def _saved_selection(brief: MarketBrief, question: str) -> list[str]:
@@ -62,11 +64,12 @@ def _saved_selection(brief: MarketBrief, question: str) -> list[str]:
 
 
 def _answerable_findings(brief: MarketBrief) -> list[Finding]:
-    supports_benchmark = supports_pay_benchmark(brief)
+    benchmark = pay_benchmark(brief)
     return [
         item for item in brief.insights
         if item.id not in PAY_DISTRIBUTION_IDS
-        or (supports_benchmark and item.value is not None and item.support_count >= MIN_PAY_OBSERVATIONS)
+        or (benchmark.status != "insufficient" and item.value is not None
+            and item.support_count == benchmark.observations and item.denominator == benchmark.eligible)
     ]
 
 
@@ -92,8 +95,11 @@ class BriefAssistant:
         reserve_model_call: Callable[[], bool] | None = None,
     ) -> QuestionAnswer:
         if _HIRING_DURATION.search(question):
-            return QuestionAnswer(finding_ids=[])
-        saved = QuestionAnswer(finding_ids=_saved_selection(brief, question))
+            return QuestionAnswer(finding_ids=[], guard="hiring_duration")
+        market = MarketScope(brief.scope)
+        if market.rejects(question):
+            return QuestionAnswer(finding_ids=[], guard="market")
+        saved = QuestionAnswer(finding_ids=_saved_selection(brief, market.unqualified_question(question)))
         if not use_ai or brief.run_notes.fixture:
             return saved
         catalogue = _model_catalogue(brief)
@@ -123,7 +129,7 @@ class BriefAssistant:
                     "currency": brief.scope.currency, "as_of_utc": brief.run_notes.as_of_utc,
                 },
                 "report_status": brief.status,
-                "salary_band_available": supports_pay_benchmark(brief),
+                "salary_band_available": pay_benchmark(brief).status != "insufficient",
                 "findings": catalogue,
             })
             selection = QuestionSelection.model_validate(result.payload)
@@ -132,6 +138,8 @@ class BriefAssistant:
             if (bool(ids) != expects_findings or len(set(ids)) != len(ids)
                     or not set(ids).issubset({item["id"] for item in catalogue})):
                 raise ModelError("question_selection_invalid")
+            if ids and not market.accepts_quotes(question, selection.market_quotes):
+                return QuestionAnswer(finding_ids=[], mode="ai", guard="market")
             _LOG.info("Brief question selected evidence input_tokens=%s output_tokens=%s",
                       result.input_tokens, result.output_tokens)
             return QuestionAnswer(finding_ids=ids, mode="ai")

@@ -53,7 +53,7 @@ LIVE_CASES = (
 
 def score_case(case: Case, answer: QuestionAnswer, *, live: bool) -> str:
     expected_mode = "ai" if live and case.use_model else "saved"
-    if answer.mode != expected_mode or answer.fallback is not None:
+    if (answer.mode != expected_mode and answer.guard is None) or answer.fallback is not None:
         return "unavailable"
     ids = set(answer.finding_ids)
     if set(case.required) <= ids <= set(case.required + case.optional):
@@ -80,6 +80,7 @@ def _evaluate(cases: list[Case] | tuple[Case, ...], reports: dict[str, MarketBri
             "case": case.name, "category": case.category, "passed": outcome == "pass", "outcome": outcome,
             "expected": "answer" if case.required else "refuse", "required_ids": case.required,
             "finding_ids": answer.finding_ids, "mode": answer.mode, "fallback": answer.fallback,
+            "guard": answer.guard,
         })
     return {
         "passed": sum(row["passed"] for row in results), "total": len(results), "model_calls": model_calls,

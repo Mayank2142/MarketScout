@@ -1,0 +1,4 @@
+{$SCOUT_PROXY_ADDRESS} {
+	bind {$SCOUT_PROXY_BIND:127.0.0.1}
+	reverse_proxy 127.0.0.1:{$SCOUT_HTTP_PORT:8765}
+}

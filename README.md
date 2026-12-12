@@ -9,7 +9,7 @@ Talent Market Scout turns a hiring request into a saved market brief backed by j
 ## What you can do
 
 - **Start, clarify, and resume a market search.** An ambiguous request pauses before retrieval. Open it from **Saved briefs → Needs input** and continue on the same run ID. Recover an accepted browser action from its run page after a server restart.
-- **Inspect and export a brief.** Follow findings back to postings, sample sizes, confidence and caveats. Download the report in Markdown or JSON. The dashboard shows comparable pay coverage next to the median and labels small or partial estimates directional.
+- **Inspect and export a brief.** Follow findings back to postings, sample sizes, confidence and caveats. The dashboard and both export formats withhold unsupported median and quartile figures. Posting-level pay remains available in the evidence view.
 - **Find and compare earlier research.** Search completed and partial briefs by role, location or run ID. See why each search stopped and which figures support a direct comparison.
 - **Ask the brief a question.** Get answers from saved findings with links to evidence. Live briefs offer optional OpenAI-assisted selection of relevant findings.
 - **Explore the interface in 3D.** The desktop instrument has separate Demand, Pay and Skills layers. Reports also have data-driven coverage tiles that open the matching evidence. Mobile, reduced-motion and non-WebGL browsers use a static hero.
@@ -100,6 +100,7 @@ Open the [OpenAPI contract](http://127.0.0.1:8765/api/openapi.json) after starti
 | Continue or stop a run | `POST /{source}/runs/{run_id}/resume`, `/cancel`, `/recover` |
 | Find reports or paused runs | `GET /{source}/library` with optional `q`, `before` cursor and `view=briefs` or `view=needs_input` |
 | Read a brief or ask a question | `GET /{source}/runs/{run_id}/brief`, `POST /{source}/runs/{run_id}/questions` |
+| Compare two saved briefs | `GET /compare` with left and right sources and run IDs |
 | Inspect or export saved evidence | `GET /{source}/runs/{run_id}/evidence/{finding_id}`, `GET /{source}/runs/{run_id}/export/{format}` |
 
 Browser mutations use JSON and the `X-Scout-Request: 1` header. The background run routes return `202 Accepted` after saving the action. The status endpoint can return `activity.recoverable` with a null `run` when the worker stopped before the first graph checkpoint.
@@ -190,5 +191,7 @@ Use the CLI `sample` command to audit and package an existing run. [Sample comma
 - [One-page technical write-up](docs/technical-writeup.md)
 - [Shared workspace runbook](docs/shared-workspace.md)
 - [Quality validation and measured coverage](docs/quality-validation.md)
+- [Personal market study method](docs/market-study.md)
+- [Single-host HTTPS and restore pilot](docs/shared-pilot-results.md)
 - [Product roadmap](docs/product-roadmap.md)
 - [Captioned fixture walkthrough from the assessment release](https://github.com/Mayank2142/MarketScout/releases/tag/v0.1.0)

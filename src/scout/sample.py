@@ -8,7 +8,13 @@ from .contracts import MarketBrief
 from .evidence import EvidenceStore, fingerprint
 from .grounding import parse_date
 from .metrics import analyse_market
-from .render import ReportUnavailable, escape_markdown, render_markdown, source_markdown
+from .render import (
+    ReportUnavailable,
+    escape_markdown,
+    publish_brief,
+    render_markdown,
+    source_markdown,
+)
 from .report import brief_summary, search_receipts
 
 Journey = Literal["clear", "ambiguous"]
@@ -129,7 +135,7 @@ def write_sample(
 
     _audit(store, brief)
     _publish(directory, {
-        "brief.json": (brief.model_dump_json(indent=2) + "\n").encode("utf-8"),
+        "brief.json": (publish_brief(brief).model_dump_json(indent=2) + "\n").encode("utf-8"),
         "brief.md": render_markdown(brief).encode("utf-8"),
         "conversation.md": _conversation(brief, request, journey).encode("utf-8"),
     })

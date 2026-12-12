@@ -11,4 +11,4 @@ The clear request went straight to search. The ambiguous request paused with zer
 
 The briefs give sample counts, evidence IDs, denominators and confidence. For example, the observed-postings findings include [Bengaluru posting 5963084588](https://www.adzuna.in/details/5963084588) and [Austin posting 5964299231](https://www.adzuna.com/details/5964299231). Listings may expire after the recorded cutoff.
 
-Bengaluru had seven verified pay disclosures. Austin had 20. Each sample had one comparable annual observation in its local currency, so both briefs withheld a suggested salary band.
+Bengaluru had seven verified pay disclosures. Austin had 20. Each sample had one comparable annual observation in its local currency. Both exports preserve its evidence reference and use **Insufficient sample** for the median, quartiles and suggested range.

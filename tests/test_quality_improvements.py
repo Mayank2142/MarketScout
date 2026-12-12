@@ -1,22 +1,104 @@
+import json
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from scout.api import create_app
 from scout.brief_questions import BriefAssistant, QuestionAnswer
+from scout.compare import compare_briefs
 from scout.contracts import MarketBrief
 from scout.evaluate_questions import Case, Holdout, evaluate, evaluate_holdout, score_case
 from scout.evidence import EvidenceStore
+from scout.market_scope import MarketScope
+from scout.market_study import SCOPES, _results, run_key
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 HOLDOUT = SAMPLES.parent / "benchmarks" / "brief-questions.json"
 
 
+@pytest.mark.parametrize("question", [
+    "How many jobs did you find in Springfield, Massachusetts?",
+    "How many jobs were in springfield, ma?",
+    "What was the count in Massachusetts Springfield?",
+    "What was the count in Springfield, Illinois, Canada?",
+    "How many listings were there across Illinois?",
+    "Which Springfield had more postings, Springfield, Illinois or Springfield, Massachusetts?",
+])
+def test_same_name_city_and_wider_market_are_rejected_before_model_admission(question):
+    brief = Holdout.model_validate_json(HOLDOUT.read_bytes()).briefs["springfield_il"]
+    brief.run_notes.fixture = False
+
+    def reserve():
+        pytest.fail("This question must be refused before provider admission.")
+
+    answer = BriefAssistant().answer(brief, question, use_ai=True, reserve_model_call=reserve)
+    assert answer.guard == "market" and answer.finding_ids == [] and answer.fallback is None
+
+
+def test_market_quotes_check_literal_places_and_ignore_a_saved_scope_echo():
+    brief = Holdout.model_validate_json(HOLDOUT.read_bytes()).briefs["springfield_il"]
+    market = MarketScope(brief.scope)
+    assert market.accepts_quotes("How many posts in Springfield, IL?", ["Springfield, Illinois"])
+    assert market.accepts_quotes("Which skill was cited most?", ["Springfield, Illinois"])
+    assert not market.accepts_quotes("How many jobs in peoria?", ["peoria"])
+    response = BriefAssistant().answer(brief, "How many postings in Springfield, IL, US?", use_ai=False)
+    assert response.finding_ids == ["observed_postings"]
+
+
+def test_comparison_rejects_directional_pay_and_unmatched_search_execution():
+    suite = Holdout.model_validate_json(HOLDOUT.read_bytes())
+    left = suite.briefs["springfield_ma"]
+    right = left.model_copy(deep=True)
+    right.scope.location = "Pittsfield, Massachusetts"
+    assert compare_briefs(left, right).median_difference == 0
+    right.recommendations.salary_band.currency = "CAD"
+    assert compare_briefs(left, right).pay_blockers == ["Different pay currencies"]
+    right.recommendations.salary_band.currency = "USD"
+    right.status = "partial"
+    assert "Incomplete search or review coverage" in compare_briefs(left, right).blockers
+    right.status = "complete"
+    right.run_notes.search_stop_reason = "accepted_target"
+    right.run_notes.searches[0]["query"]["title"] = "Financial Specialist"
+    compare = compare_briefs(left, right)
+    assert compare.median_difference is None and compare.disclosure_difference is None
+    assert len(compare.blockers) == 2
+
+
+def test_market_study_counts_attempts_and_pairs_with_a_missing_brief(tmp_path):
+    store = EvidenceStore(tmp_path / "evidence.db")
+    template = Holdout.model_validate_json(HOLDOUT.read_bytes()).briefs["springfield_ma"]
+    role, market = SCOPES[0]
+    ident = run_key("baseline", f"{role}, {market}")
+    template.run_id = ident
+    template.scope.role = role
+    template.scope.location = market
+    template.scope.work_mode = None
+    template.scope.days = 30
+    template.run_notes.fixture = False
+    store.start(ident, {})
+    store.save_brief(template)
+    cases = [
+        {"role": role, "market": place, "status": "complete" if index == 0 else "failed"}
+        for index, (role, place) in enumerate(SCOPES)
+    ]
+    (tmp_path / "baseline.json").write_text(json.dumps({
+        "captured_utc": template.run_notes.as_of_utc, "model": "test-model", "cases": cases,
+    }), encoding="utf-8")
+    result = _results(tmp_path)
+    assert result["rates"]["supported_pay_estimate"] == {"qualified": 1, "total": 3, "rate": 1 / 3}
+    assert result["rates"]["any_numeric_comparison"] == {"qualified": 0, "total": 1, "rate": 0.0}
+    assert len(result["waves"]) == 1 and result["total_planned_waves"] == 3
+    assert "posting_ids" not in json.dumps(result)
+
+
 def test_published_sparse_pay_is_preserved_as_evidence_and_withheld_as_a_benchmark():
     brief = MarketBrief.model_validate_json((SAMPLES / "clear" / "brief.json").read_bytes())
     median = next(item for item in brief.insights if item.id == "pay_median")
-    assert median.value is not None and median.support_count == 1
+    assert median.value is None and median.support_count == 1
+    assert "Insufficient sample" in median.statement
+    assert median.posting_ids
     assert BriefAssistant().answer(brief, "What was the typical advertised pay?", use_ai=False).finding_ids == []
     assert BriefAssistant().answer(brief, "How many postings disclosed pay?", use_ai=False).finding_ids == [
         "pay_disclosure",

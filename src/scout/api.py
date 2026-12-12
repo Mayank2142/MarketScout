@@ -19,10 +19,11 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .brief_questions import QuestionAnswer
-from .contracts import Contract, Finding, MarketBrief
+from .compare import Comparison, compare_briefs
+from .contracts import Contract, Finding, MarketBrief, PublishedBrief
 from .evidence import InvalidSavedBrief, fingerprint
 from .library import LibraryPage, list_briefs, list_needs_input
-from .render import ReportUnavailable, finding_evidence, render_export
+from .render import ReportUnavailable, finding_evidence, publish_brief, render_export
 from .run_journal import RunAction, Source
 from .runtime import ProviderSetupError
 from .service import ServiceError
@@ -417,8 +418,17 @@ def create_app(
         return report
 
     @app.get(API + "/{source}/runs/{run_id}/brief")
-    def brief(http: Request, source: Source, run_id: UUID) -> MarketBrief:
-        return saved_brief(authorized_run(http, source, run_id), source, run_id)
+    def brief(http: Request, source: Source, run_id: UUID) -> PublishedBrief:
+        return publish_brief(saved_brief(authorized_run(http, source, run_id), source, run_id))
+
+    @app.get(API + "/compare")
+    def compare(http: Request, left_source: Source, left_id: UUID, right_source: Source, right_id: UUID) -> Comparison:
+        left = authorized_run(http, left_source, left_id)
+        right = authorized_run(http, right_source, right_id)
+        return compare_briefs(
+            saved_brief(left, left_source, left_id), saved_brief(right, right_source, right_id),
+            same_source=left_source == right_source,
+        )
 
     @app.post(API + "/{source}/runs/{run_id}/questions")
     def question(http: Request, source: Source, run_id: UUID, body: AskBriefRequest) -> QuestionAnswer:

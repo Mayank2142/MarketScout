@@ -305,47 +305,47 @@
     },
     {
       "id": "pay_q1",
-      "statement": "First quartile comparable pay was USD 127,500 per year.",
+      "statement": "First pay quartile · Insufficient sample",
       "confidence": "Low",
       "support_count": 1,
       "denominator": 54,
       "posting_ids": [
         "adzuna:us:5967582691"
       ],
-      "value": 127500.0,
+      "value": null,
       "unit": "USD per year",
       "window": "Approved search window of up to 30 days",
-      "caveat": "Fewer than five comparable postings support this estimate.",
+      "caveat": "Annual pay benchmarks require at least 5 comparable postings.",
       "formula_version": "v1"
     },
     {
       "id": "pay_median",
-      "statement": "Median comparable pay was USD 127,500 per year.",
+      "statement": "Median annual pay · Insufficient sample",
       "confidence": "Low",
       "support_count": 1,
       "denominator": 54,
       "posting_ids": [
         "adzuna:us:5967582691"
       ],
-      "value": 127500.0,
+      "value": null,
       "unit": "USD per year",
       "window": "Approved search window of up to 30 days",
-      "caveat": "Fewer than five comparable postings support this estimate.",
+      "caveat": "Annual pay benchmarks require at least 5 comparable postings.",
       "formula_version": "v1"
     },
     {
       "id": "pay_q3",
-      "statement": "Third quartile comparable pay was USD 127,500 per year.",
+      "statement": "Third pay quartile · Insufficient sample",
       "confidence": "Low",
       "support_count": 1,
       "denominator": 54,
       "posting_ids": [
         "adzuna:us:5967582691"
       ],
-      "value": 127500.0,
+      "value": null,
       "unit": "USD per year",
       "window": "Approved search window of up to 30 days",
-      "caveat": "Fewer than five comparable postings support this estimate.",
+      "caveat": "Annual pay benchmarks require at least 5 comparable postings.",
       "formula_version": "v1"
     },
     {
@@ -631,5 +631,10 @@
       "label": "The Adzuna API",
       "url": "https://www.adzuna.co.uk/"
     }
+  },
+  "pay_benchmark": {
+    "status": "insufficient",
+    "observations": 1,
+    "eligible": 54
   }
 }

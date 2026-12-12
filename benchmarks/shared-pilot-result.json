@@ -1,0 +1,34 @@
+{
+  "traffic": {
+    "accounts": 5,
+    "bursts": 4,
+    "submissions": 20,
+    "outcomes": {
+      "run_in_progress": 15,
+      "complete": 5
+    }
+  },
+  "submit_ms": {
+    "count": 20,
+    "median": 125.0,
+    "p95": 2172.0
+  },
+  "time_to_brief_ms": {
+    "count": 5,
+    "median": 1625.0,
+    "p95": 3763.2
+  },
+  "jobs_allowance_exhausted": true,
+  "tls_certificate_verified": true,
+  "cross_account_denied": true,
+  "restored_databases": [
+    "shared/accounts.db",
+    "shared/checkpoints.db",
+    "shared/evidence.db",
+    "shared/search-fixtures/checkpoints.db",
+    "shared/search-fixtures/evidence.db"
+  ],
+  "restored_export_identical": true,
+  "restored_pause_resumed": true,
+  "restored_quota_enforced": true
+}

@@ -12,6 +12,7 @@ from .config import Limits
 from .contracts import HiringRequest, Intake
 from .evidence import EvidenceStore, fingerprint
 from .grounding import location_aliases, normalized
+from .market_scope import US_REGIONS
 from .models import ModelCallable, ModelError, ModelResult
 from .ports import ProviderError
 from .report import ReportWorkflow
@@ -28,20 +29,6 @@ _SCOPE_QUESTION = re.compile(
 )
 _GEOGRAPHY = re.compile(r"\b(?:city|location|region|country|state|jurisdiction)\b", re.IGNORECASE)
 _SCOPE_CHANGE = re.compile(r"\b(?:statewide|instead|broaden|widen|across (?:the|all of)|whole state)\b", re.IGNORECASE)
-_US_REGIONS = {
-    "al": "alabama", "ak": "alaska", "az": "arizona", "ar": "arkansas", "ca": "california",
-    "co": "colorado", "ct": "connecticut", "de": "delaware", "fl": "florida", "ga": "georgia",
-    "hi": "hawaii", "id": "idaho", "il": "illinois", "in": "indiana", "ia": "iowa",
-    "ks": "kansas", "ky": "kentucky", "la": "louisiana", "me": "maine", "md": "maryland",
-    "ma": "massachusetts", "mi": "michigan", "mn": "minnesota", "ms": "mississippi",
-    "mo": "missouri", "mt": "montana", "ne": "nebraska", "nv": "nevada", "nh": "new hampshire",
-    "nj": "new jersey", "nm": "new mexico", "ny": "new york", "nc": "north carolina",
-    "nd": "north dakota", "oh": "ohio", "ok": "oklahoma", "or": "oregon", "pa": "pennsylvania",
-    "ri": "rhode island", "sc": "south carolina", "sd": "south dakota", "tn": "tennessee",
-    "tx": "texas", "ut": "utah", "vt": "vermont", "va": "virginia", "wa": "washington",
-    "wv": "west virginia", "wi": "wisconsin", "wy": "wyoming", "dc": "district of columbia",
-}
-_US_REGIONS.update({name: name for name in _US_REGIONS.values()})
 
 
 @dataclass(frozen=True)
@@ -86,9 +73,9 @@ def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState
     role, city, region = parts
     if not city or normalized(role) != normalized(scope.role):
         return scope
-    named_state = _US_REGIONS.get(normalized(region))
+    named_state = US_REGIONS.get(normalized(region))
     resolved = normalized(scope.location)
-    if not named_state or (_US_REGIONS.get(resolved) != named_state and resolved not in location_aliases(city)):
+    if not named_state or (US_REGIONS.get(resolved) != named_state and resolved not in location_aliases(city)):
         return scope
     for exchange in state.get("exchanges", []):
         questions = {question["id"]: question["text"] for question in exchange["questions"]}

@@ -5,16 +5,29 @@ import re
 from dataclasses import dataclass
 
 from .adzuna import CURRENCIES
-from .contracts import Extraction, MarketBrief, Posting
+from .contracts import Extraction, MarketBrief, PayBenchmark, Posting
 from .grounding import normalized
 
 MIN_PAY_OBSERVATIONS = 5
-PAY_DISTRIBUTION_IDS = frozenset({"pay_q1", "pay_median", "pay_q3"})
+MIN_COMPARISON_OBSERVATIONS = 15
+MIN_COMPARABLE_PAY_COVERAGE = 0.5
+PAY_LABELS = {"pay_q1": "First pay quartile", "pay_median": "Median annual pay", "pay_q3": "Third pay quartile"}
+PAY_DISTRIBUTION_IDS = frozenset(PAY_LABELS)
 
 
-def supports_pay_benchmark(brief: MarketBrief) -> bool:
+def pay_benchmark(brief: MarketBrief) -> PayBenchmark:
+    median = next((item for item in brief.insights if item.id == "pay_median"), None)
     band = brief.recommendations.salary_band
-    return band is not None and band.observations >= MIN_PAY_OBSERVATIONS
+    count = median.support_count if median else brief.run_notes.counts.get("comparable_pay_ads", 0)
+    eligible = brief.run_notes.accepted_ads
+    status = "insufficient"
+    if (median and median.value is not None and band and MIN_PAY_OBSERVATIONS <= count <= eligible
+            and band.observations == count and median.denominator == eligible):
+        status = "directional" if (
+            brief.status == "partial" or median.confidence == "Low"
+            or count < MIN_COMPARISON_OBSERVATIONS or count / eligible < MIN_COMPARABLE_PAY_COVERAGE
+        ) else "supported"
+    return PayBenchmark(status=status, observations=count, eligible=eligible)
 
 
 _CURRENCY_CODES = frozenset(CURRENCIES.values())

@@ -77,12 +77,14 @@ test("finds saved briefs and compares them without surfacing a sparse median", a
     const median = brief.insights.find((item: { id: string }) => item.id === "pay_median");
     median.support_count = 1;
     brief.recommendations.salary_band = null;
+    brief.pay_benchmark = { status: "insufficient", observations: 1, eligible: 6 };
     brief.summary = "The observed postings did not support a suggested salary range.";
     await route.fulfill({ response, json: brief });
   });
   await page.reload();
   await expect(page.getByText("Insufficient sample", { exact: true })).toBeVisible();
   await expect(page.getByText("USD 65,000", { exact: true })).toHaveCount(0);
+  await page.unroute("**/api/v1/fixture/runs/" + second + "/brief");
   await page.getByRole("link", { name: "Saved briefs" }).click();
   await expect(page.getByRole("heading", { name: "Saved briefs", exact: true })).toBeVisible();
   const search = page.getByRole("searchbox", { name: "Find a brief" });
@@ -97,7 +99,7 @@ test("finds saved briefs and compares them without surfacing a sparse median", a
   await rows.getByRole("checkbox").check();
   await page.getByRole("link", { name: "Compare briefs" }).click();
   await expect(page.getByRole("heading", { name: "Compare briefs" })).toBeVisible();
-  await expect(page.getByText("Insufficient comparable pay observations", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Median differences require complete/)).toBeVisible();
   await expect(page.getByText("Search stopped", { exact: true })).toHaveCount(2);
   await expect(page.getByRole("link", { name: "Open brief" })).toHaveCount(2);
   await checkAccess(page);

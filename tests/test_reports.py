@@ -124,10 +124,13 @@ def test_review_repairs_only_unresolved_ids_and_rejects_unfounded_claims(tmp_pat
         assert "Java" not in report.recommendations.skills
         assert "JavaScript" in report.recommendations.skills
         median = next(item for item in report.insights if item.id == "pay_median")
-        assert median.value == 50_000
+        assert median.value is None and "Insufficient sample" in median.statement
+        internal = next(item for item in service.brief(snapshot.run_id).insights if item.id == "pay_median")
+        assert internal.value == 50_000
         assert median.posting_ids == ["a"]
         trace = service.evidence(snapshot.run_id, "pay_median")
-        assert trace["postings"][0]["pay"]["annual_midpoint"] == median.value
+        assert trace["finding"]["value"] is None
+        assert trace["postings"][0]["pay"]["annual_midpoint"] == internal.value
     assert calls == [["a", "b", "c"], ["b", "c"]]
 
 

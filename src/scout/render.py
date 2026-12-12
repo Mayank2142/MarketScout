@@ -6,9 +6,10 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .adzuna import safe_source_url
-from .contracts import MarketBrief, RunNotes
+from .contracts import MarketBrief, PublishedBrief, RunNotes
 from .evidence import EvidenceStore
-from .salary import observe_pay
+from .report import brief_summary
+from .salary import MIN_PAY_OBSERVATIONS, PAY_LABELS, observe_pay, pay_benchmark
 
 _MARKDOWN = re.compile(r"([\\\x60*_\[\]{}()#+!|~])")
 _URL_PREFIX = re.compile(r"\b(?:[a-z][a-z0-9+.-]*://|www\.)", re.IGNORECASE)
@@ -51,7 +52,39 @@ def source_markdown(notes: RunNotes) -> str:
     return escape_markdown(notes.provider)
 
 
-def render_markdown(brief: MarketBrief) -> str:
+def publish_brief(brief: MarketBrief) -> PublishedBrief:
+    """Build the public view while preserving raw audit findings in the store."""
+    benchmark = pay_benchmark(brief)
+    band = brief.recommendations.salary_band if benchmark.status != "insufficient" else None
+    findings = []
+    for finding in brief.insights:
+        if finding.id in PAY_LABELS:
+            if (benchmark.status == "insufficient" or finding.value is None
+                    or finding.support_count != benchmark.observations or finding.denominator != benchmark.eligible):
+                finding = finding.model_copy(update={
+                    "value": None,
+                    "statement": f"{PAY_LABELS[finding.id]} · Insufficient sample",
+                    "caveat": f"Annual pay benchmarks require at least {MIN_PAY_OBSERVATIONS} comparable postings.",
+                })
+            elif benchmark.status == "directional" and not (finding.caveat or "").startswith("Directional estimate."):
+                finding = finding.model_copy(update={
+                    "caveat": "Directional estimate." + (f" {finding.caveat}" if finding.caveat else ""),
+                })
+        findings.append(finding)
+    fields = brief.model_dump(exclude={"pay_benchmark"})
+    if band is None:
+        fields["summary"] = brief_summary(brief.scope, benchmark.eligible, None, brief.status == "partial")
+    elif benchmark.status == "directional":
+        fields["summary"] = brief_summary(brief.scope, benchmark.eligible, band, brief.status == "partial")
+        fields["summary"] += " The pay range is directional."
+    return PublishedBrief(**{
+        **fields, "insights": findings, "pay_benchmark": benchmark,
+        "recommendations": brief.recommendations.model_copy(update={"salary_band": band}),
+    })
+
+
+def render_markdown(saved: MarketBrief) -> str:
+    brief = publish_brief(saved)
     notes = brief.run_notes
     lines = ["# Talent market brief", ""]
     if notes.fixture:
@@ -67,6 +100,9 @@ def render_markdown(brief: MarketBrief) -> str:
     ])
     for title, prefixes in _SECTIONS:
         lines.extend(["", f"## {title}", ""])
+        if title == "Compensation":
+            pay = brief.pay_benchmark
+            lines.extend([f"Comparable pay covered {pay.observations} of {pay.eligible} relevant postings.", ""])
         findings = [finding for finding in brief.insights if finding.id.startswith(prefixes)]
         for finding in findings:
             lines.append(
@@ -86,10 +122,13 @@ def render_markdown(brief: MarketBrief) -> str:
         f"- **Job title** {escape_markdown(recommendations.title)}",
     ])
     if band := recommendations.salary_band:
+        label = "Directional salary band" if brief.pay_benchmark.status == "directional" else "Salary band"
         lines.append(
-            f"- **Salary band** {escape_markdown(band.currency)} {band.low:,.0f} to "
+            f"- **{label}** {escape_markdown(band.currency)} {band.low:,.0f} to "
             f"{band.high:,.0f} per year ({band.observations} comparable postings)"
         )
+    else:
+        lines.append("- **Salary band** Insufficient sample.")
     lines.append(f"- {escape_markdown(recommendations.salary_note)}")
     if recommendations.skills:
         lines.append("- **Skills to consider** " + ", ".join(map(escape_markdown, recommendations.skills)))
@@ -119,7 +158,7 @@ def render_markdown(brief: MarketBrief) -> str:
 def render_export(store: EvidenceStore, run_id: str, format_name: str) -> str:
     brief = _report(store, run_id)
     if format_name == "json":
-        return brief.model_dump_json(indent=2) + "\n"
+        return publish_brief(brief).model_dump_json(indent=2) + "\n"
     if format_name == "md":
         return render_markdown(brief)
     raise ReportUnavailable("invalid_export_format")
@@ -151,7 +190,8 @@ def finding_evidence(store: EvidenceStore, run_id: str, finding_id: str) -> dict
                 {"label": item.label, "requirement": item.requirement} for item in review.skills
             ]
         postings.append(row)
-    return {"run_id": run_id, "finding": finding.model_dump(mode="json"), "postings": postings}
+    view = next(item for item in publish_brief(brief).insights if item.id == finding_id)
+    return {"run_id": run_id, "finding": view.model_dump(mode="json"), "postings": postings}
 
 
 def write_export(path: Path, content: str) -> None:
