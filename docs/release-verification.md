@@ -1,0 +1,30 @@
+# Release verification
+
+## Clean-clone results
+
+The release candidate was staged locally and cloned into an empty directory on Windows. The clone began without Python or Node.js environments, database files, a frontend build, or the downloaded heading font. The commands followed the [README](../README.md).
+
+| Check | Result |
+| --- | --- |
+| Python setup | Python 3.11.7 and uv 0.13.14. A fresh virtual environment installed from the lockfile using cached wheels. |
+| Python validation | Ruff and all 78 offline tests passed. |
+| Frontend setup | Node.js 22.16.0 and npm 11.6.0. The npm lockfile installed successfully, and the font setup fetched Satoshi. |
+| Frontend validation | ESLint, six Vitest tests, strict TypeScript and the production build passed. |
+| Browser verification | Seven Chrome workflow tests passed against the clean clone's built app. They covered fixture reports, reopening, clarification, cancellation, exports, network errors and evidence pagination. |
+| Tracked files | Installation, build, tests and terminal smoke checks left the checkout's tracked files clean. |
+
+Vite emitted its size warning for the optional 3D bundle. The app loads that scene when a desktop user chooses to explore it. [Frontend verification and measured performance](frontend-verification.md)
+
+## Independent evidence check
+
+A fresh terminal run accepted six synthetic postings. The middle two annual pay observations were USD 60,000 and USD 70,000, which average to the saved USD 65,000 median. The sample audit verified 13 findings and packaged the two brief formats and conversation record. Reading the evidence, auditing the sample and reopening the run kept the jobs-call count at five.
+
+## Local handoff artifacts
+
+The source ZIP contains the audited Git candidate, both dependency locks, the database schema, the app and tests, and the [one-page technical write-up](technical-writeup.md). The Git ignore rules and artifact audit exclude credentials, the confidential assessment PDF, private planning files, local databases, generated builds and downloaded fonts. The accompanying SHA-256 file verifies the ZIP contents during transfer.
+
+The captioned fixture demo shows the graph decisions, the jobs-tool validation boundary, the saved clarification pause, resuming on the same run and tracing the median to supporting postings. The recording uses synthetic data.
+
+## Open release gates
+
+The two real samples still require live OpenAI and Adzuna configuration. The credential preflight found `OPENAI_API_KEY`, `ADZUNA_APP_ID`, and `ADZUNA_APP_KEY` unset. Once live runs pass the [sample checks](reliability-and-samples.md), their reviewed bundles belong in the public repository's `samples/` directory. The source archive and demo are local handoff artifacts. GitHub publication and a public video link remain pending.

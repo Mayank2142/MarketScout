@@ -1,0 +1,182 @@
+import { readFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+async function start(page: Page, example: RegExp) {
+  await page.goto("/");
+  await page.getByRole("button", { name: example }).click();
+  await page.getByRole("button", { name: "Start search" }).click();
+  await expect(page).toHaveURL(/\/runs\/fixture\/[a-f0-9-]+$/);
+  return page.url().split("/").at(-1)!;
+}
+
+async function checkAccess(page: Page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(({ id, nodes }) =>
+    ({ id, nodes: nodes.map((node) => node.target) })))).toEqual([]);
+}
+
+test("runs fixture search, inspects evidence, exports both formats, reopens the brief", async ({ page }) => {
+  test.setTimeout(90_000);
+  const id = await start(page, /Data Analyst · Austin/);
+  await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
+  await expect(page.getByText("USD 65,000", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Hiring outlook" })).toBeVisible();
+  await expect(page.getByText("Unassessed", { exact: true })).toBeVisible();
+  const chart = page.getByRole("group", { name: "Skills in reviewed snippets" });
+  await expect(chart.getByText("SQL", { exact: true }).first()).toBeAttached();
+  await expect(chart.locator(".recharts-bar-rectangle").first()).toBeVisible();
+  await checkAccess(page);
+
+  await page.getByRole("tab", { name: "Evidence" }).click();
+  await page.getByLabel("Finding to inspect").selectOption("pay_median");
+  const evidence = page.getByRole("region", { name: "Supporting postings table" });
+  await expect(evidence.getByText("Annual midpoint")).toBeVisible();
+  await expect(evidence.getByText("No listing URL").first()).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Search postings" });
+  await search.fill("no such employer");
+  await expect(page.getByText("No postings match your search.")).toBeVisible();
+  await search.fill("Fixture Employer 1");
+  await expect(evidence.getByText("Fixture Employer 1").first()).toBeVisible();
+  await checkAccess(page);
+  await page.getByRole("tab", { name: "Run notes" }).click();
+  await expect(page.getByText("Synthetic fixture data is used for this run.")).toBeVisible();
+
+  for (const [name, extension] of [["Markdown", "md"], ["JSON", "json"]]) {
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 12_000 }),
+      page.getByRole("button", { name, exact: true }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(`talent-brief-${id}.${extension}`);
+    const content = await readFile(await download.path(), "utf8");
+    if (extension === "json") expect(JSON.parse(content).run_notes.accepted_ads).toBe(6);
+    else expect(content).toContain("Synthetic fixture");
+  }
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
+  await page.goto(`/?run=${id}&source=fixture`);
+  await expect(page).toHaveURL(new RegExp(`/runs/fixture/${id}$`));
+  await expect(page.getByRole("heading", { name: "Data Analyst", exact: true })).toBeVisible();
+});
+
+test("resumes a saved clarification after reopening and preserves the run ID", async ({ page }) => {
+  const id = await start(page, /Engineer · Texas/);
+  await expect(page.getByRole("heading", { name: "Clarify your request" })).toBeVisible();
+  await checkAccess(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open saved run" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await checkAccess(page);
+  await dialog.getByLabel("Run ID").fill(id);
+  await dialog.getByRole("button", { name: "Open run" }).click();
+  await expect(page.getByRole("heading", { name: "Clarify your request" })).toBeVisible();
+  const first = page.getByRole("textbox", { name: /engineering discipline/ });
+  await first.fill("Mechanical engineer");
+  await page.getByRole("button", { name: "Resume search" }).click();
+  await expect(page.getByText("Enter an answer.")).toBeVisible();
+  await page.getByRole("textbox", { name: /city or region/ }).fill("Austin, Texas");
+  await page.getByRole("button", { name: "Resume search" }).click();
+  await expect(page.getByRole("heading", { name: "Mechanical Engineer", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/runs/fixture/${id}$`));
+  await page.getByRole("tab", { name: "Run notes" }).click();
+  await expect(page.getByRole("heading", { name: "Clarification", exact: true })).toBeVisible();
+});
+
+test("cancels a pending run and handles invalid and unknown IDs", async ({ page }) => {
+  await start(page, /Engineer · Texas/);
+  await page.getByRole("button", { name: "Cancel run" }).click();
+  await expect(page.getByRole("heading", { name: "Run cancelled" })).toBeVisible();
+  await page.getByRole("button", { name: "Open saved run" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Run ID").fill("invalid");
+  await dialog.getByRole("button", { name: "Open run" }).click();
+  await expect(dialog.getByText("Enter a valid run ID.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Open saved run" })).toBeFocused();
+  await page.goto("/runs/fixture/460570ed-aac3-4e8b-93f3-f2adba266e01");
+  await expect(page.getByRole("alert")).toContainText("No saved run matches");
+});
+
+test("handles an unavailable connection and an unexpected response", async ({ page }) => {
+  const route = "**/api/v1/fixture/runs";
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start search" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Enter a hiring request.");
+  await page.getByLabel("Hiring request").fill("Data Analyst, Austin, Texas");
+  await page.route(route, (intercept) => intercept.abort());
+  await page.getByRole("button", { name: "Start search" }).click();
+  await expect(page.getByRole("alert")).toContainText("connection to Market Scout was lost");
+  await expect(page.getByRole("link", { name: "Check run status" })).toBeVisible();
+  await page.unroute(route);
+  await page.route(route, (intercept) => intercept.fulfill({ status: 202, json: { unexpected: true } }));
+  await page.getByRole("button", { name: "Start search" }).click();
+  await expect(page.getByRole("alert")).toContainText("unexpected response");
+});
+
+test("shows pending feedback without losing the submitted request", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /Data Analyst · Austin/ }).click();
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/v1/fixture/runs", async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    await page.getByRole("button", { name: "Start search" }).click();
+    await expect(page.getByRole("button", { name: "Starting search…" })).toBeDisabled();
+    await expect(page.getByLabel("Hiring request")).toHaveValue("Data Analyst, Austin, Texas");
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
+});
+
+test("keeps fixture mode usable when live providers need configuration", async ({ page }) => {
+  await page.goto("/");
+  await checkAccess(page);
+  const response = await page.request.get("/api/v1/settings");
+  const { live_configured: configured } = await response.json();
+  await page.getByRole("radio", { name: "Live providers" }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("radio", { name: "Live providers" })).toBeChecked();
+  await expect(page).toHaveURL(/source=live$/);
+  if (!configured) {
+    await expect(page.getByRole("button", { name: "Start search" })).toBeDisabled();
+    await expect(page.getByText(/Live providers require server-side/)).toBeVisible();
+  }
+  await page.getByRole("radio", { name: "Synthetic fixture" }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Start search" })).toBeEnabled();
+});
+
+test("paginates and filters a full evidence table", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "The large-table interaction is exercised in Chrome.");
+  const id = await start(page, /Data Analyst · Austin/);
+  await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
+  await page.route(`**/api/v1/fixture/runs/${id}/evidence/observed_postings`, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    // Exercise the presentation limit using seeded rows. The workflow tests use saved evidence.
+    body.postings = Array.from({ length: 300 }, (_, index) => ({
+      ...body.postings[0],
+      posting_id: `fixture:test:${String(index + 1).padStart(3, "0")}`,
+      employer: index === 299 ? "Last employer" : "Example employer",
+    }));
+    body.finding.posting_ids = body.postings.map((item: { posting_id: string }) => item.posting_id);
+    body.finding.support_count = body.finding.denominator = body.postings.length;
+    await route.fulfill({ response, json: body });
+  });
+  await page.getByRole("tab", { name: "Evidence" }).click();
+  const evidence = page.getByRole("region", { name: "Supporting postings table" });
+  await expect(evidence.getByRole("row")).toHaveCount(13);
+  await expect(page.getByText("300 postings · Page 1 of 25")).toBeVisible();
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.getByText("300 postings · Page 2 of 25")).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search postings" }).fill("Last employer");
+  await expect(evidence.getByText("Last employer")).toBeVisible();
+  await expect(page.getByText("1 posting · Page 1 of 1")).toBeVisible();
+});
