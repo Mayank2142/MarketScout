@@ -1,20 +1,31 @@
 import { Environment, Lightformer } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { MathUtils, type Group } from "three";
+import { MathUtils, type Group, type MeshBasicMaterial } from "three";
 import { useEffect, useRef, type RefObject } from "react";
-import { Chassis, SignalLayers, SurveyLines } from "./Geometry";
+import { Chassis, SignalLayer, SurveyLines } from "./Geometry";
+import { instrumentLayers, type InstrumentLayer } from "./layers";
 
 type Props = {
   stage: RefObject<HTMLDivElement | null>;
   active: boolean;
   exploded: boolean;
+  layer: (typeof instrumentLayers)[number];
   onReady: () => void;
   onFailure: () => void;
 };
 
-function Hardware({ stage, active, exploded, onReady, onFailure }: Props) {
+const poses = {
+  demand: { lift: 0.87, rest: 0.14, angle: -0.24, turn: 0.14 },
+  pay: { lift: 0.78, rest: 0.30, angle: 0.34, turn: -0.25 },
+  skills: { lift: 1.08, rest: 0.42, angle: -0.36, turn: 0.29 },
+} as const;
+
+function Hardware({ stage, active, exploded, layer, onReady, onFailure }: Props) {
   const dial = useRef<Group>(null);
-  const stack = useRef<Group>(null);
+  const layers = useRef<Record<InstrumentLayer, Group | null>>({ demand: null, pay: null, skills: null });
+  const scan = useRef<Group>(null);
+  const scanMaterial = useRef<MeshBasicMaterial>(null);
+  const travel = useRef(1);
   const pointer = useRef({ x: 0, y: 0 });
   const ready = useRef(false);
   const { invalidate, gl, camera, size } = useThree();
@@ -55,32 +66,60 @@ function Hardware({ stage, active, exploded, onReady, onFailure }: Props) {
     return () => gl.domElement.removeEventListener("webglcontextlost", onFailure);
   }, [gl, onFailure]);
 
-  useEffect(() => { invalidate(); }, [active, exploded, invalidate]);
+  useEffect(() => { invalidate(); }, [active, invalidate]);
+
+  useEffect(() => {
+    travel.current = exploded ? 0 : 1;
+    invalidate();
+  }, [exploded, layer, invalidate]);
 
   useFrame((_, delta) => {
     if (!ready.current) {
       ready.current = true;
       onReady();
     }
-    if (!active || !dial.current || !stack.current) return;
+    if (!active || !dial.current) return;
     const step = Math.min(delta, 0.05);
-    const y = 0.16 + pointer.current.x * 0.24 + (exploded ? -0.32 : 0);
-    const x = pointer.current.y * 0.09;
-    const lift = exploded ? 0.72 : 0;
+    const y = 0.16 + pointer.current.x * 0.24 + (exploded ? poses[layer.id].angle : 0);
+    const x = pointer.current.y * 0.09 + (exploded ? -0.09 : 0);
     dial.current.rotation.y = MathUtils.damp(dial.current.rotation.y, y, 6.0, step);
     dial.current.rotation.x = MathUtils.damp(dial.current.rotation.x, x, 6.0, step);
-    stack.current.position.y = MathUtils.damp(stack.current.position.y, lift, 5.5, step);
-    const settling = Math.abs(dial.current.rotation.y - y) + Math.abs(dial.current.rotation.x - x)
-      + Math.abs(stack.current.position.y - lift);
-    if (settling > 0.001) invalidate();
+    let settling = Math.abs(dial.current.rotation.y - y) + Math.abs(dial.current.rotation.x - x);
+
+    for (const { id } of instrumentLayers) {
+      const group = layers.current[id];
+      if (!group) continue;
+      const focused = exploded && id === layer.id;
+      const lift = focused ? poses[id].lift : exploded ? poses[id].rest : 0;
+      const turn = focused ? poses[id].turn : 0;
+      group.position.y = MathUtils.damp(group.position.y, lift, 6, step);
+      group.rotation.y = MathUtils.damp(group.rotation.y, turn, 6, step);
+      settling += Math.abs(group.position.y - lift) + Math.abs(group.rotation.y - turn);
+    }
+
+    travel.current = Math.min(1, travel.current + step / 0.85);
+    const scanning = travel.current < 1;
+    if (scan.current && scanMaterial.current) {
+      scan.current.visible = scanning;
+      scan.current.rotation.y = -Math.PI * 0.6 + Math.PI * 2 * travel.current;
+      scanMaterial.current.opacity = 0.82 * Math.sin(Math.PI * travel.current);
+    }
+    if (settling > 0.001 || scanning) invalidate();
   });
 
   return <group>
     <SurveyLines />
+    <group ref={scan} visible={false} position-y={-0.37}>
+      <mesh rotation-x={-Math.PI / 2}>
+        <ringGeometry args={[2.96, 3.00, 72, 1, 0, Math.PI / 2.6]} />
+        <meshBasicMaterial ref={scanMaterial} color={layer.color} transparent opacity={0} depthWrite={false} toneMapped={false} />
+      </mesh>
+    </group>
     <group ref={dial} rotation-y={0.16}>
       <Chassis />
-      <SignalLayers suspended={false} />
-      <group ref={stack}><SignalLayers suspended /></group>
+      {instrumentLayers.map(({ id }) => <group key={id} ref={(object) => { layers.current[id] = object; }}>
+        <SignalLayer layer={id} />
+      </group>)}
     </group>
     <mesh rotation-x={-Math.PI / 2} position-y={-0.428} receiveShadow>
       <planeGeometry args={[18, 18]} />

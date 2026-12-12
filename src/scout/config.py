@@ -4,6 +4,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+_DEFAULT_MODEL = "gpt-4.1-mini"
+
 
 @dataclass(frozen=True)
 class Limits:
@@ -29,9 +31,21 @@ class Limits:
 
 
 @dataclass(frozen=True, repr=False)
-class Settings:
+class ModelSettings:
     api_key: str
     model: str
+
+    @classmethod
+    def from_env(cls):
+        load_dotenv()
+        api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        if not api_key:
+            raise ValueError("Set OPENAI_API_KEY in the local .env file.")
+        return cls(api_key=api_key, model=os.getenv("OPENAI_MODEL", _DEFAULT_MODEL))
+
+
+@dataclass(frozen=True, repr=False)
+class Settings(ModelSettings):
     app_id: str
     app_key: str
     countries: frozenset[str]
@@ -46,7 +60,7 @@ class Settings:
             raise ValueError("Set these values in the local .env file: " + ", ".join(missing))
         return cls(
             api_key=os.environ[required[0]],
-            model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+            model=os.getenv("OPENAI_MODEL", _DEFAULT_MODEL),
             app_id=os.environ[required[1]],
             app_key=os.environ[required[2]],
             countries=frozenset(

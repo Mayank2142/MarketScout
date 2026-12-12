@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { Button } from "../../components/ui/button";
 import { Loading, Notice } from "../../components/ui/feedback";
 import { errorMessage } from "../../lib/api";
@@ -90,15 +90,16 @@ function EvidenceDetail({ source, id, finding }: { source: Source; id: string; f
   </>;
 }
 
-export function Evidence({ source, id, findings, selected, onSelect }: {
+export function Evidence({ source, id, findings, selected, onSelect, selectRef }: {
   source: Source; id: string; findings: Finding[]; selected: string; onSelect: (id: string) => void;
+  selectRef: Ref<HTMLSelectElement>;
 }) {
   const finding = findings.find((item) => item.id === selected);
   if (!finding) return <p className="empty-row">There are no findings to inspect.</p>;
   return <div className="evidence-content">
     <label className="field finding-select">
       <span>Finding to inspect</span>
-      <select className="control" value={selected} onChange={(event) => onSelect(event.target.value)}>
+      <select className="control" ref={selectRef} value={selected} onChange={(event) => onSelect(event.target.value)}>
         {findings.map((item) => <option key={item.id} value={item.id}>{item.statement}</option>)}
       </select>
     </label>

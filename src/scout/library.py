@@ -1,0 +1,88 @@
+"""Read a searchable, paginated projection of saved briefs."""
+
+from datetime import UTC, datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import ValidationError
+
+from .contracts import Contract
+from .evidence import EvidenceStore, serialize
+from .service import ServiceError
+
+
+class LibraryItem(Contract):
+    run_id: UUID
+    created_utc: str
+    as_of_utc: str
+    role: str
+    location: str
+    status: Literal["complete", "partial"]
+    accepted_ads: int
+
+
+class LibraryPage(Contract):
+    items: list[LibraryItem]
+    next_cursor: str | None = None
+
+
+def _cursor(value: str | None) -> tuple[str, str]:
+    if value is None:
+        return "", ""
+    created, separator, run_id = value.partition("|")
+    try:
+        parsed = datetime.fromisoformat(created)
+        if not separator or parsed.utcoffset() != UTC.utcoffset(parsed):
+            raise ValueError
+        return parsed.astimezone(UTC).isoformat(timespec="seconds"), str(UUID(run_id))
+    except ValueError:
+        raise ServiceError("invalid_input") from None
+
+
+def list_briefs(
+    store: EvidenceStore | None, *, query: str, limit: int, before: str | None,
+    owned_runs: list[str] | None = None,
+) -> LibraryPage:
+    created, ident = _cursor(before)
+    if store is None or owned_runs == []:
+        return LibraryPage(items=[])
+    with store.connect() as db:
+        db.create_function("fold", 1, lambda value: str(value or "").casefold(), deterministic=True)
+        rows = db.execute(
+            """
+            WITH valid AS (
+                SELECT run_id, created_utc, CASE WHEN json_valid(brief_json) THEN brief_json END AS brief
+                FROM runs
+                WHERE brief_json IS NOT NULL
+                  AND (:created = '' OR (created_utc, run_id) < (:created, :id))
+                  AND (:owned IS NULL OR run_id IN (SELECT value FROM json_each(:owned)))
+            ), summaries AS (
+                SELECT run_id, created_utc, json_extract(brief, '$.run_notes.as_of_utc') AS as_of_utc,
+                       json_extract(brief, '$.scope.role') AS role,
+                       json_extract(brief, '$.scope.location') AS location,
+                       json_extract(brief, '$.status') AS status,
+                       json_extract(brief, '$.run_notes.accepted_ads') AS accepted_ads
+                FROM valid
+                WHERE json_extract(brief, '$.run_id') = run_id
+            )
+            SELECT * FROM summaries
+            WHERE status IN ('complete', 'partial') AND typeof(role) = 'text'
+              AND typeof(location) = 'text' AND typeof(as_of_utc) = 'text'
+              AND typeof(accepted_ads) = 'integer' AND accepted_ads >= 0
+              AND instr(fold(role || ' ' || location || ' ' || run_id), :query) > 0
+            ORDER BY created_utc DESC, run_id DESC
+            LIMIT :limit
+            """,
+            {
+                "created": created, "id": ident, "query": query.strip().casefold(),
+                "owned": serialize(owned_runs) if owned_runs is not None else None, "limit": limit + 1,
+            },
+        ).fetchall()
+    try:
+        items = [LibraryItem.model_validate(dict(row)) for row in rows[:limit]]
+    except ValidationError:
+        raise ServiceError("invalid_saved_brief") from None
+    if len(rows) > limit:
+        last = items[-1]
+        return LibraryPage(items=items, next_cursor=f"{last.created_utc}|{last.run_id}")
+    return LibraryPage(items=items)

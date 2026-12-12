@@ -26,6 +26,22 @@ _OPTIONAL_QUESTION = re.compile(
 _SCOPE_QUESTION = re.compile(
     r"\b(?:role|title|discipline|specialty|city|location|region|country|state|jurisdiction)\b",
 )
+_GEOGRAPHY = re.compile(r"\b(?:city|location|region|country|state|jurisdiction)\b", re.IGNORECASE)
+_SCOPE_CHANGE = re.compile(r"\b(?:statewide|instead|broaden|widen|across (?:the|all of)|whole state)\b", re.IGNORECASE)
+_US_REGIONS = {
+    "al": "alabama", "ak": "alaska", "az": "arizona", "ar": "arkansas", "ca": "california",
+    "co": "colorado", "ct": "connecticut", "de": "delaware", "fl": "florida", "ga": "georgia",
+    "hi": "hawaii", "id": "idaho", "il": "illinois", "in": "indiana", "ia": "iowa",
+    "ks": "kansas", "ky": "kentucky", "la": "louisiana", "me": "maine", "md": "maryland",
+    "ma": "massachusetts", "mi": "michigan", "mn": "minnesota", "ms": "mississippi",
+    "mo": "missouri", "mt": "montana", "ne": "nebraska", "nv": "nevada", "nh": "new hampshire",
+    "nj": "new jersey", "nm": "new mexico", "ny": "new york", "nc": "north carolina",
+    "nd": "north dakota", "oh": "ohio", "ok": "oklahoma", "or": "oregon", "pa": "pennsylvania",
+    "ri": "rhode island", "sc": "south carolina", "sd": "south dakota", "tn": "tennessee",
+    "tx": "texas", "ut": "utah", "vt": "vermont", "va": "virginia", "wa": "washington",
+    "wv": "west virginia", "wi": "wisconsin", "wy": "wyoming", "dc": "district of columbia",
+}
+_US_REGIONS.update({name: name for name in _US_REGIONS.values()})
 
 
 @dataclass(frozen=True)
@@ -58,6 +74,28 @@ def _has_explicit_scope(request: str, scope: HiringRequest) -> bool:
         and bool(resolved) and len(given) == len(resolved)
         and all(part in location_aliases(place) for part, place in zip(given, resolved, strict=True))
     )
+
+
+def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState) -> HiringRequest:
+    """Keep a user-supplied city and state when the model drops one of them."""
+    parts = [part.strip() for part in request.split(",")]
+    if len(parts) == 4 and normalized(parts[-1]) in {"us", "usa", "united states"}:
+        parts.pop()
+    if scope.country != "us" or len(parts) != 3:
+        return scope
+    role, city, region = parts
+    if not city or normalized(role) != normalized(scope.role):
+        return scope
+    named_state = _US_REGIONS.get(normalized(region))
+    resolved = normalized(scope.location)
+    if not named_state or (_US_REGIONS.get(resolved) != named_state and resolved not in location_aliases(city)):
+        return scope
+    for exchange in state.get("exchanges", []):
+        questions = {question["id"]: question["text"] for question in exchange["questions"]}
+        if any(_GEOGRAPHY.search(questions.get(ident, "")) or _SCOPE_CHANGE.search(answer)
+               for ident, answer in exchange["answers"].items()):
+            return scope
+    return scope.model_copy(update={"location": f"{city}, {named_state.title()}"})
 
 
 def build_graph(
@@ -112,6 +150,8 @@ def build_graph(
             return {"stage": "intake", "status": "failed", "error_code": "intake_unavailable"}
 
         scope = _place(decision.scope) if decision.scope else None
+        if scope is not None:
+            scope = _retain_requested_city(state["raw_request"], scope, state)
         questions = list(dict.fromkeys(q.strip() for q in decision.questions if q.strip()))
         if scope and scope.country not in countries:
             scope = None

@@ -22,7 +22,7 @@ export function OpenRun({ source }: { source: Source }) {
       setOpen(next);
     }}>
       <DialogTrigger asChild>
-        <Button className="open-run-trigger">
+        <Button className="open-run-trigger" aria-label="Open saved run">
           <FolderOpen size={16} aria-hidden="true" />
           <span>Open saved run</span>
         </Button>

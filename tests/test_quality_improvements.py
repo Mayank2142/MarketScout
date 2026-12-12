@@ -1,0 +1,66 @@
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from scout.api import create_app
+from scout.brief_questions import BriefAssistant
+from scout.contracts import MarketBrief
+from scout.evaluate_questions import evaluate
+from scout.evidence import EvidenceStore
+
+SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+
+
+def test_published_sparse_pay_is_preserved_as_evidence_and_withheld_as_a_benchmark():
+    brief = MarketBrief.model_validate_json((SAMPLES / "clear" / "brief.json").read_bytes())
+    median = next(item for item in brief.insights if item.id == "pay_median")
+    assert median.value is not None and median.support_count == 1
+    assert BriefAssistant().answer(brief, "What was the typical advertised pay?", use_ai=False).finding_ids == []
+    assert BriefAssistant().answer(brief, "How many postings disclosed pay?", use_ai=False).finding_ids == [
+        "pay_disclosure",
+    ]
+    check = evaluate(SAMPLES)
+    assert check["passed"] == check["total"], check
+
+
+def test_time_to_fill_abstains_before_the_model_or_quota_check():
+    brief = MarketBrief.model_validate_json((SAMPLES / "ambiguous" / "brief.json").read_bytes())
+
+    def unexpected():
+        raise AssertionError("Time to fill must be handled before model admission.")
+
+    answer = BriefAssistant().answer(
+        brief, "How many days does it take to fill this role?", use_ai=True, reserve_model_call=unexpected,
+    )
+    assert answer.mode == "saved" and answer.finding_ids == [] and answer.fallback is None
+
+
+def test_library_searches_legacy_briefs_and_paginates_without_provider_setup(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    store = EvidenceStore(tmp_path / "evidence.db")
+    template = MarketBrief.model_validate_json((SAMPLES / "clear" / "brief.json").read_bytes())
+    for index, location in enumerate(("Bengaluru", "München", "Austin"), start=1):
+        ident = str(uuid4())
+        brief = template.model_copy(deep=True, update={"run_id": ident})
+        brief.scope.location = location
+        store.start(ident, {})
+        store.save_brief(brief)
+        with store.connect() as db:
+            db.execute("UPDATE runs SET created_utc=? WHERE run_id=?", (f"2026-01-0{index}T12:00:00+00:00", ident))
+    broken = str(uuid4())
+    store.start(broken, {})
+    with store.connect() as db:
+        db.execute("UPDATE runs SET brief_json=? WHERE run_id=?", ("broken legacy row", broken))
+    root = "/api/v1/live/library"
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as web:
+        first = web.get(root, params={"limit": 2})
+        assert first.status_code == 200, first.text
+        assert [item["location"] for item in first.json()["items"]] == ["Austin", "München"]
+        second = web.get(root, params={"limit": 2, "before": first.json()["next_cursor"]})
+        assert [item["location"] for item in second.json()["items"]] == ["Bengaluru"]
+        assert second.json()["next_cursor"] is None
+        query = web.get(root, params={"q": "MÜNCHEN"})
+        assert [item["location"] for item in query.json()["items"]] == ["München"]
+        assert web.get(root, params={"before": "bogus"}).status_code == 422

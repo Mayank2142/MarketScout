@@ -60,6 +60,48 @@ test("runs fixture search, inspects evidence, exports both formats, reopens the 
   await expect(page.getByRole("heading", { name: "Data Analyst", exact: true })).toBeVisible();
 });
 
+test("finds saved briefs and compares them without surfacing a sparse median", async ({ page }) => {
+  test.setTimeout(90_000);
+  const first = await start(page, /Data Analyst · Austin/);
+  await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
+  await page.getByRole("button", { name: /Pay disclosure.*100%/ }).click();
+  await expect(page.getByLabel("Finding to inspect")).toHaveValue("pay_disclosure");
+
+  const second = await start(page, /Data Analyst · Austin/);
+  await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
+  await page.route("**/api/v1/fixture/runs/" + second + "/brief", async (route) => {
+    const response = await route.fetch();
+    const brief = await response.json();
+    const median = brief.insights.find((item: { id: string }) => item.id === "pay_median");
+    median.support_count = 1;
+    brief.recommendations.salary_band = null;
+    brief.summary = "The observed postings did not support a suggested salary range.";
+    await route.fulfill({ response, json: brief });
+  });
+  await page.reload();
+  await expect(page.getByText("Insufficient sample", { exact: true })).toBeVisible();
+  await expect(page.getByText("USD 65,000", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Saved briefs" }).click();
+  await expect(page.getByRole("heading", { name: "Saved briefs", exact: true })).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Find a brief" });
+  await search.fill(second);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const rows = page.getByRole("list", { name: "Matching briefs" });
+  await expect(rows.getByRole("listitem")).toHaveCount(1);
+  await rows.getByRole("checkbox").check();
+  await search.fill(first);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(rows.locator("a")).toHaveAttribute("href", "/runs/fixture/" + first);
+  await rows.getByRole("checkbox").check();
+  await page.getByRole("link", { name: "Compare briefs" }).click();
+  await expect(page.getByRole("heading", { name: "Compare briefs" })).toBeVisible();
+  await expect(page.getByText("Insufficient comparable pay observations", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open brief" })).toHaveCount(2);
+  await checkAccess(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
 test("resumes a saved clarification after reopening and preserves the run ID", async ({ page }) => {
   const id = await start(page, /Engineer · Texas/);
   await expect(page.getByRole("heading", { name: "Clarify your request" })).toBeVisible();

@@ -12,6 +12,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from .brief_questions import BriefAssistant
 from .config import Settings
 from .contracts import Contract
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
@@ -48,6 +49,7 @@ class WebRuntime:
 
     def __init__(self, directory: Path):
         self.directory = directory
+        self.assistant = BriefAssistant()
         self._runtimes: dict[Source, Runtime] = {}
         self._stores: dict[Source, EvidenceStore] = {}
         self._resources_lock = Lock()
@@ -66,16 +68,22 @@ class WebRuntime:
                 )
             return self._runtimes[source].service
 
-    def store(self, source: Source) -> EvidenceStore:
+    def store_if_present(self, source: Source) -> EvidenceStore | None:
         with self._resources_lock:
             if source in self._runtimes:
                 return self._runtimes[source].service.store
             if source not in self._stores:
                 path = self._directory(source) / "evidence.db"
                 if not path.is_file():
-                    raise ServiceError("brief_not_available")
+                    return None
                 self._stores[source] = EvidenceStore(path)
             return self._stores[source]
+
+    def store(self, source: Source) -> EvidenceStore:
+        store = self.store_if_present(source)
+        if store is None:
+            raise ServiceError("brief_not_available")
+        return store
 
     def live_configured(self) -> bool:
         with self._resources_lock:
@@ -97,13 +105,20 @@ class WebRuntime:
                 events=list(job.events), error_code=job.error_code,
             )
 
-    def submit(self, key: RunKey, operation: Operation, signature: str, action: RunAction) -> None:
+    def submit(
+        self, key: RunKey, operation: Operation, signature: str, action: RunAction, *,
+        admit: Callable[[], None] | None = None,
+    ) -> None:
         with self._jobs_lock:
             for other_key, job in self._jobs.items():
                 if job.active and other_key[0] == key[0]:
                     if other_key == key and job.operation == operation and job.signature == signature:
+                        if admit is not None:
+                            admit()
                         return
                     raise ServiceError("run_in_progress")
+            if admit is not None:
+                admit()
             previous = self._jobs.pop(key, None)
             events = deque(previous.events if previous else (), maxlen=24)
             job = Job(operation, signature, events)

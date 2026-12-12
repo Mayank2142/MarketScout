@@ -40,6 +40,9 @@ export const marketBriefSchema = z.object({
     })),
     counts: countsSchema, limitations: z.array(z.string()), usage: countsSchema, fixture: z.boolean(),
     search_stop_reason: z.nullable(z.string()),
+    source_attribution: z.optional(z.nullable(z.object({
+      label: z.literal("The Adzuna API"), url: z.literal("https://www.adzuna.co.uk/"),
+    }))),
   }),
 });
 
@@ -56,6 +59,11 @@ const posting = z.object({
   }))),
 });
 export const evidenceSchema = z.object({ run_id: runIdSchema, finding, postings: z.array(posting) });
+export const questionAnswerSchema = z.object({
+  finding_ids: z.array(z.string()).check(z.maxLength(3)),
+  mode: z.enum(["saved", "ai"]),
+  fallback: z.nullable(z.enum(["unavailable", "busy", "limit"])),
+});
 
 export type Finding = z.infer<typeof finding>;
 export type EvidencePosting = z.infer<typeof posting>;

@@ -3,26 +3,36 @@
 import mimetypes
 import os
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import Field, StringConstraints
+from pydantic import Field, StrictBool, StringConstraints
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .brief_questions import QuestionAnswer
 from .contracts import Contract, Finding, MarketBrief
 from .evidence import InvalidSavedBrief, fingerprint
+from .library import LibraryPage, list_briefs
 from .render import ReportUnavailable, finding_evidence, render_export
 from .runtime import ProviderSetupError
 from .service import ServiceError
+from .shared import (
+    SESSION_COOKIE,
+    SESSION_SECONDS,
+    Accounts,
+    SharedConfig,
+    SharedError,
+    single_shared_worker,
+)
 from .state import RunSnapshot
 from .web_runtime import STORAGE_ERRORS, Activity, Source, WebRuntime
 
@@ -41,6 +51,8 @@ _ERROR_STATUS = {
     "checkpoint_missing_with_provider_activity": 409,
     "invalid_answers": 422,
     "invalid_request": 422,
+    "invalid_input": 422,
+    "invalid_saved_brief": 500,
 }
 _CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -54,6 +66,11 @@ mimetypes.add_type("image/webp", ".webp")
 class StartRequest(Contract):
     run_id: UUID
     request: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
+class AskBriefRequest(Contract):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=700)]
+    use_ai: StrictBool = False
 
 
 class CancelRequest(Contract):
@@ -72,6 +89,15 @@ class Accepted(Contract):
 
 class SettingsView(Contract):
     live_configured: bool
+
+
+class SignInRequest(Contract):
+    access_key: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class SessionView(Contract):
+    shared: bool
+    user: str | None = None
 
 
 class RunView(Contract):
@@ -114,11 +140,11 @@ def _error(code: str, status: int) -> JSONResponse:
     return JSONResponse({"error": {"code": code}}, status_code=status)
 
 
-def _check_mutation(request: Request) -> JSONResponse | None:
+def _check_mutation(request: Request, *, shared: bool = False) -> JSONResponse | None:
     if request.headers.get("x-scout-request") != "1":
         return _error("request_denied", 403)
     origin = request.headers.get("origin")
-    if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+    if (shared or origin) and origin != f"{request.url.scheme}://{request.url.netloc}":
         return _error("request_denied", 403)
     content_type = request.headers.get("content-type", "").partition(";")[0]
     if content_type.lower().strip() != "application/json":
@@ -134,8 +160,9 @@ def _check_mutation(request: Request) -> JSONResponse | None:
 class WebBoundary:
     """Apply the local HTTP boundary without buffering disconnected requests."""
 
-    def __init__(self, app: ASGIApp):
+    def __init__(self, app: ASGIApp, shared: SharedConfig | None):
         self.app = app
+        self.shared = shared
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -156,31 +183,42 @@ class WebBoundary:
                     headers["Cache-Control"] = "public, max-age=31536000, immutable"
             await send(message)
 
+        http = Request(scope)
+        if self.shared is not None and f"{http.url.scheme}://{http.url.netloc}" != self.shared.origin:
+            await _error("workspace_origin_required", 403)(scope, receive, send_headers)
+            return
         if is_api and scope["method"] == "POST":
-            denial = _check_mutation(Request(scope))
+            denial = _check_mutation(http, shared=self.shared is not None)
             if denial is not None:
                 await denial(scope, receive, send_headers)
                 return
         await self.app(scope, receive, send_headers)
 
 
-def create_app(directory: Path | None = None, dist: Path | None = None) -> FastAPI:
+def create_app(
+    directory: Path | None = None, dist: Path | None = None, *, shared: SharedConfig | None = None,
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         root = directory or Path(os.environ.get("SCOUT_DATA_DIR", "data")).resolve()
-        app.state.scout = WebRuntime(root)
-        try:
-            yield
-        finally:
-            app.state.scout.close()
+        if shared is not None:
+            root /= "shared"
+        with single_shared_worker(root) if shared is not None else nullcontext():
+            app.state.accounts = Accounts(root / "accounts.db") if shared is not None else None
+            app.state.scout = WebRuntime(root)
+            try:
+                yield
+            finally:
+                app.state.scout.close()
 
     app = FastAPI(
         title="Talent Market Scout", version="1", lifespan=lifespan,
         openapi_url="/api/openapi.json", docs_url=None, redoc_url=None,
     )
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
-    app.add_middleware(WebBoundary)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.add_middleware(WebBoundary, shared=shared)
+    hosts = [shared.hostname] if shared is not None else ["127.0.0.1", "localhost"]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts, www_redirect=False)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request, _error_value):
@@ -196,6 +234,10 @@ def create_app(directory: Path | None = None, dist: Path | None = None) -> FastA
     async def configuration_error(_request, _error_value):
         return _error("live_unavailable", 503)
 
+    @app.exception_handler(SharedError)
+    async def shared_error(_request, error):
+        return _error(str(error), error.status)
+
     @app.exception_handler(InvalidSavedBrief)
     async def saved_brief_error(_request, error):
         return _error(str(error), 500)
@@ -209,24 +251,97 @@ def create_app(directory: Path | None = None, dist: Path | None = None) -> FastA
     def runtime(request: Request) -> WebRuntime:
         return request.app.state.scout
 
+    def current_account(http: Request) -> tuple[Accounts | None, str | None]:
+        accounts: Accounts | None = http.app.state.accounts
+        return (accounts, accounts.user_for(http.cookies.get(SESSION_COOKIE))) if accounts else (None, None)
+
+    def authenticated(http: Request) -> tuple[Accounts | None, str | None]:
+        accounts, user = current_account(http)
+        if accounts is not None and user is None:
+            raise SharedError("signin_required", 401)
+        return accounts, user
+
+    def authorized_run(http: Request, source: Source, run_id: UUID) -> WebRuntime:
+        accounts, user = authenticated(http)
+        if accounts is not None and accounts.owner_of(source, str(run_id)) != user:
+            raise SharedError("run_not_found", 404)
+        return runtime(http)
+
+    def live_allowed() -> bool:
+        return shared is None or shared.allow_live
+
+    def check_provider_write(source: Source) -> None:
+        if source == "live" and not live_allowed():
+            raise SharedError("shared_live_disabled", 403)
+
+    @app.get(API + "/session")
+    def session(http: Request) -> SessionView:
+        accounts, user = current_account(http)
+        return SessionView(shared=accounts is not None, user=user)
+
+    @app.post(API + "/session")
+    def sign_in(http: Request, response: Response, body: SignInRequest) -> SessionView:
+        accounts: Accounts | None = http.app.state.accounts
+        if accounts is None:
+            raise SharedError("endpoint_not_found", 404)
+        name, token = accounts.sign_in(body.access_key, http.cookies.get(SESSION_COOKIE))
+        response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_SECONDS, secure=True,
+                            httponly=True, samesite="strict", path="/")
+        return SessionView(shared=True, user=name)
+
+    @app.post(API + "/session/end")
+    def sign_out(http: Request, response: Response, _body: Contract) -> SessionView:
+        accounts: Accounts | None = http.app.state.accounts
+        if accounts is None:
+            raise SharedError("endpoint_not_found", 404)
+        accounts.sign_out(http.cookies.get(SESSION_COOKIE))
+        response.delete_cookie(SESSION_COOKIE, secure=True, httponly=True, samesite="strict", path="/")
+        return SessionView(shared=True)
+
     @app.get(API + "/settings")
     def settings(http: Request) -> SettingsView:
-        return SettingsView(live_configured=runtime(http).live_configured())
+        authenticated(http)
+        return SettingsView(live_configured=live_allowed() and runtime(http).live_configured())
+
+    @app.get(API + "/{source}/library")
+    def library(
+        http: Request, source: Source,
+        q: Annotated[str, Query(max_length=100)] = "",
+        limit: Annotated[int, Query(ge=1, le=50)] = 20,
+        before: Annotated[str | None, Query(max_length=80)] = None,
+    ) -> LibraryPage:
+        accounts, user = authenticated(http)
+        ids = accounts.run_ids(user, source) if accounts is not None and user is not None else None
+        return list_briefs(runtime(http).store_if_present(source), query=q, limit=limit,
+                           before=before, owned_runs=ids)
 
     @app.post(API + "/{source}/runs", status_code=202)
     def start(http: Request, source: Source, body: StartRequest) -> Accepted:
+        accounts, user = authenticated(http)
         web = runtime(http)
         run_id = str(body.run_id)
+        if accounts is not None and accounts.owner_of(source, run_id) not in (None, user):
+            raise SharedError("run_not_found", 404)
+        check_provider_write(source)
         service = web.service(source)
+        signature = fingerprint(body.request)
+
+        def admit() -> None:
+            if accounts is not None and user is not None and shared is not None:
+                accounts.claim_run(
+                    user, source, run_id, signature, shared, evidence_exists=service.store.has_run(run_id),
+                )
+
         web.submit(
-            (source, run_id), "start", fingerprint(body.request),
+            (source, run_id), "start", signature,
             lambda progress: service.start(body.request, run_id=run_id, on_progress=progress),
+            admit=admit if accounts is not None else None,
         )
         return Accepted(run_id=run_id)
 
     @app.get(API + "/{source}/runs/{run_id}")
     def get_run(http: Request, source: Source, run_id: UUID) -> RunView:
-        web = runtime(http)
+        web = authorized_run(http, source, run_id)
         key = (source, str(run_id))
         activity = web.activity(key)
         if activity.active:
@@ -253,7 +368,8 @@ def create_app(directory: Path | None = None, dist: Path | None = None) -> FastA
 
     @app.post(API + "/{source}/runs/{run_id}/resume", status_code=202)
     def resume(http: Request, source: Source, run_id: UUID, body: ResumeRequest) -> Accepted:
-        web = runtime(http)
+        web = authorized_run(http, source, run_id)
+        check_provider_write(source)
         ident = str(run_id)
         service = web.service(source)
         web.submit(
@@ -266,7 +382,7 @@ def create_app(directory: Path | None = None, dist: Path | None = None) -> FastA
 
     @app.post(API + "/{source}/runs/{run_id}/cancel", status_code=202)
     def cancel(http: Request, source: Source, run_id: UUID, body: CancelRequest) -> Accepted:
-        web = runtime(http)
+        web = authorized_run(http, source, run_id)
         ident = str(run_id)
         service = web.service(source)
         web.submit(
@@ -277,7 +393,8 @@ def create_app(directory: Path | None = None, dist: Path | None = None) -> FastA
 
     @app.post(API + "/{source}/runs/{run_id}/recover", status_code=202)
     def recover(http: Request, source: Source, run_id: UUID, _body: Contract) -> Accepted:
-        web = runtime(http)
+        web = authorized_run(http, source, run_id)
+        check_provider_write(source)
         ident = str(run_id)
         service = web.service(source)
         web.submit(
@@ -286,25 +403,43 @@ def create_app(directory: Path | None = None, dist: Path | None = None) -> FastA
         )
         return Accepted(run_id=ident)
 
-    @app.get(API + "/{source}/runs/{run_id}/brief")
-    def brief(http: Request, source: Source, run_id: UUID) -> MarketBrief:
-        report = runtime(http).store(source).brief(str(run_id))
+    def saved_brief(web: WebRuntime, source: Source, run_id: UUID) -> MarketBrief:
+        report = web.store(source).brief(str(run_id))
         if report is None:
             raise ServiceError("brief_not_available")
         return report
+
+    @app.get(API + "/{source}/runs/{run_id}/brief")
+    def brief(http: Request, source: Source, run_id: UUID) -> MarketBrief:
+        return saved_brief(authorized_run(http, source, run_id), source, run_id)
+
+    @app.post(API + "/{source}/runs/{run_id}/questions")
+    def question(http: Request, source: Source, run_id: UUID, body: AskBriefRequest) -> QuestionAnswer:
+        web = authorized_run(http, source, run_id)
+        report = saved_brief(web, source, run_id)
+        accounts, user = current_account(http)
+
+        def reserve() -> bool:
+            return (accounts is not None and user is not None and shared is not None
+                    and accounts.reserve_question(user, shared.ai_questions_per_day))
+
+        return web.assistant.answer(
+            report, body.question, use_ai=body.use_ai and source == "live" and live_allowed(),
+            reserve_model_call=reserve if shared is not None else None,
+        )
 
     @app.get(API + "/{source}/runs/{run_id}/evidence/{finding_id}")
     def evidence(
         http: Request, source: Source, run_id: UUID, finding_id: str,
     ) -> EvidenceResponse:
-        store = runtime(http).store(source)
+        store = authorized_run(http, source, run_id).store(source)
         return EvidenceResponse.model_validate(finding_evidence(store, str(run_id), finding_id))
 
     @app.get(API + "/{source}/runs/{run_id}/export/{format_name}", response_class=Response)
     def export(
         http: Request, source: Source, run_id: UUID, format_name: Literal["md", "json"],
     ) -> Response:
-        content = render_export(runtime(http).store(source), str(run_id), format_name)
+        content = render_export(authorized_run(http, source, run_id).store(source), str(run_id), format_name)
         mime = "text/markdown" if format_name == "md" else "application/json"
         return Response(
             content, media_type=mime,
@@ -338,4 +473,4 @@ def create_app(directory: Path | None = None, dist: Path | None = None) -> FastA
     return app
 
 
-app = create_app()
+app = create_app(shared=SharedConfig.from_env())

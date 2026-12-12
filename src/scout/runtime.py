@@ -35,8 +35,11 @@ class Runtime:
         self.resources.close()
 
 
-def open_runtime(directory: Path, *, live: bool, search: bool, report: bool = True) -> Runtime:
-    limits = Limits()
+def open_runtime(
+    directory: Path, *, live: bool, search: bool, report: bool = True,
+    limits: Limits | None = None,
+) -> Runtime:
+    limits = limits or Limits()
     search_adapters = None
     review = None
     with ExitStack() as resources:

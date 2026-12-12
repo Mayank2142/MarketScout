@@ -91,6 +91,10 @@ class EvidenceStore:
                 raise KeyError(run_id)
             return json.loads(row[0])
 
+    def has_run(self, run_id: str) -> bool:
+        with self.connect() as db:
+            return db.execute("SELECT 1 FROM runs WHERE run_id=?", (run_id,)).fetchone() is not None
+
     def freeze_cutoff(self, run_id: str) -> str:
         with self.connect() as db:
             db.execute(

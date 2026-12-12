@@ -81,6 +81,11 @@ class Narrative(Contract):
     emphasis: Literal["market", "pay", "skills"] = "market"
 
 
+class QuestionSelection(Contract):
+    finding_ids: list[str] = Field(max_length=3)
+    insufficient_evidence: bool
+
+
 Confidence = Literal["High", "Medium", "Low"]
 
 

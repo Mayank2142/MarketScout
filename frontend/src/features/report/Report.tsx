@@ -1,17 +1,20 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity, ArrowDownToLine, BadgeDollarSign, BriefcaseBusiness, ChartNoAxesCombined, ClipboardList, FileJson, FileText } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Loading, Notice } from "../../components/ui/feedback";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { errorMessage } from "../../lib/api";
 import type { Source } from "../../lib/contracts";
 import { int, payLabel, percent } from "../../lib/presentation";
+import { BriefQuestions } from "./BriefQuestions";
 import { Evidence } from "./Evidence";
 import { Findings } from "./Findings";
+import { MarketSignals } from "./MarketSignals";
 import { RunNotes } from "./RunNotes";
 import { briefQuery, downloadBrief } from "./api";
 import type { MarketBrief } from "./contracts";
+import { MIN_PAY_OBSERVATIONS, payBenchmark } from "./marketData";
 
 const SkillChart = lazy(() => import("./SkillChart"));
 
@@ -41,11 +44,11 @@ function Exports({ source, id }: { source: Source; id: string }) {
 
 function Overview({ report }: { report: MarketBrief }) {
   const disclosure = report.insights.find((item) => item.id === "pay_disclosure");
-  const median = report.insights.find((item) => item.id === "pay_median");
   const ratio = disclosure?.value;
   const pay = report.recommendations;
+  const benchmark = payBenchmark(report);
   const outlook = report.hiring_outlook;
-  const band = pay.salary_band;
+  const band = benchmark.usable ? benchmark.band : null;
   const skills = report.insights.filter((item) => item.id.startsWith("skill_"));
 
   return <>
@@ -62,8 +65,13 @@ function Overview({ report }: { report: MarketBrief }) {
       </div>
       <div>
         <dt><BadgeDollarSign size={18} aria-hidden="true" />Median annual pay</dt>
-        <dd className="metric-value">{payLabel(median?.unit.split(" ")[0] ?? null, median?.value ?? null)}</dd>
-        <dd className="metric-support">{median?.support_count ?? 0} comparable postings</dd>
+        <dd className="metric-value" data-sparse={!benchmark.usable}>
+          {benchmark.usable ? payLabel(band?.currency ?? null, benchmark.median?.value ?? null) : "Insufficient sample"}
+        </dd>
+        <dd className="metric-support">{int.format(benchmark.observations)} comparable {benchmark.observations === 1 ? "posting" : "postings"}
+          {benchmark.usable ? " · " + benchmark.median?.confidence + " confidence"
+            : " · " + MIN_PAY_OBSERVATIONS + " needed for a benchmark"}
+        </dd>
       </div>
     </dl>
     <div className="insight-overview">
@@ -101,16 +109,27 @@ function Overview({ report }: { report: MarketBrief }) {
 function BriefBody({ report, source }: { report: MarketBrief; source: Source }) {
   const [active, setActive] = useState("findings");
   const [selected, setSelected] = useState(report.insights[0]?.id ?? "");
+  const evidenceSelect = useRef<HTMLSelectElement>(null);
+  const inspect = (id: string) => {
+    setSelected(id);
+    setActive("evidence");
+    window.requestAnimationFrame(() => evidenceSelect.current?.focus());
+  };
 
   return <article className="surface report">
     <div className="report-summary">
       <div>
         <h2>Brief overview</h2>
         <p>{report.summary}</p>
+        {report.run_notes.source_attribution && <p className="brief-source">
+          Source <a href={report.run_notes.source_attribution.url} target="_blank" rel="noopener noreferrer">{report.run_notes.source_attribution.label}</a>
+        </p>}
       </div>
       <Exports id={report.run_id} source={source} />
     </div>
     <Overview report={report} />
+    <MarketSignals findings={report.insights} onInspect={inspect} />
+    <BriefQuestions report={report} source={source} onInspect={inspect} />
     <Tabs value={active} onValueChange={setActive}>
       <TabsList aria-label="Brief data">
         <TabsTrigger value="findings">Findings</TabsTrigger>
@@ -118,14 +137,11 @@ function BriefBody({ report, source }: { report: MarketBrief; source: Source }) 
         <TabsTrigger value="notes">Run notes</TabsTrigger>
       </TabsList>
       <TabsContent value="findings">
-        <Findings findings={report.insights} onInspect={(id) => {
-          setSelected(id);
-          setActive("evidence");
-          window.requestAnimationFrame(() => document.querySelector<HTMLSelectElement>(".finding-select select")?.focus());
-        }} />
+        <Findings findings={report.insights} onInspect={inspect} />
       </TabsContent>
       <TabsContent value="evidence">
-        <Evidence source={source} id={report.run_id} findings={report.insights} selected={selected} onSelect={setSelected} />
+        <Evidence source={source} id={report.run_id} findings={report.insights} selected={selected}
+          onSelect={setSelected} selectRef={evidenceSelect} />
       </TabsContent>
       <TabsContent value="notes"><RunNotes notes={report.run_notes} /></TabsContent>
     </Tabs>

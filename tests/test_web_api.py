@@ -5,12 +5,14 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from scout import brief_questions
 from scout.api import create_app
 from scout.cli import main as cli_main
-from scout.config import Settings
+from scout.config import ModelSettings, Settings
 from scout.contracts import ProviderPage
 from scout.evidence import EvidenceStore
 from scout.fixtures import FixtureJobs
+from scout.models import ModelError, ModelResult
 from scout.ports import ProviderError
 from scout.runtime import open_runtime
 from scout.service import RunService
@@ -83,6 +85,88 @@ def test_report_endpoints_use_saved_read_only_evidence(tmp_path):
         assert start(web, CLEAR, run_id) == path
         assert finished(web, path)["run"]["run_id"] == run_id
         assert store.usage(run_id) == usage
+
+
+def test_saved_brief_questions_are_scoped_and_do_not_use_providers(tmp_path, monkeypatch):
+    def unexpected_model(*_args, **_kwargs):
+        pytest.fail("Questions on synthetic fixtures must never invoke a model.")
+
+    monkeypatch.setattr(brief_questions, "ChatModels", unexpected_model)
+    with client(tmp_path) as web:
+        path = start(web, CLEAR)
+        run_id = finished(web, path)["run"]["run_id"]
+        store = EvidenceStore(tmp_path / "search-fixtures" / "evidence.db")
+        usage = store.usage(run_id)
+        check = path + "/questions"
+        response = web.post(check, headers=HEADERS, json={
+            "question": "  What's the typical advertised pay in this brief?  ", "use_ai": True,
+        })
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json() == {"finding_ids": ["pay_median"], "mode": "saved", "fallback": None}
+        assert web.post(check, headers=HEADERS, json={"question": "Top skill?"}).json()["finding_ids"] == ["skill_1"]
+        other_market = web.post(check, headers=HEADERS, json={"question": "What is the typical pay in London?"})
+        assert other_market.json()["finding_ids"] == []
+        assert web.post(check, json={"question": "salary"}).status_code == 403
+        for value in ("  ", "x" * 701):
+            assert web.post(check, headers=HEADERS, json={"question": value}).status_code == 422
+        assert web.post(check, headers=HEADERS, json={"question": "salary", "use_ai": "true"}).status_code == 422
+        assert web.post(check.replace("/fixture/", "/live/"), headers=HEADERS, json={"question": "salary"}).status_code == 404
+        assert store.usage(run_id) == usage
+
+
+def test_live_question_ai_is_opt_in_bounded_and_validated(tmp_path, monkeypatch):
+    with open_runtime(tmp_path, live=False, search=True) as service:
+        run_id = service.start(CLEAR).run_id
+        brief = service.brief(run_id)
+        brief.run_notes.fixture = False
+        before = service.store.usage(run_id)
+        with service.store.connect() as db:
+            db.execute("UPDATE runs SET brief_json=? WHERE run_id=?", (brief.model_dump_json(), run_id))
+
+    replies = iter([
+        {"finding_ids": ["pay_median", "pay_disclosure"], "insufficient_evidence": False},
+        {"finding_ids": ["pay_median", "other_run_finding"], "insufficient_evidence": False},
+        {"finding_ids": [], "insufficient_evidence": True},
+        None,
+    ])
+    calls = []
+
+    class FakeModel:
+        def __init__(self, _settings, *, timeout, max_tokens):
+            assert (timeout, max_tokens) == (8, 300)
+
+        def answer_brief(self, payload):
+            calls.append(payload)
+            assert set(payload) == {"question", "scope", "report_status", "salary_band_available", "findings"}
+            assert "posting_ids" not in payload["findings"][0]
+            response = next(replies)
+            if response is None:
+                raise ModelError("provider_failed")
+            return ModelResult(response)
+
+    monkeypatch.setattr(ModelSettings, "from_env", lambda: ModelSettings("test-key", "test-model"))
+    monkeypatch.setattr(brief_questions, "ChatModels", FakeModel)
+    monkeypatch.setattr(brief_questions, "_MODEL_CALLS_PER_HOUR", 4)
+    path = f"/api/v1/live/runs/{run_id}"
+    with client(tmp_path) as web:
+        def ask(question, use_ai=False):
+            response = web.post(path + "/questions", headers=HEADERS, json={"question": question, "use_ai": use_ai})
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        assert ask("Pay") == {"finding_ids": ["pay_median"], "mode": "saved", "fallback": None}
+        assert not calls
+        assert ask("What does the brief say about compensation?", True) == {
+            "finding_ids": ["pay_median", "pay_disclosure"], "mode": "ai", "fallback": None,
+        }
+        assert ask("Pay", True) == {"finding_ids": ["pay_median"], "mode": "saved", "fallback": "unavailable"}
+        assert ask("How much is pay in London?", True) == {"finding_ids": [], "mode": "ai", "fallback": None}
+        assert ask("Pay", True)["fallback"] == "unavailable"
+        assert ask("Pay", True) == {"finding_ids": ["pay_median"], "mode": "saved", "fallback": "limit"}
+        assert len(calls) == 4
+        assert web.get(path + "/export/json").json() == brief.model_dump(mode="json")
+    assert EvidenceStore(tmp_path / "evidence.db").usage(run_id) == before
 
 
 def test_pause_restarts_resume_and_rejects_stale_interrupt(tmp_path):

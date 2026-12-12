@@ -61,6 +61,24 @@ def test_optional_questions_do_not_block_an_explicit_scope(
         assert runs.start(hiring_request).status == status
 
 
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [("All work modes.", "Chicago, Illinois"), ("Search statewide instead.", "Illinois")],
+)
+def test_optional_answers_do_not_silently_broaden_an_explicit_city(tmp_path, reply, expected):
+    def intake(payload):
+        if not payload["exchanges"]:
+            return ModelResult({"questions": ["Is onsite or remote required?"]})
+        return ModelResult({"scope": {"role": "Registered Nurse", "location": "Illinois", "country": "us"}})
+
+    with service(tmp_path, intake=intake) as runs:
+        pause = runs.start("Registered Nurse, Chicago, Illinois")
+        assert pause.status == "waiting_input"
+        resume = runs.resume(pause.run_id, pause.interrupt_id, {pause.pending_questions[0].id: reply})
+        assert resume.status == "ready_to_search"
+        assert resume.scope.location == expected
+
+
 def test_restart_and_resume_without_repeating_question_generation(tmp_path):
     calls = []
 

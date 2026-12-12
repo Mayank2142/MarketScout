@@ -1,8 +1,9 @@
 import { Link, matchPath, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import { useEffect, useRef } from "react";
-import { Compass } from "lucide-react";
+import { Compass, LibraryBig } from "lucide-react";
 import { sourceSchema } from "../lib/contracts";
 import { OpenRun } from "./OpenRun";
+import { SessionControls } from "./SessionGate";
 
 export function Shell() {
   const { pathname } = useLocation();
@@ -31,7 +32,12 @@ export function Shell() {
           <Link className="workspace-link" to="/" aria-current={pathname === "/" ? "page" : undefined}>
             <Compass size={16} aria-hidden="true" /> Workspace
           </Link>
+          <Link className="workspace-link library-link" to="/library" aria-label="Saved briefs"
+            aria-current={pathname === "/library" || pathname === "/compare" ? "page" : undefined}>
+            <LibraryBig size={17} aria-hidden="true" /><span>Saved briefs</span>
+          </Link>
           <OpenRun source={selected} />
+          <SessionControls />
         </nav>
       </div>
     </header>

@@ -1,0 +1,143 @@
+"""Resolve questions within a stored brief without changing its run or evidence."""
+
+import logging
+import re
+from collections import deque
+from collections.abc import Callable
+from threading import Lock
+from time import monotonic
+from typing import Literal
+
+from pydantic import Field
+
+from .config import ModelSettings
+from .contracts import Contract, Finding, MarketBrief, QuestionSelection
+from .models import ChatModels, ModelError
+from .salary import MIN_PAY_OBSERVATIONS, PAY_DISTRIBUTION_IDS, supports_pay_benchmark
+
+_LOG = logging.getLogger(__name__)
+_MODEL_CALLS_PER_HOUR = 10
+_CATALOGUE_LIMIT = 30
+_HIRING_DURATION = re.compile(
+    r"\btime[\s-]+to[\s-]+(?:hire|fill)\b"
+    r"|\bhow (?:long|many (?:hours|days|weeks|months))[^?]{0,140}"
+    r"\b(?:fill|hire|recruit)\b",
+    re.IGNORECASE,
+)
+
+_RECENT = r"(?:how many (?:job )?postings (?:appeared|were posted) in (?:the )?)?last "
+_LOCAL_TOPICS = {
+    r"(?:how much (?:demand|hiring activity) was observed|(?:observed )?demand)": ("observed_postings",),
+    r"(?:how many )?(?:relevant |unique )?(?:job )?postings(?: were (?:found|observed))?": ("observed_postings",),
+    r"(?:(?:typical|median|annual) )?(?:annual )?(?:advertised |comparable )?(?:pay|salary)": ("pay_median",),
+    r"(?:pay|salary) disclosure": ("pay_disclosure",),
+    r"(?:how many|what (?:share|percentage) of) (?:job )?postings (?:disclosed|listed|included) (?:pay|salary)":
+        ("pay_disclosure",),
+    r"(?:advertised )?(?:pay|salary) (?:range|band)": ("pay_q1", "pay_q3"),
+    _RECENT + r"(?:7|seven) days|recent (?:postings|demand|activity)": ("recent_7d",),
+    _RECENT + r"(?:30|thirty) days": ("recent_30d",),
+    r"(?:(?:top|most cited|most mentioned) skill|(?:which|what) skill was (?:cited|mentioned)(?: (?:the )?most)?)":
+        ("skill_1",),
+    r"(?:(?:top |most cited |most mentioned )?skills|(?:which|what) skills were (?:cited|mentioned)(?: (?:the )?most)?)":
+        ("skill_1", "skill_2", "skill_3"),
+    r"(?:top )?employers|which employers (?:appeared|were observed)(?: (?:the )?most)?":
+        ("employer_1", "employer_2", "employer_3"),
+}
+
+
+class QuestionAnswer(Contract):
+    finding_ids: list[str] = Field(max_length=3)
+    mode: Literal["saved", "ai"] = "saved"
+    fallback: Literal["unavailable", "busy", "limit"] | None = None
+
+
+def _saved_selection(brief: MarketBrief, question: str) -> list[str]:
+    text = question.casefold().replace("’", "'").replace("what's", "what is")
+    text = " ".join(re.findall(r"\w+", text))
+    text = re.sub(r" (?:in|for|from) (?:this|the) (?:saved )?(?:brief|report|sample|search|market)$", "", text)
+    text = re.sub(r"^what (?:is|was|are|were) (?:the )?", "", text)
+    selected = next((ids for pattern, ids in _LOCAL_TOPICS.items() if re.fullmatch(pattern, text)), ())
+    available = {item.id for item in _answerable_findings(brief)}
+    return [ident for ident in selected if ident in available]
+
+
+def _answerable_findings(brief: MarketBrief) -> list[Finding]:
+    supports_benchmark = supports_pay_benchmark(brief)
+    return [
+        item for item in brief.insights
+        if item.id not in PAY_DISTRIBUTION_IDS
+        or (supports_benchmark and item.value is not None and item.support_count >= MIN_PAY_OBSERVATIONS)
+    ]
+
+
+def _model_catalogue(brief: MarketBrief) -> list[dict]:
+    return [
+        {
+            "id": item.id, "statement": item.statement[:350], "confidence": item.confidence,
+            "support_count": item.support_count, "denominator": item.denominator,
+            "window": item.window[:120], "caveat": (item.caveat or "")[:250],
+        }
+        for item in _answerable_findings(brief)[:_CATALOGUE_LIMIT]
+    ]
+
+
+class BriefAssistant:
+    def __init__(self):
+        self._model: ChatModels | None = None
+        self._slot = Lock()
+        self._attempts: deque[float] = deque()
+
+    def answer(
+        self, brief: MarketBrief, question: str, *, use_ai: bool,
+        reserve_model_call: Callable[[], bool] | None = None,
+    ) -> QuestionAnswer:
+        if _HIRING_DURATION.search(question):
+            return QuestionAnswer(finding_ids=[])
+        saved = QuestionAnswer(finding_ids=_saved_selection(brief, question))
+        if not use_ai or brief.run_notes.fixture:
+            return saved
+        catalogue = _model_catalogue(brief)
+        if not catalogue:
+            return saved
+        if not self._slot.acquire(blocking=False):
+            saved.fallback = "busy"
+            return saved
+        try:
+            if self._model is None:
+                self._model = ChatModels(ModelSettings.from_env(), timeout=8, max_tokens=300)
+            now = monotonic()
+            while self._attempts and now - self._attempts[0] >= 3600:
+                self._attempts.popleft()
+            if len(self._attempts) >= _MODEL_CALLS_PER_HOUR or (
+                reserve_model_call is not None and not reserve_model_call()
+            ):
+                saved.fallback = "limit"
+                return saved
+            self._attempts.append(now)
+            result = self._model.answer_brief({
+                "question": question,
+                "scope": {
+                    "role": brief.scope.role[:150], "location": brief.scope.location[:150],
+                    "country": brief.scope.country, "days": brief.scope.days,
+                    "seniority": (brief.scope.seniority or "")[:150], "work_mode": brief.scope.work_mode,
+                    "currency": brief.scope.currency, "as_of_utc": brief.run_notes.as_of_utc,
+                },
+                "report_status": brief.status,
+                "salary_band_available": supports_pay_benchmark(brief),
+                "findings": catalogue,
+            })
+            selection = QuestionSelection.model_validate(result.payload)
+            ids = selection.finding_ids
+            expects_findings = not selection.insufficient_evidence
+            if (bool(ids) != expects_findings or len(set(ids)) != len(ids)
+                    or not set(ids).issubset({item["id"] for item in catalogue})):
+                raise ModelError("question_selection_invalid")
+            _LOG.info("Brief question selected evidence input_tokens=%s output_tokens=%s",
+                      result.input_tokens, result.output_tokens)
+            return QuestionAnswer(finding_ids=ids, mode="ai")
+        except (ValueError, ModelError) as error:
+            _LOG.info("Brief question used saved findings error_type=%s", type(error).__name__)
+            saved.fallback = "unavailable"
+            return saved
+        finally:
+            self._slot.release()

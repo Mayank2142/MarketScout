@@ -1,20 +1,18 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import { MissingPage, RouteError } from "./components/RouteError";
+import { makeQueryClient, SessionGate } from "./components/SessionGate";
 import { Shell } from "./components/Shell";
 import { Loading } from "./components/ui/feedback";
-import { ApiError, runPath } from "./lib/api";
+import { runPath } from "./lib/api";
 import { normalizeRunId, sourceSchema } from "./lib/contracts";
 import Workspace from "./pages/Workspace";
 
 const RunPage = lazy(() => import("./pages/Run"));
-const client = new QueryClient({
-  defaultOptions: {
-    queries: { retry: (count, error) => error instanceof ApiError && (error.status === 0 || error.status >= 500) && error.status !== 503 && count < 1 },
-    mutations: { retry: false },
-  },
-});
+const LibraryPage = lazy(() => import("./pages/Library"));
+const ComparePage = lazy(() => import("./pages/Compare"));
+const client = makeQueryClient();
 
 function Entry() {
   const [params] = useSearchParams();
@@ -27,16 +25,18 @@ function Entry() {
 
 export default function App() {
   return <RouteError><QueryClientProvider client={client}>
-    <BrowserRouter>
+    <SessionGate><BrowserRouter>
       <Suspense fallback={<div className="shell"><Loading label="Opening workspace…" /></div>}>
         <Routes>
           <Route element={<Shell />}>
             <Route index element={<Entry />} />
+            <Route path="library" element={<LibraryPage />} />
+            <Route path="compare" element={<ComparePage />} />
             <Route path="runs/:source/:id" element={<RunPage />} />
             <Route path="*" element={<MissingPage />} />
           </Route>
         </Routes>
       </Suspense>
-    </BrowserRouter>
+    </BrowserRouter></SessionGate>
   </QueryClientProvider></RouteError>;
 }

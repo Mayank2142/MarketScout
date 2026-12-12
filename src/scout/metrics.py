@@ -16,7 +16,7 @@ from .contracts import (
     Recommendations,
 )
 from .grounding import normalized, parse_date
-from .salary import PayObservation, observe_pay
+from .salary import MIN_PAY_OBSERVATIONS, PayObservation, observe_pay
 
 _FORMULA_VERSION = "v1"
 _UNKNOWN_EMPLOYERS = {"unknown", "confidential", "undisclosed", "not provided", "n/a", "na"}
@@ -171,7 +171,7 @@ def _pay_findings(
             list(comparable), total, amount, pay_label, window,
             _ratio(len(comparable), total), ceiling,
             "Fewer than five comparable postings support this estimate."
-            if 0 < len(comparable) < 5 else None,
+            if 0 < len(comparable) < MIN_PAY_OBSERVATIONS else None,
         ))
 
     counts = {
@@ -186,7 +186,7 @@ def _pay_findings(
     counts.update(Counter(f"pay_excluded_{item.reason}" for item in observations.values() if item.reason))
     low, _, high = quartiles
     outliers = 0
-    if len(comparable) >= 5 and low is not None and high is not None:
+    if len(comparable) >= MIN_PAY_OBSERVATIONS and low is not None and high is not None:
         spread = high - low
         outliers = sum(value < low - 3 * spread or value > high + 3 * spread for value in values)
     counts["flagged_pay_outliers"] = outliers
@@ -197,7 +197,7 @@ def _pay_findings(
         notes.append("Full-time hourly pay was annualized using 2,080 hours where weekly hours were unspecified.")
     if outliers:
         notes.append("Flagged unusual pay values remain in the percentile calculation.")
-    if low is not None and high is not None and len(comparable) >= 5 and currency:
+    if low is not None and high is not None and len(comparable) >= MIN_PAY_OBSERVATIONS and currency:
         band = PayBand(low=low, high=high, currency=currency, observations=len(comparable))
         return out, band, "The suggested range uses the middle half of comparable advertised pay.", counts, notes
     return out, None, "A suggested salary range needs at least five comparable postings in one currency.", counts, notes

@@ -21,6 +21,11 @@ const messages: Record<string, string> = {
   unexpected_response: "Market Scout returned an unexpected response. Refresh and try again.",
   live_unavailable: "Live providers require server-side OpenAI and Adzuna credentials. You can still use the synthetic fixture.",
   run_not_found: "No saved run matches that ID and data source.",
+  signin_required: "Sign in again to open your workspace.",
+  invalid_access_key: "That access key is invalid or has been revoked.",
+  daily_run_limit: "You reached your daily run limit. It resets at midnight UTC.",
+  daily_live_limit: "You reached your daily live-run limit. It resets at midnight UTC.",
+  shared_live_disabled: "Live providers are disabled in this shared workspace.",
   invalid_input: "Check the request, run ID or clarification answers and try again.",
   invalid_request: "Enter a hiring request of up to 4,000 characters.",
   invalid_answers: "Answer each clarification question to resume.",
@@ -74,7 +79,9 @@ export async function fetchScout<T>(
     const response = await fetch(root + path, request);
     if (!response.ok) {
       const problem = errorSchema.safeParse(await readJson(response));
-      throw new ApiError(problem.data?.error.code ?? "unexpected_response", response.status);
+      const code = problem.data?.error.code ?? "unexpected_response";
+      if (code === "signin_required") window.dispatchEvent(new Event("scout:session-ended"));
+      throw new ApiError(code, response.status);
     }
     return await read(response);
   } catch (error) {

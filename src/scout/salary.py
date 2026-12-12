@@ -5,8 +5,17 @@ import re
 from dataclasses import dataclass
 
 from .adzuna import CURRENCIES
-from .contracts import Extraction, Posting
+from .contracts import Extraction, MarketBrief, Posting
 from .grounding import normalized
+
+MIN_PAY_OBSERVATIONS = 5
+PAY_DISTRIBUTION_IDS = frozenset({"pay_q1", "pay_median", "pay_q3"})
+
+
+def supports_pay_benchmark(brief: MarketBrief) -> bool:
+    band = brief.recommendations.salary_band
+    return band is not None and band.observations >= MIN_PAY_OBSERVATIONS
+
 
 _CURRENCY_CODES = frozenset(CURRENCIES.values())
 _DOLLAR_CURRENCIES = frozenset({"USD", "CAD", "AUD", "NZD", "SGD"})

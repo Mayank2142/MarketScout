@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { ExtrudeGeometry, LatheGeometry, Path, Shape, Vector2 } from "three";
 import { RoundedBox } from "@react-three/drei";
+import type { InstrumentLayer } from "./layers";
 
 const angle = (degrees: number) => degrees * Math.PI / 180;
 
@@ -35,22 +36,24 @@ function Sector({ inner, outer, start, end, depth, lift, finish = "ceramic" }: {
 const outerHeights = [0.16, 0.23, 0.33, 0.45, 0.64, 0.83, 1.05, 1.29, 1.16, 0.89, 0.72, 0.55, 0.39, 0.28];
 const innerHeights = [0.16, 0.24, 0.34, 0.4, 0.6, 0.71, 0.87, 0.72];
 
-export function SignalLayers({ suspended }: { suspended: boolean }) {
-  if (suspended) {
+export function SignalLayer({ layer }: { layer: InstrumentLayer }) {
+  if (layer === "demand") {
     return <group>
       {outerHeights.map((height, index) => <Sector key={index} inner={1.26} outer={2.07}
         start={-157 + 15 * index} end={-144.5 + 15 * index} depth={height} lift={0.13}
         finish={index > 10 ? "copper" : "ceramic"} />)}
     </group>;
   }
-  return <group>
-    {innerHeights.map((height, index) => <Sector key={index} inner={0.66} outer={1.10}
-      start={-130 + 18 * index} end={-115 + 18 * index} depth={height} lift={0.13}
-      finish={index % 3 === 0 ? "black" : "ceramic"} />)}
+  if (layer === "pay") return <group>
     <Sector inner={2.30} outer={2.43} start={-105} end={114} depth={0.13} lift={0.125} finish="copper" />
     <Sector inner={0.12} outer={0.39} start={-160} end={150} depth={0.13} lift={0.14} finish="copper" />
     <Sector inner={1.50} outer={2.11} start={66} end={157} depth={0.07} lift={0.13} finish="black" />
     <Sector inner={1.54} outer={2.08} start={78} end={126} depth={0.024} lift={0.20} finish="ceramic" />
+  </group>;
+  return <group>
+    {innerHeights.map((height, index) => <Sector key={index} inner={0.66} outer={1.10}
+      start={-130 + 18 * index} end={-115 + 18 * index} depth={height} lift={0.13}
+      finish={index % 3 === 0 ? "black" : "ceramic"} />)}
     {[0, 1, 2, 3].map((index) => <RoundedBox key={index} position={[-0.88 + index * 0.235, 0.18, 1.02]}
       args={[0.16, 0.075, 0.63 - index * 0.09]} radius={0.018} smoothness={2} castShadow receiveShadow>
       <meshStandardMaterial color={index === 2 ? "#E07838" : "#8D8980"} metalness={0.5} roughness={0.34} />
