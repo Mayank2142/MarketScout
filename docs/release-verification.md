@@ -1,5 +1,11 @@
 # Release verification
 
+## Assessment follow-up
+
+- Re-exported the two original live samples from their stored evidence and unchanged run IDs. The audit reconciled 22 findings per run, preserved the original questions and answers, and confirmed both stopped after reaching the frozen target of 50 with zero expansions.
+- Both listing examples matched their saved provider URLs and evidence IDs. Automated public requests returned HTTP 403, so current listing access could not be confirmed. The audited sample briefs and evidence IDs are available in the repository. [Live samples](../samples/README.md)
+- The Denver fixture demonstrates the supported salary band and traces it to 20 comparable postings. It also exercises both expansion rounds and the below-target explanation with no provider credentials. [Supported-pay fixture](pay-evidence-fixture.md)
+
 ## Clean-clone results
 
 The release candidate was staged locally and cloned into an empty directory on Windows. The clone began without Python or Node.js environments, database files, a frontend build, or the downloaded heading font. The commands followed the [README](../README.md).

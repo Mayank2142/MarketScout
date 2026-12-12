@@ -37,6 +37,9 @@ _LOCAL_TOPICS = {
     r"(?:advertised )?(?:pay|salary) (?:range|band)": ("pay_q1", "pay_q3"),
     _RECENT + r"(?:7|seven) days|recent (?:postings|demand|activity)": ("recent_7d",),
     _RECENT + r"(?:30|thirty) days": ("recent_30d",),
+    r"most requested skill|which skill was (?:most requested|required most)": ("requested_skill_1",),
+    r"(?:(?:top |most )?(?:requested|required) skills|which skills (?:were|are) (?:most )?(?:requested|required))":
+        ("requested_skill_1", "requested_skill_2", "requested_skill_3"),
     r"(?:(?:top|most cited|most mentioned) skill|(?:which|what) skill was (?:cited|mentioned)(?: (?:the )?most)?)":
         ("skill_1",),
     r"(?:(?:top |most cited |most mentioned )?skills|(?:which|what) skills were (?:cited|mentioned)(?: (?:the )?most)?)":

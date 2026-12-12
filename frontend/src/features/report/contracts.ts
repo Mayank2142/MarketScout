@@ -14,6 +14,11 @@ const searchReceipt = z.object({
   page: z.number(), returned_rows: z.number(), provider_total: z.nullable(z.number()),
   invalid_rows: z.number(), duplicate_source_rows: z.number(), retrieved_utc: z.string(),
 });
+const searchCoverage = z.object({
+  target_ads: z.nullable(z.number()), expansion_rounds: z.nullable(z.number()),
+  initial_window_days: z.number(), widest_retrieved_window_days: z.nullable(z.number()),
+  stop_label: z.nullable(z.string()), shortfall: z.nullable(z.string()),
+});
 export const marketBriefSchema = z.object({
   schema_version: z.literal("1"),
   run_id: runIdSchema,
@@ -27,6 +32,8 @@ export const marketBriefSchema = z.object({
   insights: z.array(finding),
   recommendations: z.object({
     title: z.string(), salary_note: z.string(), skills: z.array(z.string()),
+    version: z.optional(z.enum(["v1", "v2"])),
+    title_finding_id: z.optional(z.nullable(z.string())), skill_finding_ids: z.optional(z.array(z.string())),
     salary_band: z.nullable(z.object({
       low: z.number(), high: z.number(), currency: z.string(), period: z.literal("annual"),
       observations: z.number(),
@@ -35,6 +42,7 @@ export const marketBriefSchema = z.object({
   hiring_outlook: z.object({
     label: z.enum(["Favourable", "Competitive", "Hard to fill"]), assessed: z.boolean(),
     confidence, reason: z.string(), rule_version: z.string(), inputs: detail,
+    qualification: z.optional(z.nullable(z.string())),
   }),
   run_notes: z.object({
     provider: z.string(), as_of_utc: z.string(), retrieved_pages: z.number(), accepted_ads: z.number(),
@@ -44,6 +52,7 @@ export const marketBriefSchema = z.object({
     })),
     counts: countsSchema, limitations: z.array(z.string()), usage: countsSchema, fixture: z.boolean(),
     search_stop_reason: z.nullable(z.string()),
+    search_coverage: z.optional(z.nullable(searchCoverage)),
     source_attribution: z.optional(z.nullable(z.object({
       label: z.literal("The Adzuna API"), url: z.literal("https://www.adzuna.co.uk/"),
     }))),

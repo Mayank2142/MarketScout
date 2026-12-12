@@ -35,7 +35,7 @@ function Snapshot({ report, entry }: { report: MarketBrief; entry: BriefRef }) {
         <small>{pay.coverageLabel}</small>
         {pay.directional && <small>Directional estimate</small>}
       </dd></div>
-      <div><dt>Top skills</dt><dd>{report.recommendations.skills.join(", ") || "Unavailable"}</dd></div>
+      <div><dt>Top requested skills</dt><dd>{report.recommendations.skills.join(", ") || "Unavailable"}</dd></div>
     </dl>
     <Button asChild><Link to={runPath(entry.source, entry.id)}>Open brief <ArrowUpRight size={15} aria-hidden="true" /></Link></Button>
   </article>;

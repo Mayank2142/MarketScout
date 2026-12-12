@@ -6,13 +6,12 @@ from dataclasses import dataclass
 from .config import Limits
 from .contracts import Extraction, HiringRequest, Posting
 from .evidence import EvidenceStore, fingerprint
-from .grounding import ground, pre_extract_skills
+from .grounding import SKILL_STRENGTH, ground, pre_extract_skills
 from .models import ModelCallable, ModelError
 from .salary import explicit_pay
 from .state import ScoutState
 
 _SNIPPET_CHARS = 850
-_CONTEXT_PRIORITY = {"mentioned": 0, "preferred": 1, "required": 2}
 
 
 @dataclass(frozen=True)
@@ -103,7 +102,7 @@ def ground_review(record: Extraction, posting: Posting, country: str) -> Extract
     skills = {item.label: item for item in pre_extract_skills(posting.description)}
     for item in checked.skills:
         before = skills.get(item.label)
-        if before is None or _CONTEXT_PRIORITY[item.requirement] > _CONTEXT_PRIORITY[before.requirement]:
+        if before is None or SKILL_STRENGTH[item.requirement] > SKILL_STRENGTH[before.requirement]:
             skills[item.label] = item
     # Use the full matched claim to avoid converting a quoted range endpoint into a fixed salary.
     match = explicit_pay(posting.description, country)

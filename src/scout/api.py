@@ -419,7 +419,9 @@ def create_app(
 
     @app.get(API + "/{source}/runs/{run_id}/brief")
     def brief(http: Request, source: Source, run_id: UUID) -> PublishedBrief:
-        return publish_brief(saved_brief(authorized_run(http, source, run_id), source, run_id))
+        web = authorized_run(http, source, run_id)
+        report = saved_brief(web, source, run_id)
+        return publish_brief(report, manifest=web.store(source).manifest(str(run_id)))
 
     @app.get(API + "/compare")
     def compare(http: Request, left_source: Source, left_id: UUID, right_source: Source, right_id: UUID) -> Comparison:

@@ -11,11 +11,11 @@ AT = datetime(2026, 12, 12, 12, tzinfo=UTC)
 SCOPE = HiringRequest(role="Data Analyst", country="us", location="Austin, Texas")
 
 
-def row(index, *, description="", age=12, employer="Acme", **fields):
+def row(index, *, description="", age=12, employer="Acme", title="Data Analyst", **fields):
     posting = Posting(
         posting_id=f"p{index:03}",
         source_id=str(index),
-        title="Data Analyst",
+        title=title,
         locations=["Austin, Texas"],
         employer=employer,
         description=description,
@@ -157,6 +157,45 @@ def test_skills_use_full_source_boundaries_and_distinct_posting_ids():
     postgres = next(item for item in result.findings if "PostgreSQL was mentioned" in item.statement)
     assert postgres.support_count == 1
     assert postgres.denominator == 2
+
+
+def test_requested_skills_keep_the_strongest_grounded_alias_and_exclude_negated_context():
+    first, a = row(1, description="No Python experience required. Postgres is required. PostgreSQL is preferred.")
+    a.skills = [
+        SkillMention(label="Python", quote="Python experience required", requirement="required"),
+        SkillMention(label="PostgreSQL", quote="PostgreSQL is preferred.", requirement="preferred"),
+        SkillMention(label="Postgres", quote="Postgres is required.", requirement="required"),
+    ]
+    second, b = row(2, description="SQL is required, but PostgreSQL is preferred.")
+    b.skills = [
+        SkillMention(label="SQL", quote="SQL is required", requirement="required"),
+        SkillMention(label="Postgres", quote="PostgreSQL is preferred", requirement="preferred"),
+    ]
+    incidental = row(3, description="Python and SQL are used internally.")
+    result = market([(first, a), (second, b), incidental, (first, a)])
+    assert result.recommendations.skills == ["PostgreSQL", "SQL"]
+    assert result.recommendations.skill_finding_ids == ["requested_skill_1", "requested_skill_2"]
+    findings = {finding.id: finding for finding in result.findings}
+    postgres = findings["requested_skill_1"]
+    assert postgres.posting_ids == ["p001", "p002"] and postgres.denominator == 3
+    assert "(1 required, 1 preferred)" in postgres.statement
+    assert any("Python was mentioned" in item.statement for item in result.findings)
+
+
+def test_representative_title_ties_and_scope_fallback():
+    roles = [
+        row(1, title="Data Analyst - Insights"), row(2, title="Data Analyst - Insights"),
+        row(3, title="Data Analyst - Reporting"), row(4, title="Data Analyst - Reporting"),
+    ]
+    result = market(list(reversed(roles)))
+    assert result.recommendations.title == "Data Analyst - Insights"
+    finding = next(item for item in result.findings if item.id == result.recommendations.title_finding_id)
+    assert finding.posting_ids == ["p001", "p002"] and finding.denominator == 4
+    role_wins_tie = market([*roles, row(5), row(6)])
+    assert role_wins_tie.recommendations.title == SCOPE.role
+    fallback = market([row(7, title="Senior Data Analyst"), row(8, title="Senior Data Analyst"), roles[0]])
+    assert fallback.recommendations.title == SCOPE.role
+    assert fallback.recommendations.title_finding_id is None
 
 
 def test_outlook_uses_original_cohort_and_rejects_inadequate_coverage():

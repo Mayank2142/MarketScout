@@ -137,6 +137,8 @@ class ChatModels:
             "any state or country qualifier) verbatim from the question into market_quotes. "
             "Use an empty list if there is no named place. A same-name city in a different "
             "region is a different market. A city brief cannot answer for the whole region. "
+            "Use requested_skill findings for questions about employer requirements. A "
+            "contextual skill mention does not establish that an employer asked for it. "
             "For a typical or median pay question select only pay_median. Report "
             "insufficient_evidence=true with an empty "
             "list if the brief cannot support the answer, including other markets, forecasts, "

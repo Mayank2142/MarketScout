@@ -1,8 +1,10 @@
 """Deterministic demand, compensation, skills and hiring-outlook calculations."""
 
-from collections import Counter
+import re
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 
 from .adzuna import CURRENCIES
 from .contracts import (
@@ -15,11 +17,12 @@ from .contracts import (
     Posting,
     Recommendations,
 )
-from .grounding import normalized, parse_date
+from .grounding import contains, ground, normalized, parse_date
 from .salary import MIN_PAY_OBSERVATIONS, PayObservation, observe_pay
 
 _FORMULA_VERSION = "v1"
 _UNKNOWN_EMPLOYERS = {"unknown", "confidential", "undisclosed", "not provided", "n/a", "na"}
+_TITLE_LEVELS = re.compile(r"\b(?:senior|sr|junior|jr|staff|lead|principal|intern|graduate|entry[- ]level)\b")
 
 
 @dataclass(frozen=True)
@@ -67,11 +70,12 @@ def _within(day: datetime, at: datetime, days: int) -> bool:
 def _finding(
     name: str, statement: str, ids: list[str], denominator: int, value: float | None,
     unit: str, window: str, coverage: float, ceiling: Confidence, caveat: str | None = None,
+    *, formula_version: str = _FORMULA_VERSION,
 ) -> Finding:
     return Finding(
         id=name, statement=statement, confidence=confidence(len(ids), coverage, ceiling=ceiling),
         support_count=len(ids), denominator=denominator, posting_ids=sorted(ids),
-        value=value, unit=unit, window=window, caveat=caveat, formula_version=_FORMULA_VERSION,
+        value=value, unit=unit, window=window, caveat=caveat, formula_version=formula_version,
     )
 
 
@@ -203,6 +207,60 @@ def _pay_findings(
     return out, None, "A suggested salary range needs at least five comparable postings in one currency.", counts, notes
 
 
+def _representative_title(
+    scope: HiringRequest, rows: list[tuple[Posting, Extraction]], window: str, ceiling: Confidence,
+) -> tuple[str, Finding | None]:
+    role = normalized(scope.role)
+    allowed_levels = set(_TITLE_LEVELS.findall(normalized(f"{scope.role} {scope.seniority or ''}")))
+    variants: dict[str, list[Posting]] = defaultdict(list)
+    for posting, _ in rows:
+        title = normalized(posting.title)
+        if (len(title) <= 120 and contains(title, role)
+                and set(_TITLE_LEVELS.findall(title)) <= allowed_levels):
+            variants[title].append(posting)
+    if not variants:
+        return scope.role, None
+    best = min(variants, key=lambda title: (-len(variants[title]), title != role, title))
+    examples = variants[best]
+    if len(examples) < 2 or len(examples) * 4 < len(rows):
+        return scope.role, None
+    names = Counter(" ".join(posting.title.split()) for posting in examples)
+    title = min(names, key=lambda name: (-names[name], name != scope.role, name))
+    count = len(examples)
+    return title, _finding(
+        "title_recommendation", f"{title} appeared as a job title in {count} of {len(rows)} relevant postings.",
+        [posting.posting_id for posting in examples], len(rows), count, "postings", window, 1.0, ceiling,
+        "Equivalent casing and whitespace were grouped.", formula_version="title-evidence-v1",
+    )
+
+
+def _requested_skills(
+    rows: list[tuple[Posting, Extraction]], text_ads: int, window: str, ceiling: Confidence,
+) -> tuple[list[str], list[Finding]]:
+    by_skill: dict[str, dict[str, str]] = defaultdict(dict)
+    for posting, review in rows:
+        if not any(mention.requirement != "mentioned" for mention in review.skills):
+            continue
+        # Recheck the exact quote, including when a posting was reviewed before this policy existed.
+        for verified in ground(review, posting).skills:
+            if verified.requirement != "mentioned":
+                by_skill[verified.label][posting.posting_id] = verified.requirement
+    required = {name: sum(kind == "required" for kind in ids.values()) for name, ids in by_skill.items()}
+    ranked = sorted(by_skill, key=lambda name: (-len(by_skill[name]), -required[name], name.casefold(), name))[:5]
+    findings = []
+    for position, name in enumerate(ranked, 1):
+        ids = list(by_skill[name])
+        count = len(ids)
+        findings.append(_finding(
+            f"requested_skill_{position}",
+            f"{name} was requested in {count} of {text_ads} available snippets "
+            f"({required[name]} required, {count - required[name]} preferred).",
+            ids, text_ads, count, "postings", window, _ratio(text_ads, len(rows)), ceiling,
+            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v1",
+        ))
+    return ranked, findings
+
+
 def analyse_market(
     scope: HiringRequest,
     accepted: list[tuple[Posting, Extraction]],
@@ -210,6 +268,7 @@ def analyse_market(
     at: datetime,
     window_days: int,
     incomplete: bool,
+    recommendation_version: Literal["v1", "v2"] = "v2",
 ) -> MarketMetrics:
     # Stable identities keep every calculation independent of batch and input order.
     rows_by_id = {posting.posting_id: (posting, result) for posting, result in accepted}
@@ -289,9 +348,21 @@ def analyse_market(
         limitations.append("One employer supplied more than half of postings with known employers.")
     outlook = _outlook(scope, dated, employers, at, total, incomplete)
     limitations.append("Hiring outlook uses posting activity as a demand-pressure proxy.")
+    recommendations = Recommendations(title=scope.role, salary_band=band, salary_note=salary_note, skills=rank[:5])
+    if recommendation_version == "v2":
+        title, title_finding = _representative_title(scope, rows, window, ceiling)
+        requested, requested_findings = _requested_skills(rows, text_ads, window, "Medium")
+        findings.extend(requested_findings)
+        if title_finding:
+            findings.append(title_finding)
+        recommendations = Recommendations(
+            title=title, salary_band=band, salary_note=salary_note, skills=requested, version="v2",
+            title_finding_id=title_finding.id if title_finding else None,
+            skill_finding_ids=[finding.id for finding in requested_findings],
+        )
     return MarketMetrics(
         findings,
-        Recommendations(title=scope.role, salary_band=band, salary_note=salary_note, skills=rank[:5]),
+        recommendations,
         outlook,
         {
             "dated_ads": len(dated), "known_employer_ads": len(employers),

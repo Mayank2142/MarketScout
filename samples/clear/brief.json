@@ -480,13 +480,10 @@
     "title": "Data Analyst",
     "salary_band": null,
     "salary_note": "A suggested salary range needs at least five comparable postings in one currency.",
-    "skills": [
-      "SQL",
-      "Data Modeling",
-      "Power BI",
-      "Python",
-      "Statistics"
-    ]
+    "skills": [],
+    "version": "v1",
+    "title_finding_id": null,
+    "skill_finding_ids": []
   },
   "hiring_outlook": {
     "label": "Competitive",
@@ -503,7 +500,8 @@
       "leading_employer_share": 0.06,
       "last_7_day_share": 0.3,
       "incomplete_coverage": false
-    }
+    },
+    "qualification": "High confidence"
   },
   "run_notes": {
     "provider": "Adzuna",
@@ -565,6 +563,14 @@
     "source_attribution": {
       "label": "The Adzuna API",
       "url": "https://www.adzuna.co.uk/"
+    },
+    "search_coverage": {
+      "target_ads": 50,
+      "expansion_rounds": 0,
+      "initial_window_days": 30,
+      "widest_retrieved_window_days": 30,
+      "stop_label": "The relevant-posting target was reached",
+      "shortfall": null
     }
   },
   "pay_benchmark": {

@@ -213,7 +213,7 @@ def build_graph(
             "status": "ready_to_search", "stage": "plan_search",
             "as_of_utc": store.freeze_cutoff(state["run_id"]),
             "search_round": 0, "pending_tool_calls": [], "tool_repair_count": 0,
-            "tool_repair_feedback": None, "questions": [],
+            "tool_repair_feedback": None, "questions": [], "search_rounds_attempted": [],
         }
 
     def fetch_first_page(state: ScoutState) -> dict:
@@ -312,6 +312,8 @@ def fixture_intake(payload: dict) -> ModelResult:
             scope = HiringRequest(role="Data Analyst", location="Bengaluru", country="in")
         elif "austin" in text and "texas" in text:
             scope = HiringRequest(role="Data Analyst", location="Austin, Texas", country="us")
+        elif "denver" in text and "colorado" in text:
+            scope = HiringRequest(role="Data Analyst", location="Denver, Colorado", country="us")
     elif "mechanical" in text and "austin" in text and "texas" in text:
         scope = HiringRequest(role="Mechanical Engineer", location="Austin, Texas", country="us")
     questions = [] if scope else [

@@ -1,0 +1,47 @@
+# Graph state reference
+
+`ScoutState` is the serializable state of one `StateGraph` thread. LangGraph checkpoints the fields that nodes need to resume. The evidence store holds the postings, reviews, frozen run manifest, provider receipts and final brief. The HTTP action journal persists acceptance before the worker starts the graph.
+
+## Request and clarification
+
+| Field | Writer and purpose |
+| --- | --- |
+| `run_id` | The service sets the stable UUID at start and uses it as the checkpoint thread and evidence key. |
+| `raw_request` | The service records the submitted hiring request for intake and later clarification rounds. |
+| `scope` | Intake stores the validated hiring request, including market, filters and any explicit currency or time window. A missing scope routes to clarification. |
+| `clarification_round` | The service initializes the counter. The merge node increments it after applying a clarification, up to two rounds. |
+| `question_candidates` | Intake stores the unresolved questions for the next pause or the final unresolved response. |
+| `questions` | The question node assigns IDs to the current questions. The pause exposes them to the browser and CLI. |
+| `resume_payload` | The interrupt node receives the validated answers or cancellation through `Command(resume=...)`. The merge node consumes it. |
+| `exchanges` | The merge node preserves answered questions by interrupt ID. Its reducer keeps retries from duplicating an exchange. |
+
+## Search and page review
+
+| Field | Writer and purpose |
+| --- | --- |
+| `as_of_utc` | Search planning freezes the reporting cutoff in the run store and graph. |
+| `search_round` | Search preparation marks the current round. Round zero is the original query and rounds one and two are bounded expansions. |
+| `search_rounds_attempted` | A fetch records a round after a committed page or a jobs-call reservation. It counts distinct rounds, including a provider error on an attempted round. Budget stops before admission add no round. |
+| `search_approved` | Search preparation writes the server-approved tool arguments for the current round. |
+| `pending_tool_calls` | The selector stores the model's validated subset of the approved queries. |
+| `searched_query_keys` | The selector tracks stable query keys across rounds to avoid selecting an earlier query again. |
+| `search_variant_index` | Selection and page advancement track the active query in `pending_tool_calls`. |
+| `search_page` | Page advancement tracks the current page within that query. |
+| `tool_repair_count` | The selector limits the number of repairs for invalid tool proposals in the current round. |
+| `tool_repair_feedback` | The selector supplies the validation feedback for the bounded repair. |
+| `review_page_ids` | Fetch sends just the committed posting IDs from the current page to the review node. |
+| `fetched_rows` | The search stop records the raw number of provider rows seen. Reviewed and relevant counts come from the evidence store. |
+
+## Routing and final result
+
+| Field | Writer and purpose |
+| --- | --- |
+| `status` | The workflow records the lifecycle state, including waiting for input, complete, partial and failed. |
+| `stage` | Each node records its progress label for the CLI and web API. |
+| `search_route` | Search nodes choose the next conditional branch, such as fetching, reviewing, broadening or composing. |
+| `search_stop_reason` | The stop node records why search ended, such as scope exhaustion, target reached or provider failure. |
+| `search_incomplete` | Fetch, page advancement and search stop preserve incomplete coverage. Composition also checks remaining candidates and invalid reviews before saving a result. |
+| `provider_fatal` | Fetch or search stop records provider failure for routing and recovery decisions. |
+| `error_code` | Intake and search failure branches record a safe code for the API and CLI. |
+
+The run manifest pins provider and model identity, versions and limits. Run Notes show the saved target, relevant count, recorded expansion rounds, observed windows and the stop outcome. Older checkpoints can lack recorded rounds, so the report leaves them unspecified unless the saved receipts establish an original-query-only search. The browser's event list holds recent live progress, while the journal and checkpoints support recovery. [State contract](../src/scout/state.py) · [Graph](../src/scout/graph.py) · [Search](../src/scout/search.py) · [Run service](../src/scout/service.py)

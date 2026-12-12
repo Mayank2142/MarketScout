@@ -98,6 +98,33 @@ def _grounded_skill(source: str, quote: str, aliases: tuple[str, ...]) -> bool:
     )
 
 
+SKILL_STRENGTH = {"mentioned": 0, "preferred": 1, "required": 2}
+_SKILL_REQUIREMENT = {
+    "preferred": re.compile(r"\b(?:prefer(?:red)?|preferable|desirable|nice[ -]to[ -]have|a plus)\b"),
+    "required": re.compile(r"\b(?:requires?|required|requirement|must|essential|mandatory)\b"),
+}
+_NEGATED_REQUIREMENT = re.compile(
+    r"\b(?:not|never)\s+(?:(?:an?|strictly|necessarily|explicitly)\s+)*"
+    r"(?:required|a requirement|requirement|necessary|needed|essential|mandatory)\b"
+    r"|\b(?:no|without)\b[^.;!?]{0,70}\b(?:experience|knowledge|proficiency|requirement|needed|required)\b"
+    r"|\boptional\b",
+)
+_COMPLETED_CUE = re.compile(
+    r"(\b(?:required|needed|necessary|essential|mandatory|preferred|desirable|optional|a plus)\b)\s*,",
+)
+_SKILL_CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|\b(?:but|whereas|however)\b")
+
+
+def _verified_requirement(skill: SkillMention, quote: str, contexts: list[str]) -> SkillMention:
+    cue = _SKILL_REQUIREMENT.get(skill.requirement)
+    quote = quote.rstrip(" .!?;,")
+    if cue is not None and (not cue.search(quote) or not any(
+        quote in context and not _NEGATED_REQUIREMENT.search(context) for context in contexts
+    )):
+        return skill.model_copy(update={"requirement": "mentioned"})
+    return skill
+
+
 def parse_date(value: str | None) -> datetime | None:
     if not value:
         return None
@@ -174,6 +201,7 @@ def exclude_reason(posting: Posting, scope: HiringRequest, cutoff: datetime, day
 def ground(record: Extraction, posting: Posting) -> Extraction:
     source = normalized(posting.description)
     grounded: dict[str, SkillMention] = {}
+    contexts = _SKILL_CLAUSE_BREAK.split(_COMPLETED_CUE.sub(r"\1;", source))
     for skill in record.skills[:25]:
         name = canonical_skill(skill.label)
         quote = normalized(skill.quote)
@@ -181,14 +209,10 @@ def ground(record: Extraction, posting: Posting) -> Extraction:
             continue
         aliases = SKILL_ALIASES.get(name, (name,))
         if _grounded_skill(source, quote, aliases):
-            kind = skill.requirement
-            if re.search(r"\b(?:not required|no requirement|not needed)\b", quote):
-                kind = "mentioned"
-            if kind == "preferred" and not re.search(r"prefer|desirable|nice to have", quote):
-                kind = "mentioned"
-            if kind == "required" and not re.search(r"requir|must |essential|mandatory", quote):
-                kind = "mentioned"
-            grounded.setdefault(name, SkillMention(label=name, quote=skill.quote, requirement=kind))
+            checked = _verified_requirement(skill.model_copy(update={"label": name}), quote, contexts)
+            previous = grounded.get(name)
+            if previous is None or SKILL_STRENGTH[checked.requirement] > SKILL_STRENGTH[previous.requirement]:
+                grounded[name] = checked
     pay = record.pay_quote
     if not pay or len(pay) > 200 or normalized(pay) not in source:
         pay = None

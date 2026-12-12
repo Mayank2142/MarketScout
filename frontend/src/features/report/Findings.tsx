@@ -15,7 +15,7 @@ export function Findings({ findings, onInspect }: { findings: Finding[]; onInspe
       <h3>Measured findings <span className="subtle-count">{visible.length}</span></h3>
       <label className="inline-field">Category
         <select className="control" value={filter} onChange={(event) => setFilter(event.target.value)}>
-          {["All", "Demand", "Pay", "Skills"].map((item) => <option key={item}>{item}</option>)}
+          {["All", "Demand", "Pay", "Skills", "Recommendations"].map((item) => <option key={item}>{item}</option>)}
         </select>
       </label>
     </div>

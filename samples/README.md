@@ -12,3 +12,5 @@ The clear request went straight to search. The ambiguous request paused with zer
 The briefs give sample counts, evidence IDs, denominators and confidence. For example, the observed-postings findings include [Bengaluru posting 5963084588](https://www.adzuna.in/details/5963084588) and [Austin posting 5964299231](https://www.adzuna.com/details/5964299231). Listings may expire after the recorded cutoff.
 
 Bengaluru had seven verified pay disclosures. Austin had 20. Each sample had one comparable annual observation in its local currency. Both exports preserve its evidence reference and use **Insufficient sample** for the median, quartiles and suggested range.
+
+The regenerated exports keep the original run IDs, findings, clarification, counts and provider usage. Both reached the saved target of 50 relevant postings without an expansion. Skill findings in these historical exports describe verified mentions. Use the Denver fixture to reproduce an evidence-backed salary band and explicit skill recommendations with no account keys. [Supported-pay fixture](../docs/pay-evidence-fixture.md)

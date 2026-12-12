@@ -126,6 +126,9 @@ class Recommendations(Contract):
     salary_band: PayBand | None = None
     salary_note: str
     skills: list[str]
+    version: Literal["v1", "v2"] = "v1"
+    title_finding_id: str | None = None
+    skill_finding_ids: list[str] = Field(default_factory=list)
 
 
 class Outlook(Contract):
@@ -135,6 +138,7 @@ class Outlook(Contract):
     reason: str
     rule_version: str = "demand-pressure-v1"
     inputs: dict
+    qualification: str | None = None
 
 
 class Exchange(Contract):
@@ -146,6 +150,15 @@ class Exchange(Contract):
 class AdzunaAttribution(Contract):
     label: Literal["The Adzuna API"] = "The Adzuna API"
     url: Literal["https://www.adzuna.co.uk/"] = "https://www.adzuna.co.uk/"
+
+
+class SearchCoverage(Contract):
+    target_ads: int | None = Field(default=None, gt=0)
+    expansion_rounds: int | None = Field(default=None, ge=0)
+    initial_window_days: int = Field(gt=0)
+    widest_retrieved_window_days: int | None = Field(default=None, gt=0)
+    stop_label: str | None = None
+    shortfall: str | None = None
 
 
 class RunNotes(Contract):
@@ -162,6 +175,7 @@ class RunNotes(Contract):
     fixture: bool = False
     search_stop_reason: str | None = None
     source_attribution: AdzunaAttribution | None = None
+    search_coverage: SearchCoverage | None = None
 
 
 class MarketBrief(Contract):

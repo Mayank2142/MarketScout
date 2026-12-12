@@ -1,8 +1,24 @@
 # Market Scout quality validation
 
+## Confidence and recommendations
+
+| Label | Evidence gate |
+| --- | --- |
+| High | At least 50 supporting postings and at least 80% coverage, where the metric permits High. |
+| Medium | At least 15 supporting postings and at least 50% coverage, where the metric permits Medium. |
+| Low | Support or coverage falls below those gates, or the metric is limited to Low. |
+
+The support count traces to posting IDs. Coverage reflects the metric's usable data, such as dated ads, known employers, available snippets, or comparable pay. Count and coverage serve different purposes. A small complete sample can still be thin, while a larger sample can have too many missing inputs. Caps for partial results, employer concentration and snippet-only findings keep the confidence level aligned with the evidence. These rules are reporting heuristics.
+
+Hiring outlook uses posting activity and employer participation in the original 30-day cohort. It requires at least 30 dated postings and at least 80% date and employer coverage. Partial or thin samples show **Competitive · Provisional · Low confidence**, with a one-line reason. This measures observed demand pressure.
+
+Requested skills require exact, verified positive context. Counts use one canonical skill per posting, rank by total explicit requests, and break ties by required counts and then by name. Contextual skill mentions are still visible as separate findings. The title recommendation needs at least two postings and at least one-quarter of the relevant sample for an in-scope title variant. The approved role is the fallback. [Metrics](../src/scout/metrics.py) · [Skill grounding](../src/scout/grounding.py)
+
 ## Compensation and comparison
 
 The same server-side policy governs the dashboard, Findings, assistant and Markdown and JSON exports. Median and quartile findings show **Insufficient sample** below five comparable annual base-pay observations in one currency. Individual posting amounts remain available through evidence details. The dashboard shows the comparable share beside the median. A visible estimate is directional when the report is partial, confidence is low, fewer than 15 postings support it, or coverage is below 50%.
+
+The Denver fixture exercises a supported pay estimate with 20 comparable annual postings. It also shows a complete, below-target search with 20 of 50 relevant postings and two attempted expansions. [Reproduce the supported-pay fixture](pay-evidence-fixture.md)
 
 The two comparison cards show why each search stopped, how many postings were reviewed, and how much pay was comparable. Numeric differences require complete reviews, matching providers, role and work filters, capture dates and executed title/window variants, plus exhaustion of both approved scopes. Median differences additionally require the same currency and calculation version, at least 15 comparable observations and 50% coverage in each brief, and medium or high confidence. Disclosure differences require the same calculation version and at least 15 eligible postings per brief. These are product thresholds for comparing observed samples.
 

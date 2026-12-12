@@ -106,6 +106,9 @@ def test_saved_brief_questions_are_scoped_and_do_not_use_providers(tmp_path, mon
         assert response.headers["cache-control"] == "no-store"
         assert response.json() == {"finding_ids": ["pay_median"], "mode": "saved", "fallback": None}
         assert web.post(check, headers=HEADERS, json={"question": "Top skill?"}).json()["finding_ids"] == ["skill_1"]
+        assert web.post(check, headers=HEADERS, json={"question": "Which skills were required?"}).json()["finding_ids"] == [
+            "requested_skill_1", "requested_skill_2", "requested_skill_3",
+        ]
         other_market = web.post(check, headers=HEADERS, json={"question": "What is the typical pay in London?"})
         assert other_market.json()["finding_ids"] == []
         assert web.post(check, json={"question": "salary"}).status_code == 403

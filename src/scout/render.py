@@ -8,7 +8,8 @@ from tempfile import NamedTemporaryFile
 from .adzuna import safe_source_url
 from .contracts import MarketBrief, PublishedBrief, RunNotes
 from .evidence import EvidenceStore
-from .report import brief_summary
+from .grounding import ground
+from .report import brief_summary, search_coverage
 from .salary import MIN_PAY_OBSERVATIONS, PAY_LABELS, observe_pay, pay_benchmark
 
 _MARKDOWN = re.compile(r"([\\\x60*_\[\]{}()#+!|~])")
@@ -16,7 +17,7 @@ _URL_PREFIX = re.compile(r"\b(?:[a-z][a-z0-9+.-]*://|www\.)", re.IGNORECASE)
 _SECTIONS = (
     ("Demand and employers", ("observed_", "recent_", "employer_")),
     ("Compensation", ("pay_",)),
-    ("Skills", ("skill_",)),
+    ("Skills", ("skill_", "requested_skill_")),
 )
 
 
@@ -52,7 +53,7 @@ def source_markdown(notes: RunNotes) -> str:
     return escape_markdown(notes.provider)
 
 
-def publish_brief(brief: MarketBrief) -> PublishedBrief:
+def publish_brief(brief: MarketBrief, *, manifest: dict | None = None) -> PublishedBrief:
     """Build the public view while preserving raw audit findings in the store."""
     benchmark = pay_benchmark(brief)
     band = brief.recommendations.salary_band if benchmark.status != "insufficient" else None
@@ -72,19 +73,28 @@ def publish_brief(brief: MarketBrief) -> PublishedBrief:
                 })
         findings.append(finding)
     fields = brief.model_dump(exclude={"pay_benchmark"})
-    if band is None:
-        fields["summary"] = brief_summary(brief.scope, benchmark.eligible, None, brief.status == "partial")
-    elif benchmark.status == "directional":
-        fields["summary"] = brief_summary(brief.scope, benchmark.eligible, band, brief.status == "partial")
-        fields["summary"] += " The pay range is directional."
+    fields["summary"] = brief_summary(
+        brief.scope, benchmark.eligible, band, brief.status == "partial",
+        directional=benchmark.status == "directional",
+    )
+    notes = brief.run_notes
+    coverage = notes.search_coverage or search_coverage(brief.scope, notes, manifest or {})
+    outlook = brief.hiring_outlook
+    qualifier = "" if outlook.assessed else "Provisional · "
+    recommendations = brief.recommendations.model_copy(update={"salary_band": band})
+    if recommendations.version == "v1":
+        # Historical recommendations used all mentions. Their original findings retain that evidence.
+        recommendations = recommendations.model_copy(update={"skills": []})
     return PublishedBrief(**{
         **fields, "insights": findings, "pay_benchmark": benchmark,
-        "recommendations": brief.recommendations.model_copy(update={"salary_band": band}),
+        "recommendations": recommendations,
+        "run_notes": notes.model_copy(update={"search_coverage": coverage}),
+        "hiring_outlook": outlook.model_copy(update={"qualification": f"{qualifier}{outlook.confidence} confidence"}),
     })
 
 
-def render_markdown(saved: MarketBrief) -> str:
-    brief = publish_brief(saved)
+def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
+    brief = publish_brief(saved, manifest=manifest)
     notes = brief.run_notes
     lines = ["# Talent market brief", ""]
     if notes.fixture:
@@ -121,6 +131,11 @@ def render_markdown(saved: MarketBrief) -> str:
         "", "## Recommendations", "",
         f"- **Job title** {escape_markdown(recommendations.title)}",
     ])
+    title_evidence = next((item for item in brief.insights if item.id == recommendations.title_finding_id), None)
+    if title_evidence is not None:
+        lines.append(f"  {escape_markdown(title_evidence.statement)} ({escape_markdown(title_evidence.id)})")
+    else:
+        lines.append("  Uses the approved hiring role.")
     if band := recommendations.salary_band:
         label = "Directional salary band" if brief.pay_benchmark.status == "directional" else "Salary band"
         lines.append(
@@ -131,20 +146,32 @@ def render_markdown(saved: MarketBrief) -> str:
         lines.append("- **Salary band** Insufficient sample.")
     lines.append(f"- {escape_markdown(recommendations.salary_note)}")
     if recommendations.skills:
-        lines.append("- **Skills to consider** " + ", ".join(map(escape_markdown, recommendations.skills)))
+        lines.append("- **Requested skills to lead with** " + ", ".join(map(escape_markdown, recommendations.skills)))
 
     outlook = brief.hiring_outlook
-    lines.extend(["", "## Hiring outlook", "", escape_markdown(outlook.reason)])
-    label = "Assessment label" if outlook.assessed else "Compatibility label"
-    lines.append(f"**{label}** {escape_markdown(outlook.label)} ({outlook.confidence} confidence)")
+    lines.extend([
+        "", "## Hiring outlook", "",
+        f"**{escape_markdown(outlook.label)}** ({escape_markdown(outlook.qualification)})",
+        "", escape_markdown(outlook.reason),
+    ])
     lines.extend([
         "", "## Run notes", "",
         f"- **Source** {source_markdown(notes)}",
         f"- Reviewed {notes.analysed_ads} postings and accepted {notes.accepted_ads}.",
         f"- Retrieved {notes.retrieved_pages} pages.",
     ])
-    if notes.search_stop_reason:
-        lines.append(f"- **Search stop** {escape_markdown(notes.search_stop_reason.replace('_', ' '))}")
+    if coverage := notes.search_coverage:
+        if coverage.target_ads is not None:
+            lines.append(f"- **Relevant-posting target** {coverage.target_ads}")
+        if coverage.expansion_rounds is not None:
+            lines.append(f"- **Expansion rounds attempted** {coverage.expansion_rounds}")
+        lines.append(f"- **Initial search window** {coverage.initial_window_days} days")
+        if coverage.widest_retrieved_window_days is not None:
+            lines.append(f"- **Widest retrieved window** {coverage.widest_retrieved_window_days} days")
+        if coverage.shortfall:
+            lines.append(f"- {escape_markdown(coverage.shortfall)}")
+        elif coverage.stop_label:
+            lines.append(f"- **Search stop** {escape_markdown(coverage.stop_label)}")
     windows = sorted({entry["query"]["days"] for entry in notes.searches})
     if windows:
         lines.append("- **Search windows** " + ", ".join(f"{days} days" for days in windows))
@@ -157,10 +184,11 @@ def render_markdown(saved: MarketBrief) -> str:
 
 def render_export(store: EvidenceStore, run_id: str, format_name: str) -> str:
     brief = _report(store, run_id)
+    manifest = store.manifest(run_id)
     if format_name == "json":
-        return publish_brief(brief).model_dump_json(indent=2) + "\n"
+        return publish_brief(brief, manifest=manifest).model_dump_json(indent=2) + "\n"
     if format_name == "md":
-        return render_markdown(brief)
+        return render_markdown(brief, manifest=manifest)
     raise ReportUnavailable("invalid_export_format")
 
 
@@ -185,9 +213,10 @@ def finding_evidence(store: EvidenceStore, run_id: str, finding_id: str) -> dict
                 "source": pay.source, "assumed_full_time_hours": pay.assumed_hours,
                 "exclusion_reason": pay.reason,
             }
-        elif finding_id.startswith("skill_"):
+        elif finding_id.startswith(("skill_", "requested_skill_")):
+            skills = ground(review, posting).skills if finding_id.startswith("requested_skill_") else review.skills
             row["verified_skills"] = [
-                {"label": item.label, "requirement": item.requirement} for item in review.skills
+                {"label": item.label, "requirement": item.requirement} for item in skills
             ]
         postings.append(row)
     view = next(item for item in publish_brief(brief).insights if item.id == finding_id)

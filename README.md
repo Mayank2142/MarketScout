@@ -36,6 +36,7 @@ Open the [local workspace](http://127.0.0.1:8765/) and select **Synthetic fixtur
 | `Data Analyst, Austin, Texas` | A saved report with skill findings, pay evidence and both exports. |
 | `Engineer, Texas` | A clarification pause. Answer **Mechanical Engineer** and **Austin, Texas** to resume. |
 | `Data Analyst, Bengaluru` | A second synthetic market. Open **Saved briefs** and compare it with Austin to see how the app handles different currencies. |
+| `Data Analyst, Denver, Colorado` | A supported pay band from 20 comparable postings, title and skill recommendation evidence, and an explicit below-target explanation. [Reproduction and expected values](docs/pay-evidence-fixture.md) |
 
 For frontend development, keep the API running and start `npm --prefix frontend run dev`. Open the [Vite workspace](http://127.0.0.1:5173/). The [frontend environment example](frontend/.env.example) shows how to change the proxy target.
 
@@ -124,11 +125,11 @@ These captures use synthetic fixture data.
 
 ### Market brief
 
-![Austin data analyst fixture brief with sample counts, pay disclosures and advertised pay](docs/screenshots/market-brief.png)
+![Denver data analyst fixture with supported advertised pay, recommendation evidence and a provisional outlook](docs/screenshots/market-brief.png)
 
 ### Side-by-side comparison
 
-![Comparison of Bengaluru and Austin fixture briefs, with pay differences withheld for differing currencies](docs/screenshots/market-comparison.png)
+![Bengaluru and Austin fixture comparison showing search coverage and why pay differences are unavailable](docs/screenshots/market-comparison.png)
 
 ## Repository structure
 
@@ -188,7 +189,7 @@ The browser suite starts a loopback server using a separate fixture directory. U
 
 Use the CLI `sample` command to audit and package an existing run. [Sample commands and reliability checks](docs/reliability-and-samples.md)
 
-- [One-page technical write-up](docs/technical-writeup.md)
+- [One-page technical write-up](docs/technical-writeup.md) · [Graph state reference](docs/graph-state.md)
 - [Shared workspace runbook](docs/shared-workspace.md)
 - [Quality validation and measured coverage](docs/quality-validation.md)
 - [Personal market study method](docs/market-study.md)

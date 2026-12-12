@@ -65,8 +65,9 @@
 .pay-overview, .outlook-overview { min-width: 0; }
 .section-label { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
 .section-label h3 { font-size: 1.25rem; letter-spacing: -.035em; }
-.suggested-title { font-size: .9rem; margin-bottom: 13px; color: var(--quiet); }
+.suggested-title { font-size: .9rem; margin-bottom: 4px; color: var(--quiet); }
 .suggested-title strong { color: var(--ink); margin-left: 5px; }
+.title-evidence { margin-bottom: 13px; font-size: .82rem; }
 .range-values { display: flex; gap: 9px; align-items: baseline; font-family: var(--heading); font-size: clamp(1.2rem, 2.6vw, 2.25rem); font-variant-numeric: tabular-nums; letter-spacing: -.055em; color: #2f211a; }
 .pay-range-track { height: 4px; max-width: 430px; margin-block: 6px 8px; border-radius: 4px; background: var(--burnt-orange); }
 .pay-overview .muted { font-size: .82rem; }
@@ -75,6 +76,9 @@
 .recommended-skills { margin-top: 13px; }
 .recommended-skills ul { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 .recommended-skills li, .confidence { display: inline-block; background: #efe6da; border: 1px solid var(--stone); padding: 4px 7px; border-radius: 5px; color: #544536; font-size: .75rem; }
+.recommended-skills li:has(button) { padding: 0; }
+.recommended-skills button { padding: 4px 7px; min-height: 24px; border-radius: 4px; text-decoration: underline; text-underline-offset: 2px; }
+.recommended-skills p { margin-top: 6px; font-size: .82rem; }
 .top-skills { margin-top: 18px; }
 .top-skills h4 { font-size: .98rem; margin-bottom: 8px; }
 .chart { width: 100%; }

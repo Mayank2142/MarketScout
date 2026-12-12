@@ -55,7 +55,8 @@ function EvidenceTable({ postings }: { postings: EvidencePosting[] }) {
               <td><strong>{item.title}</strong><span className="table-detail mono">{item.posting_id}</span></td>
               <td>{item.employer || "Unknown"}</td><td className="mono nowrap">{utcDate(item.posted_at)}</td>
               {showPay && <td>{item.pay ? payLabel(item.pay.currency, item.pay.annual_midpoint) : "Unavailable"}</td>}
-              {showSkills && <td>{item.verified_skills?.map((skill) => skill.label).join(", ") || "None verified"}</td>}
+              {showSkills && <td>{item.verified_skills?.map(({ label, requirement }) =>
+                requirement === "mentioned" ? label : `${label} (${requirement})`).join(", ") || "None verified"}</td>}
               <td>{url ? <a className="listing-link" href={url} target="_blank" rel="noopener noreferrer">
                 Open listing <ArrowUpRight size={14} aria-hidden="true" />
               </a> : <span className="table-detail">No listing URL</span>}</td>

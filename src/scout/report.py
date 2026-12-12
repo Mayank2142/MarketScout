@@ -1,11 +1,68 @@
 """Compose a validated brief from committed evidence, with no model-written figures."""
 
 from .adzuna import Adzuna
-from .contracts import AdzunaAttribution, Exchange, HiringRequest, MarketBrief, PayBand, RunNotes
+from .contracts import (
+    AdzunaAttribution,
+    Exchange,
+    HiringRequest,
+    MarketBrief,
+    PayBand,
+    RunNotes,
+    SearchCoverage,
+)
 from .evidence import EvidenceStore
-from .grounding import parse_date
+from .grounding import normalized, parse_date
 from .metrics import analyse_market
+from .search import DEFAULT_SEARCH_WINDOW_DAYS
 from .state import ScoutState
+
+_STOP_LABELS = {
+    "approved_scope_exhausted": "The approved search scope was exhausted",
+    "accepted_target": "The relevant-posting target was reached",
+    "candidate_target": "The candidate target was reached",
+    "page_budget_exhausted": "The page limit was reached",
+    "analysis_budget_unavailable": "The review allowance was reached",
+    "jobs_budget_exhausted": "The jobs call allowance was reached",
+    "model_budget_exhausted": "The model call allowance was reached",
+    "jobs_rate_limited": "The jobs provider rate-limited the search",
+    "jobs_timeout": "The jobs provider timed out",
+    "jobs_unavailable": "The jobs provider became unavailable",
+    "jobs_transport_error": "The connection to the jobs provider failed",
+    "jobs_credentials": "The jobs provider rejected the configured credentials",
+    "jobs_bad_response": "The jobs provider returned an error response",
+    "jobs_invalid_payload": "The jobs provider returned an invalid response",
+    "tool_selection_unavailable": "Query selection became unavailable",
+}
+
+
+def search_coverage(
+    scope: HiringRequest, notes: RunNotes, manifest: dict, *, rounds: list[int] | None = None,
+) -> SearchCoverage:
+    initial = scope.days or DEFAULT_SEARCH_WINDOW_DAYS
+    queries = [entry["query"] for entry in notes.searches]
+    limit = manifest.get("limits", {}).get("target")
+    target = limit if type(limit) is int and limit > 0 else None
+    widest = max((query["days"] for query in queries), default=None)
+    expansions = sum(number > 0 for number in rounds) if rounds is not None else None
+    if (
+        expansions is None and manifest.get("search_version") == "v1" and queries
+        and notes.usage.get("jobs_calls") == len(queries)
+        and all(query["days"] == initial and normalized(query["title"]) == normalized(scope.role)
+                for query in queries)
+    ):
+        # All recorded calls returned one page for the original query. Widening never reuses it.
+        expansions = 0
+    reason = notes.search_stop_reason
+    stop = _STOP_LABELS.get(reason, reason.replace("_", " ").capitalize()) if reason else None
+    shortfall = None
+    if target is not None and notes.accepted_ads < target:
+        shortfall = f"The search found {notes.accepted_ads} of {target} targeted relevant postings."
+        if stop:
+            shortfall += f" {stop}."
+    return SearchCoverage(
+        target_ads=target, expansion_rounds=expansions, initial_window_days=initial,
+        widest_retrieved_window_days=widest, stop_label=stop, shortfall=shortfall,
+    )
 
 
 def search_receipts(pages: list[dict]) -> list[dict]:
@@ -42,7 +99,8 @@ class ReportWorkflow:
         if incomplete and not rows:
             # The routing layer also enforces this invariant before entering composition.
             return {"status": "failed", "stage": "report_blocked", "error_code": "analysis_incomplete"}
-        window = max((page["query"]["days"] for page in pages), default=scope.days or 30)
+        initial = scope.days or DEFAULT_SEARCH_WINDOW_DAYS
+        window = max((page["query"]["days"] for page in pages), default=initial)
         market = analyse_market(scope, rows, at=at, window_days=window, incomplete=incomplete)
         exchanges = [
             Exchange(
@@ -64,7 +122,7 @@ class ReportWorkflow:
             limitations.append("The accepted-posting cap limited the included evidence.")
         if any(page["invalid_rows"] for page in pages):
             limitations.append("Malformed provider rows were omitted.")
-        if window != (scope.days or 30):
+        if window != initial:
             limitations.append("The approved search window was broadened with the original geography preserved.")
         if len(rows) < 15:
             limitations.append("This small observed sample supports directional conclusions.")
@@ -106,18 +164,24 @@ class ReportWorkflow:
                 ),
             ),
         )
+        brief.run_notes.search_coverage = search_coverage(
+            scope, brief.run_notes, manifest, rounds=state.get("search_rounds_attempted"),
+        )
         self.store.save_brief(brief)
         return {"status": status, "stage": "brief_saved"}
 
 
-def brief_summary(scope: HiringRequest, count: int, band: PayBand | None, incomplete: bool) -> str:
+def brief_summary(
+    scope: HiringRequest, count: int, band: PayBand | None, incomplete: bool, *, directional: bool = False,
+) -> str:
     first = (
         f"The search observed {count} relevant unique postings for {scope.role} in {scope.location}."
         if count else f"The completed search observed zero relevant postings for {scope.role} in {scope.location}."
     )
+    qualifier = " (directional estimate)" if directional else ""
     second = (
         f"The middle half of comparable advertised pay was {band.currency} "
-        f"{band.low:,.0f} to {band.high:,.0f} per year."
+        f"{band.low:,.0f} to {band.high:,.0f} per year{qualifier}."
         if band else "The observed postings did not support a suggested salary range."
     )
     return " ".join([first, second, *(["Retrieval or review coverage was incomplete."] if incomplete else [])])

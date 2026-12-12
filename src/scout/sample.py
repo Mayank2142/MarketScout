@@ -15,7 +15,7 @@ from .render import (
     render_markdown,
     source_markdown,
 )
-from .report import brief_summary, search_receipts
+from .report import brief_summary, search_coverage, search_receipts
 
 Journey = Literal["clear", "ambiguous"]
 
@@ -38,7 +38,10 @@ def _audit(store: EvidenceStore, brief: MarketBrief) -> None:
         raise ReportUnavailable("sample_integrity_failed")
     window = max((page["query"]["days"] for page in pages), default=brief.scope.days or 30)
     incomplete = brief.status == "partial"
-    measured = analyse_market(brief.scope, rows, at=cutoff, window_days=window, incomplete=incomplete)
+    measured = analyse_market(
+        brief.scope, rows, at=cutoff, window_days=window, incomplete=incomplete,
+        recommendation_version=brief.recommendations.version,
+    )
     summary = brief_summary(brief.scope, len(rows), measured.recommendations.salary_band, incomplete)
     if (
         measured.findings != brief.insights
@@ -48,6 +51,12 @@ def _audit(store: EvidenceStore, brief: MarketBrief) -> None:
         or any(notes.counts.get(key) != count for key, count in measured.counts.items())
     ):
         raise ReportUnavailable("sample_integrity_failed")
+    if notes.search_coverage is not None:
+        expected = search_coverage(brief.scope, notes, store.manifest(run_id))
+        actual = notes.search_coverage
+        if (expected.model_dump(exclude={"expansion_rounds"}) != actual.model_dump(exclude={"expansion_rounds"})
+                or (expected.expansion_rounds is not None and expected.expansion_rounds != actual.expansion_rounds)):
+            raise ReportUnavailable("sample_integrity_failed")
 
 
 def _conversation(brief: MarketBrief, request: str, journey: Journey) -> str:
@@ -135,8 +144,8 @@ def write_sample(
 
     _audit(store, brief)
     _publish(directory, {
-        "brief.json": (publish_brief(brief).model_dump_json(indent=2) + "\n").encode("utf-8"),
-        "brief.md": render_markdown(brief).encode("utf-8"),
+        "brief.json": (publish_brief(brief, manifest=manifest).model_dump_json(indent=2) + "\n").encode("utf-8"),
+        "brief.md": render_markdown(brief, manifest=manifest).encode("utf-8"),
         "conversation.md": _conversation(brief, request, journey).encode("utf-8"),
     })
     return {

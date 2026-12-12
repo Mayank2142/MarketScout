@@ -2,7 +2,7 @@
 
 ## Architecture
 
-The React workspace and Python CLI use the same run service. The service executes a typed LangGraph state machine and records intake, approved queries, pagination cursors, stop reasons and clarification state. One SQLite store persists checkpoints. Another persists posting evidence, reviewed records, request receipts and the final Pydantic brief. The split keeps the checkpoint small and lets a reviewer reopen evidence or download the report without provider access.
+The React workspace and CLI share a typed LangGraph run service. SQLite checkpoints retain the scope, pauses and search cursors. A separate evidence database stores postings, reviews, receipts and the final Pydantic brief. This keeps checkpoints small and lets reviewers reopen evidence and exports offline. [State reference](graph-state.md)
 
 ```mermaid
 flowchart LR
@@ -16,16 +16,16 @@ flowchart LR
     F -->|Finish| G[Calculate and save brief]
 ```
 
-The model proposes a hiring scope, chooses from approved jobs-tool arguments and reviews bounded posting batches. The application validates those arguments before dispatch, checks quotes against source snippets, and uses Python to compute counts, compensation quartiles and confidence. Every measured finding carries supporting posting IDs. Both export formats come from the same saved brief.
+The model proposes scope, selects approved job-search arguments and reviews bounded batches. Python checks the arguments and quotes, computes findings and records supporting posting IDs. One presentation rule serves the browser, Markdown and JSON. [Method and thresholds](quality-validation.md)
 
 ## Human-in-the-loop
 
-Unresolved role or geography routes to a LangGraph interrupt before jobs retrieval. The graph saves the questions and the interrupt ID on the same run as the request. Resuming requires answers for the current question IDs. The service checks the pause before it consumes a reply, which prevents an old form from advancing an already-resumed run.
+Unresolved role or geography triggers an interrupt before jobs retrieval. The same thread resumes with answers for the active question IDs. The service rejects stale answers. A durable HTTP journal lets the browser recover an accepted action after restart, even before the first checkpoint.
 
 ## Failure modes
 
-Public job ads represent the provider's observed sample. Missing snippets, dates and employers make skill and demand conclusions less reliable. Salary comparisons require a verifiable currency, period and advertised amount. The outlook uses observed posting activity as a proxy and stays unassessed when coverage is thin. The offline suite exercised provider failures and restart recovery. The two live runs accepted 50 and 54 postings and each produced only one comparable annual pay observation, so the briefs withheld a salary band. [Live sample runs](../samples/)
+Public ads describe an observed sample. Missing dates or snippets reduce what can be inferred, so thin outlooks are provisional. Both live samples had just one comparable annual pay observation, so both withhold a salary benchmark. The supported-pay fixture makes the positive path reproducible. [Live samples](../samples/) · [Pay fixture](pay-evidence-fixture.md)
 
 ## What comes next
 
-Use the live results to improve scope interpretation and measure which markets have enough verified pay for useful recommendations. Shared access would require authenticated run ownership and measured concurrency limits.
+The shared pilot implements account ownership, quotas, HTTPS and database restore. Its synchronized test returned 15 busy responses across 20 requests. Measure expected team traffic before rollout and add bounded queuing if the bursts are representative. [Pilot measurements](shared-pilot-results.md)

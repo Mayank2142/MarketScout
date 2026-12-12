@@ -42,7 +42,7 @@ function Exports({ source, id }: { source: Source; id: string }) {
   </div>;
 }
 
-function Overview({ report }: { report: MarketBrief }) {
+function Overview({ report, onInspect }: { report: MarketBrief; onInspect: (id: string) => void }) {
   const disclosure = report.insights.find((item) => item.id === "pay_disclosure");
   const ratio = disclosure?.value;
   const pay = report.recommendations;
@@ -50,6 +50,10 @@ function Overview({ report }: { report: MarketBrief }) {
   const outlook = report.hiring_outlook;
   const band = benchmark.usable ? benchmark.band : null;
   const skills = report.insights.filter((item) => item.id.startsWith("skill_"));
+  const titleEvidence = pay.title_finding_id
+    ? report.insights.find((item) => item.id === pay.title_finding_id) : null;
+  const qualification = outlook.qualification
+    ?? `${outlook.assessed ? "" : "Provisional · "}${outlook.confidence} confidence`;
 
   return <>
     <dl className="metrics">
@@ -77,6 +81,11 @@ function Overview({ report }: { report: MarketBrief }) {
       <section className="pay-overview" aria-labelledby="pay-title">
         <div className="section-label"><ChartNoAxesCombined size={17} aria-hidden="true" /><h3 id="pay-title">Recommendations</h3></div>
         <p className="suggested-title">Suggested title <strong>{pay.title}</strong></p>
+        {titleEvidence
+          ? <Button variant="quiet" className="title-evidence" onClick={() => onInspect(titleEvidence.id)}>
+            Title evidence · {int.format(titleEvidence.support_count)} of {int.format(titleEvidence.denominator)} postings
+          </Button>
+          : <p className="title-evidence muted">Uses the approved hiring role.</p>}
         {band && <div>
           <div className="qualifier">{benchmark.directional ? "Directional advertised pay band" : "Advertised annual pay band"} · middle 50%</div>
           <div className="range-values" aria-label="Advertised annual pay range">
@@ -86,16 +95,21 @@ function Overview({ report }: { report: MarketBrief }) {
           <p className="muted">{band.observations} comparable advertised pay observations</p>
         </div>}
         <p className="salary-note">{pay.salary_note}</p>
-        {pay.skills.length > 0 && <div className="recommended-skills">
-          <span className="qualifier">Skills to consider</span>
-          <ul>{pay.skills.map((item) => <li key={item}>{item}</li>)}</ul>
+        {pay.version === "v2" && <div className="recommended-skills">
+          <span className="qualifier">Requested skills to lead with</span>
+          {pay.skills.length ? <ul>{pay.skills.map((skill, index) => {
+            const evidenceId = pay.skill_finding_ids?.[index];
+            return <li key={skill}>{evidenceId
+              ? <button type="button" aria-label={`View ${skill} request evidence`} onClick={() => onInspect(evidenceId)}>{skill}</button>
+              : skill}</li>;
+          })}</ul> : <p className="muted">No explicit skill requests were verified in the available snippets.</p>}
         </div>}
       </section>
       <section className="outlook-overview" aria-labelledby="outlook-title">
         <div className="section-label"><Activity size={17} aria-hidden="true" /><h3 id="outlook-title">Hiring outlook</h3></div>
-        <div className="outlook-value">{outlook.assessed ? outlook.label : "Unassessed"}</div>
+        <div className="outlook-value">{outlook.label}</div>
         <p>{outlook.reason}</p>
-        <span className="confidence">{outlook.confidence} confidence</span>
+        <span className="confidence">{qualification}</span>
         {skills.length > 0 && <div className="top-skills">
           <h4>Most cited skills</h4>
           <Suspense fallback={<Loading label="Loading skills chart…" />}><SkillChart skills={skills} /></Suspense>
@@ -126,7 +140,7 @@ function BriefBody({ report, source }: { report: MarketBrief; source: Source }) 
       </div>
       <Exports id={report.run_id} source={source} />
     </div>
-    <Overview report={report} />
+    <Overview report={report} onInspect={inspect} />
     <MarketSignals findings={report.insights} onInspect={inspect} />
     <BriefQuestions report={report} source={source} onInspect={inspect} />
     <Tabs value={active} onValueChange={setActive}>

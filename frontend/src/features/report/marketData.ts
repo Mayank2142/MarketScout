@@ -30,7 +30,8 @@ const stopLabels = new Map([
 
 export function searchStopLabel(report: MarketBrief) {
   const reason = report.run_notes.search_stop_reason;
-  return reason === null ? "Unavailable" : stopLabels.get(reason) ?? reason.replaceAll("_", " ");
+  return report.run_notes.search_coverage?.stop_label
+    ?? (reason === null ? "Unavailable" : stopLabels.get(reason) ?? reason.replaceAll("_", " "));
 }
 
 export const searchWindows = (report: MarketBrief) =>

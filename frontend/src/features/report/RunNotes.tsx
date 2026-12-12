@@ -4,6 +4,8 @@ import type { MarketBrief } from "./contracts";
 const label = (value: string) => value.replaceAll("_", " ");
 
 export function RunNotes({ notes }: { notes: MarketBrief["run_notes"] }) {
+  const coverage = notes.search_coverage;
+  const outcome = coverage?.shortfall ?? coverage?.stop_label ?? (notes.search_stop_reason && label(notes.search_stop_reason));
   return <div className="notes-layout">
     <section aria-labelledby="coverage-notes">
       <h3 id="coverage-notes">Coverage and limitations</h3>
@@ -13,7 +15,15 @@ export function RunNotes({ notes }: { notes: MarketBrief["run_notes"] }) {
         <div><dt>Pages retrieved</dt><dd className="mono">{notes.retrieved_pages}</dd></div>
         <div><dt>Postings reviewed</dt><dd className="mono">{notes.analysed_ads}</dd></div>
         <div><dt>Relevant postings</dt><dd className="mono">{notes.accepted_ads}</dd></div>
-        {notes.search_stop_reason && <div><dt>Search stop reason</dt><dd>{label(notes.search_stop_reason)}</dd></div>}
+        {coverage && <>
+          <div><dt>Relevant-posting target</dt><dd className="mono">{coverage.target_ads ?? "Unavailable"}</dd></div>
+          <div><dt>Expansion rounds attempted</dt><dd className="mono">{coverage.expansion_rounds ?? "Unavailable"}</dd></div>
+          <div><dt>Initial search window</dt><dd>{coverage.initial_window_days} days</dd></div>
+          {coverage.widest_retrieved_window_days !== null && <div>
+            <dt>Widest retrieved window</dt><dd>{coverage.widest_retrieved_window_days} days</dd>
+          </div>}
+        </>}
+        {outcome && <div><dt>Search outcome</dt><dd>{outcome}</dd></div>}
       </dl>
       <ul className="limitations">{notes.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
     </section>

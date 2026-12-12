@@ -40,8 +40,11 @@ export function progressLabel(event: RunProgress) {
   ].filter(Boolean).join(" · ");
 }
 
-export const findingGroup = (finding: Finding) =>
-  finding.id.startsWith("pay_") ? "Pay" : finding.id.startsWith("skill_") ? "Skills" : "Demand";
+export function findingGroup({ id }: Finding) {
+  if (id.startsWith("pay_")) return "Pay";
+  if (id.startsWith("skill_") || id.startsWith("requested_skill_")) return "Skills";
+  return id === "title_recommendation" ? "Recommendations" : "Demand";
+}
 
 export function safeListing(value: string | null) {
   if (!value) return undefined;

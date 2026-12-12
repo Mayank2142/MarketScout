@@ -76,6 +76,7 @@ class ScoutState(TypedDict, total=False):
     as_of_utc: str
     error_code: str | None
     search_round: int
+    search_rounds_attempted: list[int]
     pending_tool_calls: list[dict]
     tool_repair_count: int
     tool_repair_feedback: str | None

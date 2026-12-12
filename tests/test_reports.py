@@ -13,7 +13,7 @@ from scout.grounding import parse_date
 from scout.metrics import analyse_market
 from scout.models import ModelError, ModelResult
 from scout.ports import ProviderError
-from scout.render import write_export
+from scout.render import escape_markdown, write_export
 from scout.search import SearchAdapters, fixture_select
 from scout.service import RunService, ServiceError
 
@@ -121,8 +121,8 @@ def test_review_repairs_only_unresolved_ids_and_rejects_unfounded_claims(tmp_pat
         assert {posting.posting_id for posting, _ in service.store.accepted(snapshot.run_id)} == {
             "a", "b",
         }
-        assert "Java" not in report.recommendations.skills
-        assert "JavaScript" in report.recommendations.skills
+        assert report.recommendations.skills == []
+        assert any("JavaScript was mentioned" in item.statement for item in report.insights)
         median = next(item for item in report.insights if item.id == "pay_median")
         assert median.value is None and "Insufficient sample" in median.statement
         internal = next(item for item in service.brief(snapshot.run_id).insights if item.id == "pay_median")
@@ -168,7 +168,8 @@ def test_201_postings_use_multiple_batches_and_match_canonical_calculation(tmp_p
         )
         assert evaluated.findings == report.insights
         assert evaluated.recommendations == report.recommendations
-        assert evaluated.outlook == report.hiring_outlook
+        assert evaluated.outlook == service.brief(snapshot.run_id).hiring_outlook
+        assert report.hiring_outlook.qualification == f"{evaluated.outlook.confidence} confidence"
     assert calls == [50, 50, 50, 50, 1]
 
 
@@ -199,6 +200,8 @@ def test_empty_results_get_zero_but_failed_review_cannot(tmp_path):
         assert snapshot.status == "complete"
         assert report.insights[0].value == 0
         assert not report.hiring_outlook.assessed
+        assert report.hiring_outlook.label == "Competitive"
+        assert report.run_notes.search_coverage.shortfall.startswith("The search found 0 of 50")
 
     def broken_review(_):
         raise ModelError("synthetic failure")
@@ -250,6 +253,41 @@ def test_provider_error_after_review_preserves_only_verified_findings(tmp_path):
         assert report.insights[0].posting_ids == ["a"]
         assert not report.hiring_outlook.assessed
     assert len(provider.calls) == 2
+
+
+def test_partial_directional_summary_and_below_target_explanation_share_the_same_export(tmp_path):
+    def handler(_, number):
+        if number == 1:
+            return page(*[
+                ad(i, salary_min=60_000 + i * 1_000, salary_max=60_000 + i * 1_000, salary_predicted=False,
+                   salary_currency="USD", salary_period="annual") for i in range(20)
+            ], exhausted=False)
+        raise ProviderError("jobs_timeout")
+
+    with run_service(tmp_path, Jobs(handler)) as service:
+        run = service.start(REQUEST)
+        report = MarketBrief.model_validate_json(service.export(run.run_id, "json"))
+        markdown = service.export(run.run_id, "md")
+        assert report.status == "partial" and report.pay_benchmark.status == "directional"
+        assert len(report.summary.split(". ")) == 3 and "(directional estimate)." in report.summary
+        assert escape_markdown(report.summary) in markdown
+        assert report.hiring_outlook.qualification == "Provisional · Low confidence"
+        assert "**Competitive** (Provisional · Low confidence)" in markdown
+        assert report.run_notes.search_coverage.shortfall == (
+            "The search found 20 of 50 targeted relevant postings. The jobs provider timed out."
+        )
+        assert report.run_notes.search_coverage.shortfall in markdown
+
+
+def test_unfunded_broadening_does_not_count_as_an_attempted_expansion(tmp_path):
+    provider = Jobs(lambda *_: page(ad("a")))
+    with run_service(tmp_path, provider, limits=Limits(jobs_calls=1)) as service:
+        run = service.start(REQUEST)
+        report = service.brief(run.run_id)
+        assert report.status == "partial"
+        assert report.run_notes.search_stop_reason == "jobs_budget_exhausted"
+        assert report.run_notes.search_coverage.expansion_rounds == 0
+        assert len(provider.calls) == 1
 
 
 def test_review_receipt_and_saved_brief_replay_without_paid_calls(tmp_path, monkeypatch):

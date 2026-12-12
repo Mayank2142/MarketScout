@@ -61,21 +61,26 @@ Comparable pay covered 1 of 50 relevant postings.
 ## Recommendations
 
 - **Job title** Data Analyst
+  Uses the approved hiring role.
 - **Salary band** Insufficient sample.
 - A suggested salary range needs at least five comparable postings in one currency.
-- **Skills to consider** SQL, Data Modeling, Power BI, Python, Statistics
 
 ## Hiring outlook
 
+**Competitive** (High confidence)
+
 Employer participation and recent postings indicate mixed demand pressure.
-**Assessment label** Competitive (High confidence)
 
 ## Run notes
 
 - **Source** [The Adzuna API](https://www.adzuna.co.uk/)
 - Reviewed 50 postings and accepted 50.
 - Retrieved 1 pages.
-- **Search stop** accepted target
+- **Relevant-posting target** 50
+- **Expansion rounds attempted** 0
+- **Initial search window** 30 days
+- **Widest retrieved window** 30 days
+- **Search stop** The relevant-posting target was reached
 - **Search windows** 30 days
 - Pay estimates use comparable annual base-pay observations in one currency.
 - Skill counts describe mentions in available snippets.

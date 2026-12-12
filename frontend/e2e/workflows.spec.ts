@@ -25,13 +25,16 @@ test("runs fixture search, inspects evidence, exports both formats, reopens the 
   await expect(page.getByText("6 of 6 relevant postings with comparable pay (100%)", { exact: true })).toBeVisible();
   await expect(page.getByText("Directional estimate", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Hiring outlook" })).toBeVisible();
-  await expect(page.getByText("Unassessed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Competitive", { exact: true })).toBeVisible();
+  await expect(page.getByText("Provisional · Low confidence", { exact: true })).toBeVisible();
   const chart = page.getByRole("group", { name: "Skills in reviewed snippets" });
   await expect(chart.getByText("SQL", { exact: true }).first()).toBeAttached();
   await expect(chart.locator(".recharts-bar-rectangle").first()).toBeVisible();
   await checkAccess(page);
 
-  await page.getByRole("tab", { name: "Evidence" }).click();
+  await page.getByRole("button", { name: "View Python request evidence" }).click();
+  await expect(page.getByLabel("Finding to inspect")).toHaveValue("requested_skill_1");
+  await expect(page.getByRole("region", { name: "Supporting postings table" }).getByText(/Python \(required\)/).first()).toBeVisible();
   await page.getByLabel("Finding to inspect").selectOption("pay_median");
   const evidence = page.getByRole("region", { name: "Supporting postings table" });
   await expect(evidence.getByText("Annual midpoint")).toBeVisible();
@@ -44,6 +47,7 @@ test("runs fixture search, inspects evidence, exports both formats, reopens the 
   await checkAccess(page);
   await page.getByRole("tab", { name: "Run notes" }).click();
   await expect(page.getByText("Synthetic fixture data is used for this run.")).toBeVisible();
+  await expect(page.getByText("The search found 6 of 50 targeted relevant postings. The approved search scope was exhausted.")).toBeVisible();
 
   for (const [name, extension] of [["Markdown", "md"], ["JSON", "json"]]) {
     const [download] = await Promise.all([
@@ -52,8 +56,16 @@ test("runs fixture search, inspects evidence, exports both formats, reopens the 
     ]);
     expect(download.suggestedFilename()).toBe(`talent-brief-${id}.${extension}`);
     const content = await readFile(await download.path(), "utf8");
-    if (extension === "json") expect(JSON.parse(content).run_notes.accepted_ads).toBe(6);
-    else expect(content).toContain("Synthetic fixture");
+    if (extension === "json") {
+      const saved = JSON.parse(content);
+      expect(saved.run_notes.accepted_ads).toBe(6);
+      expect(saved.run_notes.search_coverage.expansion_rounds).toBe(2);
+      expect(saved.hiring_outlook.qualification).toBe("Provisional · Low confidence");
+    } else {
+      expect(content).toContain("Synthetic fixture");
+      expect(content).toContain("**Competitive** (Provisional · Low confidence)");
+      expect(content).toContain("The search found 6 of 50 targeted relevant postings.");
+    }
   }
   await page.reload();
   await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();

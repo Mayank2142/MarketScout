@@ -16,6 +16,7 @@ from .state import ScoutState
 
 SelectAdapter = Callable[[dict], ModelResult]
 MAX_EXPANSIONS = 2
+DEFAULT_SEARCH_WINDOW_DAYS = 30
 MAX_PAGE_ATTEMPTS = 3
 MAX_RETRY_DELAY = 8.0
 
@@ -42,7 +43,7 @@ def approved_queries(scope: HiringRequest, round_number: int) -> list[SearchQuer
     else:
         titles = (scope.role, *alternatives[:1]) if scope.days is None else alternatives
 
-    days = scope.days if scope.days is not None else (60 if round_number == 2 else 30)
+    days = scope.days if scope.days is not None else (60 if round_number == 2 else DEFAULT_SEARCH_WINDOW_DAYS)
     return [
         SearchQuery(country=scope.country, title=title, location=scope.location, days=days)
         for title in titles
@@ -229,6 +230,13 @@ class SearchWorkflow:
         query = SearchQuery.model_validate(state["pending_tool_calls"][state["search_variant_index"]])
         return query, self._key(query, state["as_of_utc"]), state["search_page"]
 
+    @staticmethod
+    def _record_attempted_round(state: ScoutState) -> dict:
+        if "search_rounds_attempted" not in state:
+            return {}  # An older checkpoint may have completed unrecorded rounds.
+        rounds = state["search_rounds_attempted"]
+        return {"search_rounds_attempted": sorted({*rounds, state["search_round"]})}
+
     def fetch(self, state: ScoutState) -> dict:
         run_id = state["run_id"]
         query, key, cursor = self._current(state)
@@ -248,15 +256,20 @@ class SearchWorkflow:
                 query.model_dump(mode="json"), config={"configurable": {"scout_search_dispatch": dispatch}},
             )
         except ProviderError as error:
-            return self._stop(state, error.code, failure=True)
+            outcome = self._stop(state, error.code, failure=True)
+            if self.store.calls(run_id, f"jobs:{key}:{cursor}"):
+                outcome.update(self._record_attempted_round(state))
+            return outcome
 
         self._filter(state, query, receipt)
+        tracked = self._record_attempted_round(state)
         if self.review_enabled:
             return {
                 "stage": "fetch_page", "search_route": "review",
                 "review_page_ids": receipt["posting_ids"],
+                **tracked,
             }
-        return self.advance(state)
+        return {**self.advance(state), **tracked}
 
     def advance(self, state: ScoutState) -> dict:
         run_id, variant = state["run_id"], state["search_variant_index"]

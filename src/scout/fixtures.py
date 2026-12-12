@@ -22,9 +22,12 @@ class FixtureJobs:
         )
         currency = "INR" if query.country == "in" else "USD"
         scale = 10 if currency == "INR" else 1
+        supported_pay = query.location == "Denver, Colorado" and not mechanical
+        amounts = range(60_000, 100_000, 2_000) if supported_pay else range(40_000, 100_000, 10_000)
         postings = [
             Posting(
-                posting_id=f"fixture:{query.country}:{i}", source_id=f"fixture-{i}", title=title,
+                posting_id=f"fixture:{query.country}:{i}", source_id=f"fixture-{i}",
+                title="Data Analyst II" if supported_pay and i <= 12 else title,
                 locations=[query.location], employer=f"Fixture Employer {i % 3 + 1}",
                 posted_at=date,
                 description=(f"Salary: {currency} {amount * scale:,} per year. "
@@ -32,7 +35,7 @@ class FixtureJobs:
                 salary_min=amount * scale, salary_max=amount * scale, salary_currency=currency,
                 salary_period="annual", salary_predicted=False,
             )
-            for i, amount in enumerate(range(40_000, 100_000, 10_000), 1)
+            for i, amount in enumerate(amounts, 1)
         ]
         postings.append(Posting(
             posting_id=f"fixture:{query.country}:out", source_id="outside-scope", title=title,
@@ -49,7 +52,11 @@ class FixtureJobs:
 
 def fixture_review(payload: dict) -> ModelResult:
     role = normalized(payload["scope"]["role"])
-    return ModelResult({"records": [
-        {"posting_id": row["posting_id"], "relevant": role in normalized(row["title"])}
-        for row in payload["postings"]
-    ]})
+    records = []
+    for row in payload["postings"]:
+        clause = row["description"].partition("Experience with ")[2].rstrip(".")
+        skills = [
+            {"label": label, "quote": clause, "requirement": "required"} for label in row["known_skills"]
+        ] if clause.endswith(" is required") else []
+        records.append({"posting_id": row["posting_id"], "relevant": role in normalized(row["title"]), "skills": skills})
+    return ModelResult({"records": records})

@@ -1,8 +1,10 @@
 import json
+from pathlib import Path
 
 import pytest
 
 from scout.cli import main
+from scout.contracts import PublishedBrief
 from scout.evidence import EvidenceStore
 from scout.render import publish_brief
 from scout.runtime import open_runtime
@@ -71,6 +73,43 @@ def test_terminal_packages_audited_exports_and_actual_clarification(tmp_path, ca
 
     assert sample(capsys, root, ident, dest, request=request, journey=journey) == (0, receipt)
     assert store.usage(ident) == usage
+
+
+def test_supported_pay_fixture_packages_requested_skills_and_title_evidence(tmp_path, capsys):
+    root = tmp_path / "runs"
+    request = "Data Analyst, Denver, Colorado"
+    code, run = cli(capsys, root, "run", "--request", request)
+    assert code == 0 and run["status"] == "complete"
+    target = tmp_path / "bundle"
+    code, _ = sample(capsys, root, run["run_id"], target, request=request)
+    assert code == 0
+    report = PublishedBrief.model_validate_json((target / "brief.json").read_bytes())
+    assert report.pay_benchmark.status == "supported" and report.pay_benchmark.observations == 20
+    band = report.recommendations.salary_band
+    assert (band.low, band.high) == (69_500, 88_500)
+    assert report.recommendations.title == "Data Analyst II"
+    assert report.recommendations.skills == ["Python", "SQL", "Tableau"]
+    assert report.run_notes.search_coverage.expansion_rounds == 2
+    assert report.run_notes.search_coverage.shortfall.startswith("The search found 20 of 50")
+    for finding_id, expected in (("pay_median", 20), ("title_recommendation", 12), ("requested_skill_1", 20)):
+        code, evidence = cli(capsys, root, "evidence", run["run_id"], "--finding", finding_id)
+        assert code == 0 and len(evidence["postings"]) == expected
+
+
+@pytest.mark.parametrize(("journey", "country", "listing_id"), [
+    ("clear", "in", "5963084588"), ("ambiguous", "us", "5964299231"),
+])
+def test_public_sample_coverage_and_evidence_reference(journey, country, listing_id):
+    samples = Path(__file__).resolve().parents[1] / "samples"
+    bundle = samples / journey
+    brief = PublishedBrief.model_validate_json((bundle / "brief.json").read_bytes())
+    observed = next(item for item in brief.insights if item.id == "observed_postings")
+    assert f"adzuna:{country}:{listing_id}" in observed.posting_ids
+    assert brief.run_id in (bundle / "conversation.md").read_text(encoding="utf-8")
+    assert f"/details/{listing_id}" in (samples / "README.md").read_text(encoding="utf-8")
+    assert brief.run_notes.search_coverage.target_ads == 50
+    assert brief.run_notes.search_coverage.expansion_rounds == 0
+    assert brief.pay_benchmark.observations == 1 and brief.recommendations.salary_band is None
 
 
 def test_sample_rejects_mislabelling_and_preserves_existing_files(tmp_path, capsys):
