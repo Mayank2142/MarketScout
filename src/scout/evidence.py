@@ -1,0 +1,323 @@
+import hashlib
+import json
+import sqlite3
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from .contracts import Extraction, MarketBrief, Posting, ProviderPage
+
+
+def utc_now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def serialize(value) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False)
+
+
+def fingerprint(value) -> str:
+    return hashlib.sha256(serialize(value).encode()).hexdigest()
+
+
+class IncompatibleEvidenceSchema(ValueError):
+    pass
+
+
+class InvalidSavedBrief(ValueError):
+    """The stored brief could not be decoded for its run."""
+
+
+def _layout(db: sqlite3.Connection) -> dict[str, str]:
+    return {
+        name: " ".join(ddl.split())
+        for name, ddl in db.execute(
+            "SELECT name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'"
+        )
+    }
+
+
+class EvidenceStore:
+    def __init__(self, path: Path):
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        ddl = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+        with self.connect() as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            existing = _layout(db)
+            if version == 0 and not existing:
+                db.executescript(ddl)
+                return
+            expected = sqlite3.connect(":memory:")
+            try:
+                expected.executescript(ddl)
+                compatible = (
+                    version == expected.execute("PRAGMA user_version").fetchone()[0]
+                    and existing == _layout(expected)
+                )
+            finally:
+                expected.close()
+            if not compatible:
+                raise IncompatibleEvidenceSchema(
+                    "Incompatible evidence layout. Preserve this database and use a fresh path."
+                )
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self.path, timeout=5)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def start(self, run_id: str, manifest: dict):
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO runs(run_id,created_utc,manifest_json) VALUES (?,?,?)",
+                (run_id, utc_now(), serialize(manifest)),
+            )
+
+    def manifest(self, run_id: str) -> dict:
+        with self.connect() as db:
+            row = db.execute("SELECT manifest_json FROM runs WHERE run_id=?", (run_id,)).fetchone()
+            if row is None:
+                raise KeyError(run_id)
+            return json.loads(row[0])
+
+    def freeze_cutoff(self, run_id: str) -> str:
+        with self.connect() as db:
+            db.execute(
+                "UPDATE runs SET as_of_utc=COALESCE(as_of_utc,?) WHERE run_id=?", (utc_now(), run_id)
+            )
+            return db.execute("SELECT as_of_utc FROM runs WHERE run_id=?", (run_id,)).fetchone()[0]
+
+    def calls(self, run_id: str, operation: str) -> list[dict]:
+        prefix = operation + ":"
+        with self.connect() as db:
+            return [
+                dict(row)
+                for row in db.execute(
+                    "SELECT * FROM api_calls WHERE run_id=? AND substr(call_key,1,length(?))=? "
+                    "ORDER BY call_key", (run_id, prefix, prefix),
+                )
+            ]
+
+    def begin_call(self, run_id: str, call_key: str, service: str, cap: int) -> bool:
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            total = db.execute(
+                "SELECT count(*) FROM api_calls WHERE run_id=? AND service=?", (run_id, service),
+            ).fetchone()[0]
+            if total >= cap:
+                return False
+            return bool(db.execute(
+                "INSERT INTO api_calls(run_id,call_key,service,started_utc) "
+                "VALUES (?,?,?,?) ON CONFLICT(run_id,call_key) DO NOTHING",
+                (run_id, call_key, service, utc_now()),
+            ).rowcount)
+
+    @staticmethod
+    def _finish(db, run_id, call_key, outcome, receipt):
+        if outcome not in {"ok", "error"}:
+            raise ValueError("Invalid call outcome.")
+        encoded = serialize(receipt)
+        updated = db.execute(
+            "UPDATE api_calls SET finished_utc=?,outcome=?,receipt_json=? "
+            "WHERE run_id=? AND call_key=? AND finished_utc IS NULL",
+            (utc_now(), outcome, encoded, run_id, call_key),
+        ).rowcount
+        if not updated:
+            previous = db.execute(
+                "SELECT outcome,receipt_json FROM api_calls WHERE run_id=? AND call_key=?",
+                (run_id, call_key),
+            ).fetchone()
+            if previous is None or tuple(previous) != (outcome, encoded):
+                raise RuntimeError("Missing or conflicting API call receipt.")
+
+    def finish_call(self, run_id: str, call_key: str, outcome: str, receipt: dict):
+        with self.connect() as db:
+            self._finish(db, run_id, call_key, outcome, receipt)
+
+    def page(self, run_id: str, provider: str, query_key: str, page: int) -> dict | None:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT receipt_json FROM pages WHERE run_id=? AND provider=? AND query_key=? AND page=?",
+                (run_id, provider, query_key, page),
+            ).fetchone()
+            return json.loads(row[0]) if row else None
+
+    def save_page(
+        self, run_id: str, provider: str, query_key: str, page: int, call_key: str,
+        response: ProviderPage, query: dict,
+    ) -> dict:
+        member_ids: list[str] = []
+        repeats = 0
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            previous = db.execute(
+                "SELECT receipt_json FROM pages WHERE run_id=? AND provider=? AND query_key=? AND page=?",
+                (run_id, provider, query_key, page),
+            ).fetchone()
+            if previous:
+                return json.loads(previous[0])
+            attempt = db.execute(
+                "SELECT service,finished_utc FROM api_calls WHERE run_id=? AND call_key=?",
+                (run_id, call_key),
+            ).fetchone()
+            if attempt is None or tuple(attempt) != ("jobs", None):
+                raise RuntimeError("A new jobs page requires an unfinished provider attempt.")
+            for posting in response.postings:
+                inserted = db.execute(
+                    "INSERT INTO postings(run_id,posting_id,provider,source_id,posting_json,"
+                    "disposition) VALUES (?,?,?,?,?,'candidate') "
+                    "ON CONFLICT(run_id,provider,source_id) DO NOTHING",
+                    (run_id, posting.posting_id, provider, posting.source_id, posting.model_dump_json()),
+                ).rowcount
+                if inserted:
+                    member_ids.append(posting.posting_id)
+                else:
+                    repeats += 1
+                    existing = db.execute(
+                        "SELECT posting_id FROM postings WHERE run_id=? AND provider=? AND source_id=?",
+                        (run_id, provider, posting.source_id),
+                    ).fetchone()
+                    member_ids.append(existing[0])
+            receipt = {
+                "query": query, "page": page, "posting_ids": sorted(set(member_ids)),
+                "repeated_source_ids": repeats, "invalid_rows": response.invalid_rows,
+                "provider_total": response.total, "exhausted": response.exhausted,
+                "returned_rows": response.returned_rows, "retrieved_utc": utc_now(),
+            }
+            db.execute(
+                "INSERT INTO pages(run_id,provider,query_key,page,receipt_json) VALUES (?,?,?,?,?)",
+                (run_id, provider, query_key, page, serialize(receipt)),
+            )
+            self._finish(db, run_id, call_key, "ok", {"query_key": query_key, "page": page})
+            return receipt
+
+    def pages(self, run_id: str) -> list[dict]:
+        with self.connect() as db:
+            return [
+                json.loads(row[0])
+                for row in db.execute(
+                    "SELECT receipt_json FROM pages WHERE run_id=? ORDER BY rowid", (run_id,)
+                )
+            ]
+
+    def postings(self, run_id: str) -> list[tuple[Posting, str]]:
+        with self.connect() as db:
+            return [
+                (Posting.model_validate_json(row[0]), row[1])
+                for row in db.execute(
+                    "SELECT posting_json,disposition FROM postings WHERE run_id=? ORDER BY rowid",
+                    (run_id,),
+                )
+            ]
+
+    def dispositions(self, run_id: str) -> dict[str, int]:
+        with self.connect() as db:
+            result = Counter()
+            for row in db.execute(
+                "SELECT disposition,analysis_json FROM postings WHERE run_id=?", (run_id,)
+            ):
+                result[row[0]] += 1
+                if row[1] and (reason := json.loads(row[1]).get("reason")):
+                    result["reason:" + reason] += 1
+            return dict(result)
+
+    def exclude(self, run_id: str, changes: list[tuple[str, str, str]]):
+        self.save_analysis(
+            run_id, [(posting_id, None, status, reason) for posting_id, status, reason in changes]
+        )
+
+    def reconsider_window(self, run_id: str, posting_id: str) -> bool:
+        """A wider, approved query may return an ad previously outside the date window."""
+        with self.connect() as db:
+            return bool(db.execute(
+                "UPDATE postings SET disposition='candidate',analysis_json=NULL "
+                "WHERE run_id=? AND posting_id=? AND disposition='excluded' AND analysis_json=?",
+                (run_id, posting_id, serialize({"result": None, "reason": "outside_window"})),
+            ).rowcount)
+
+    def save_analysis(
+        self, run_id: str,
+        records: list[tuple[str, Extraction | None, str, str | None]],
+    ):
+        with self.connect() as db:
+            for posting_id, result, status, reason in records:
+                if result is not None and result.posting_id != posting_id:
+                    raise ValueError("Analysis posting ID does not match the evidence row.")
+                if status == "accepted" and (result is None or not result.relevant):
+                    raise ValueError("Accepted postings require validated relevance evidence.")
+                payload = {
+                    "result": result.model_dump(mode="json") if result else None,
+                    "reason": reason,
+                }
+                updated = db.execute(
+                    "UPDATE postings SET disposition=?,analysis_json=? "
+                    "WHERE run_id=? AND posting_id=? AND disposition='candidate'",
+                    (status, serialize(payload), run_id, posting_id),
+                ).rowcount
+                if not updated:
+                    previous = db.execute(
+                        "SELECT disposition,analysis_json FROM postings WHERE run_id=? AND posting_id=?",
+                        (run_id, posting_id),
+                    ).fetchone()
+                    if previous is None or tuple(previous) != (status, serialize(payload)):
+                        raise RuntimeError("Missing or conflicting posting analysis.")
+
+    def accepted(self, run_id: str) -> list[tuple[Posting, Extraction]]:
+        with self.connect() as db:
+            return [
+                (Posting.model_validate_json(row[0]),
+                 Extraction.model_validate(json.loads(row[1])["result"]))
+                for row in db.execute(
+                    "SELECT posting_json,analysis_json FROM postings "
+                    "WHERE run_id=? AND disposition='accepted' ORDER BY posting_id", (run_id,)
+                )
+            ]
+
+    def reviewed_count(self, run_id: str) -> int:
+        with self.connect() as db:
+            return sum(
+                isinstance(json.loads(row[0]).get("result"), dict)
+                for row in db.execute(
+                    "SELECT analysis_json FROM postings WHERE run_id=? AND analysis_json IS NOT NULL",
+                    (run_id,),
+                )
+            )
+
+    def usage(self, run_id: str) -> dict[str, int]:
+        with self.connect() as db:
+            jobs, model, unfinished = db.execute(
+                "SELECT coalesce(sum(service='jobs'),0),coalesce(sum(service='model'),0),"
+                "coalesce(sum(finished_utc IS NULL),0) FROM api_calls WHERE run_id=?", (run_id,)
+            ).fetchone()
+        return {"jobs_calls": jobs, "model_calls": model, "unfinished_calls": unfinished}
+
+    def save_brief(self, brief: MarketBrief):
+        with self.connect() as db:
+            db.execute(
+                "UPDATE runs SET brief_json=? WHERE run_id=? AND brief_json IS NULL",
+                (brief.model_dump_json(), brief.run_id),
+            )
+
+    def brief(self, run_id: str) -> MarketBrief | None:
+        with self.connect() as db:
+            row = db.execute("SELECT brief_json FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        if row is None or row[0] is None:
+            return None
+        try:
+            brief = MarketBrief.model_validate_json(row[0])
+        except ValidationError:
+            raise InvalidSavedBrief("invalid_saved_brief") from None
+        if brief.run_id != run_id:
+            raise InvalidSavedBrief("invalid_saved_brief")
+        return brief
