@@ -1,0 +1,294 @@
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
+
+from .analysis import AnalysisWorkflow
+from .config import Limits
+from .contracts import HiringRequest, Intake
+from .evidence import EvidenceStore, fingerprint
+from .grounding import location_aliases, normalized
+from .models import ModelCallable, ModelError, ModelResult
+from .ports import ProviderError
+from .report import ReportWorkflow
+from .search import SearchAdapters, SearchWorkflow
+from .state import ResumeInput, ScoutState
+
+IntakeAdapter = Callable[[dict], ModelResult]
+MAX_CLARIFICATIONS = 2
+_OPTIONAL_QUESTION = re.compile(
+    r"\b(?:seniority|experience level|currency|remote|hybrid|on[- ]?site|date range|time window)\b",
+)
+_SCOPE_QUESTION = re.compile(
+    r"\b(?:role|title|discipline|specialty|city|location|region|country|state|jurisdiction)\b",
+)
+
+
+@dataclass(frozen=True)
+class FetchOutcome:
+    status: Literal["ok", "fatal"]
+    rows: int = 0
+    error_code: str | None = None
+
+
+SearchBoundary = Callable[[HiringRequest, str], FetchOutcome]
+
+
+def _place(scope: HiringRequest) -> HiringRequest:
+    parts = [part.strip() for part in scope.location.split(",")]
+    aliases = {"bangalore": "Bengaluru", "bengaluru": "Bengaluru",
+               "mysore": "Mysuru", "bombay": "Mumbai"}
+    return scope.model_copy(update={
+        "role": scope.role.strip(),
+        "location": ", ".join(aliases.get(normalized(p), p) for p in parts if p),
+        "country": scope.country.strip().lower(),
+    })
+
+
+def _has_explicit_scope(request: str, scope: HiringRequest) -> bool:
+    role, separator, location = request.partition(",")
+    given = [normalized(part) for part in location.split(",") if part.strip()]
+    resolved = [part.strip() for part in scope.location.split(",") if part.strip()]
+    return (
+        bool(separator) and len(scope.role.split()) > 1 and normalized(role) == normalized(scope.role)
+        and bool(resolved) and len(given) == len(resolved)
+        and all(part in location_aliases(place) for part, place in zip(given, resolved, strict=True))
+    )
+
+
+def build_graph(
+    store: EvidenceStore,
+    intake_adapter: IntakeAdapter,
+    countries: frozenset[str],
+    checkpointer,
+    *,
+    model_budget: int = 30,
+    paid_intake: bool = False,
+    fetch_page: SearchBoundary | None = None,
+    search_adapters: SearchAdapters | None = None,
+    analysis_adapter: ModelCallable | None = None,
+    limits: Limits | None = None,
+):
+    def call_intake(state: ScoutState, payload: dict) -> Intake:
+        if not paid_intake:
+            return Intake.model_validate(intake_adapter(payload).payload)
+        run_id = state["run_id"]
+        operation = f"model:intake:{state.get('clarification_round', 0)}:{fingerprint(payload)}"
+        attempts = store.calls(run_id, operation)
+        for attempt in attempts:
+            if attempt["outcome"] == "ok":
+                return Intake.model_validate(json.loads(attempt["receipt_json"])["intake"])
+        if len(attempts) >= 2:
+            raise ModelError("intake_attempts_exhausted")
+        key = f"{operation}:{len(attempts)}"
+        if not store.begin_call(run_id, key, "model", model_budget):
+            raise ModelError("model_budget_exhausted")
+        try:
+            model_result = intake_adapter(payload)
+            result = Intake.model_validate(model_result.payload)
+        except (ModelError, ValueError):
+            store.finish_call(run_id, key, "error", {"code": "intake_unavailable"})
+            raise
+        store.finish_call(run_id, key, "ok", {
+            "intake": result.model_dump(mode="json"),
+            "input_tokens": model_result.input_tokens,
+            "output_tokens": model_result.output_tokens,
+        })
+        return result
+
+    def intake(state: ScoutState) -> dict:
+        payload = {
+            "request": state["raw_request"],
+            "exchanges": state.get("exchanges", []),
+            "supported_countries": sorted(countries),
+        }
+        try:
+            decision = call_intake(state, payload)
+        except (ModelError, ValueError):
+            return {"stage": "intake", "status": "failed", "error_code": "intake_unavailable"}
+
+        scope = _place(decision.scope) if decision.scope else None
+        questions = list(dict.fromkeys(q.strip() for q in decision.questions if q.strip()))
+        if scope and scope.country not in countries:
+            scope = None
+            questions = ["Which supported country should the search cover?"]
+        if scope and (not scope.role or not scope.location):
+            scope = None
+        # Ignore optional preferences only when the model's role and geography match the request.
+        if scope and questions and _has_explicit_scope(state["raw_request"], scope) and all(
+            _OPTIONAL_QUESTION.search(normalized(question))
+            and not _SCOPE_QUESTION.search(normalized(question))
+            for question in questions
+        ):
+            questions = []
+        # A complete scope and unresolved questions cannot both authorize retrieval.
+        if questions:
+            scope = None
+        return {
+            "status": "running",
+            "stage": "intake",
+            "scope": scope.model_dump(mode="json") if scope else None,
+            "question_candidates": questions or ([] if scope else [
+                "Which role and location should the search cover?"
+            ]),
+        }
+
+    def route_intake(state: ScoutState) -> str:
+        if state.get("status") == "failed":
+            return "end"
+        if state.get("scope") is not None:
+            return "plan_search"
+        return "needs_input" if state.get("clarification_round", 0) >= MAX_CLARIFICATIONS else (
+            "prepare_questions"
+        )
+
+    def prepare_questions(state: ScoutState) -> dict:
+        round_number = state.get("clarification_round", 0) + 1
+        questions = [
+            {"id": f"r{round_number}-q{i}", "text": question[:500]}
+            for i, question in enumerate(state["question_candidates"][:3], 1)
+        ]
+        return {"questions": questions, "stage": "prepare_questions", "status": "waiting_input"}
+
+    def clarify_interrupt(state: ScoutState) -> dict:
+        # This node replays on resume. Questions are already durable upstream.
+        answer = interrupt({"questions": state["questions"]})
+        return {"resume_payload": answer, "stage": "clarify_interrupt"}
+
+    def merge_answers(state: ScoutState) -> dict:
+        payload = ResumeInput.model_validate(state["resume_payload"])
+        if payload.cancel:
+            return {"status": "cancelled", "stage": "cancelled", "resume_payload": None}
+        return {
+            "status": "running",
+            "stage": "merge_answers",
+            "clarification_round": state.get("clarification_round", 0) + 1,
+            "exchanges": [{
+                "interrupt_id": payload.interrupt_id,
+                "questions": state["questions"],
+                "answers": payload.answers,
+            }],
+            "resume_payload": None,
+        }
+
+    def needs_input(state: ScoutState) -> dict:
+        return {
+            "status": "needs_input", "stage": "needs_input",
+            "error_code": "scope_unresolved",
+        }
+
+    def plan_search(state: ScoutState) -> dict:
+        return {
+            "status": "ready_to_search", "stage": "plan_search",
+            "as_of_utc": store.freeze_cutoff(state["run_id"]),
+            "search_round": 0, "pending_tool_calls": [], "tool_repair_count": 0,
+            "tool_repair_feedback": None, "questions": [],
+        }
+
+    def fetch_first_page(state: ScoutState) -> dict:
+        assert fetch_page is not None
+        try:
+            outcome = fetch_page(HiringRequest.model_validate(state["scope"]), state["as_of_utc"])
+        except ProviderError as error:
+            outcome = FetchOutcome("fatal", error_code=error.code)
+        if outcome.status == "fatal":
+            return {"stage": "fetch_page", "provider_fatal": True,
+                    "error_code": outcome.error_code or "provider_unavailable"}
+        return {"stage": "fetch_page", "provider_fatal": False, "fetched_rows": outcome.rows}
+
+    builder = StateGraph(ScoutState)
+    builder.add_node("intake", intake)
+    builder.add_node("prepare_questions", prepare_questions)
+    builder.add_node("clarify_interrupt", clarify_interrupt)
+    builder.add_node("merge_answers", merge_answers)
+    builder.add_node("needs_input", needs_input)
+    builder.add_node("plan_search", plan_search)
+    builder.add_edge(START, "intake")
+    builder.add_conditional_edges("intake", route_intake, {
+        "prepare_questions": "prepare_questions", "needs_input": "needs_input",
+        "plan_search": "plan_search", "end": END,
+    })
+    builder.add_edge("prepare_questions", "clarify_interrupt")
+    builder.add_edge("clarify_interrupt", "merge_answers")
+    builder.add_conditional_edges(
+        "merge_answers", lambda s: "cancelled" if s["status"] == "cancelled" else "continue",
+        {"cancelled": END, "continue": "intake"},
+    )
+    builder.add_edge("needs_input", END)
+    if search_adapters is not None:
+        limits = limits or Limits()
+        search = SearchWorkflow(
+            store, search_adapters, limits, review_enabled=analysis_adapter is not None,
+        )
+        builder.add_node("prepare_search", search.prepare)
+        builder.add_node("select_search", search.select)
+        builder.add_node("fetch_page", search.fetch)
+        builder.add_node("broaden_search", search.broaden)
+        builder.add_edge("plan_search", "prepare_search")
+        transitions = {
+            "select": "select_search", "fetch": "fetch_page",
+            "broaden": "broaden_search", "end": END,
+        }
+        routed = ["prepare_search", "select_search", "fetch_page", "broaden_search"]
+        if analysis_adapter is not None:
+            review = AnalysisWorkflow(store, analysis_adapter, limits)
+            report = ReportWorkflow(store, fixture=not paid_intake)
+            builder.add_node("review_postings", review.review)
+            builder.add_node("advance_search", search.advance)
+            builder.add_node("save_market_brief", report.compose)
+            builder.add_edge("review_postings", "advance_search")
+            builder.add_edge("save_market_brief", END)
+            transitions.update(review="review_postings", compose="save_market_brief")
+            routed.append("advance_search")
+
+        def route_search(state: ScoutState) -> str:
+            if (
+                state["search_route"] == "end" and analysis_adapter is not None
+                and state["status"] == "ready_for_analysis"
+            ):
+                return "compose"
+            return state["search_route"]
+
+        for node in routed:
+            builder.add_conditional_edges(node, route_search, transitions)
+    elif fetch_page is None:
+        builder.add_edge("plan_search", END)
+    else:
+        builder.add_node("fetch_page", fetch_first_page)
+        builder.add_node("provider_failed", lambda _: {"status": "failed", "stage": "provider_failed"})
+        builder.add_node("ready_for_analysis", lambda _: {
+            "status": "ready_for_analysis", "stage": "ready_for_analysis",
+        })
+        builder.add_edge("plan_search", "fetch_page")
+        builder.add_conditional_edges(
+            "fetch_page", lambda s: "fatal" if s["provider_fatal"] else "ok",
+            {"fatal": "provider_failed", "ok": "ready_for_analysis"},
+        )
+        builder.add_edge("provider_failed", END)
+        builder.add_edge("ready_for_analysis", END)
+    return builder.compile(checkpointer=checkpointer)
+
+
+def fixture_intake(payload: dict) -> ModelResult:
+    """Deterministic, offline example adapter. It only recognizes fixture scopes."""
+    parts = [payload["request"]]
+    for exchange in payload["exchanges"]:
+        parts.extend(exchange["answers"].values())
+    text = normalized(" ".join(parts))
+    scope = None
+    if "data analyst" in text:
+        if re.search(r"\b(?:bengaluru|bangalore)\b", text):
+            scope = HiringRequest(role="Data Analyst", location="Bengaluru", country="in")
+        elif "austin" in text and "texas" in text:
+            scope = HiringRequest(role="Data Analyst", location="Austin, Texas", country="us")
+    elif "mechanical" in text and "austin" in text and "texas" in text:
+        scope = HiringRequest(role="Mechanical Engineer", location="Austin, Texas", country="us")
+    questions = [] if scope else [
+        "Which role or engineering discipline are you hiring for?",
+        "Which city or region should the search cover?",
+    ]
+    return ModelResult(Intake(scope=scope, questions=questions).model_dump(mode="json"))

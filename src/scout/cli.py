@@ -1,0 +1,145 @@
+"""Terminal entry point for checkpointed search and evidence-backed reports."""
+
+import argparse
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
+from .render import ReportUnavailable, finding_evidence, render_export, write_export
+from .runtime import ProviderSetupError, open_runtime
+from .sample import write_sample
+from .service import ServiceError
+
+
+def _answer(value: str) -> tuple[str, str]:
+    key, sep, text = value.partition("=")
+    if not sep or not key or not text.strip():
+        raise argparse.ArgumentTypeError("Answers use QUESTION_ID=ANSWER.")
+    return key, text
+
+
+def _read_report(args, directory: Path) -> int:
+    try:
+        path = directory / "evidence.db"
+        if not path.is_file():
+            raise ReportUnavailable("brief_not_available")
+        store = EvidenceStore(path)
+        if args.command == "evidence":
+            print(json.dumps(finding_evidence(store, args.run_id, args.finding), indent=2))
+        elif args.command == "sample":
+            receipt = write_sample(
+                store, args.run_id, request=args.request, journey=args.journey,
+                expected_fixture=not (args.live or args.live_intake), directory=args.output_dir,
+            )
+            print(json.dumps(receipt, indent=2))
+        else:
+            report = render_export(store, args.run_id, args.format)
+            if args.output is None:
+                print(report, end="")
+            else:
+                write_export(args.output, report)
+                print(json.dumps({"output": str(args.output)}))
+        return 0
+    except (ReportUnavailable, InvalidSavedBrief) as error:
+        print(json.dumps({"error_code": str(error)}))
+        return 2
+    except IncompatibleEvidenceSchema:
+        print(json.dumps({"error_code": "incompatible_evidence_schema"}))
+        return 2
+    except (OSError, sqlite3.DatabaseError):
+        print(json.dumps({"error_code": "local_storage_unavailable"}))
+        return 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", type=Path)
+    parser.add_argument(
+        "--search-only", action="store_true",
+        help="Stop after evidence collection. Use for in-progress Phase 3 search checkpoints.",
+    )
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--live-intake", action="store_true",
+        help="Use OpenAI for intake. The workflow stops before jobs retrieval.",
+    )
+    modes.add_argument("--live", action="store_true", help="Use OpenAI and real jobs search.")
+    modes.add_argument(
+        "--fixture-search", action="store_true", help="Exercise search with synthetic postings.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run")
+    run.add_argument("--request", required=True)
+    run.add_argument("--run-id", help="Reuse a UUID to inspect an existing submission.")
+    inspect = commands.add_parser("inspect")
+    inspect.add_argument("run_id")
+    recover = commands.add_parser("recover")
+    recover.add_argument("run_id")
+    resume = commands.add_parser("resume")
+    resume.add_argument("run_id")
+    resume.add_argument("--interrupt", required=True)
+    resume.add_argument("--answer", action="append", required=True, type=_answer)
+    cancel = commands.add_parser("cancel")
+    cancel.add_argument("run_id")
+    cancel.add_argument("--interrupt", required=True)
+    export = commands.add_parser("export")
+    export.add_argument("run_id")
+    export.add_argument("--format", required=True, choices=["json", "md"])
+    export.add_argument("--output", type=Path)
+    evidence = commands.add_parser("evidence")
+    evidence.add_argument("run_id")
+    evidence.add_argument("--finding", required=True)
+    sample = commands.add_parser("sample", help="Verify and package a saved run.")
+    sample.add_argument("run_id")
+    sample.add_argument("--request", required=True, help="The original hiring request.")
+    sample.add_argument("--journey", required=True, choices=["clear", "ambiguous"])
+    sample.add_argument("--output-dir", required=True, type=Path)
+    args = parser.parse_args(argv)
+
+    paid = args.live or args.live_intake
+    fixture_path = "data/search-fixtures" if args.fixture_search else "data/fixtures"
+    directory = args.data_dir or Path("data" if paid else fixture_path)
+    if args.command in {"export", "evidence", "sample"}:
+        return _read_report(args, directory)
+    try:
+        with open_runtime(
+            directory, live=paid, search=args.live or args.fixture_search,
+            report=not args.search_only,
+        ) as service:
+            if args.command == "run":
+                result = service.start(args.request, run_id=args.run_id)
+            elif args.command == "inspect":
+                result = service.inspect(args.run_id)
+            elif args.command == "recover":
+                result = service.recover(args.run_id)
+            elif args.command == "cancel":
+                result = service.cancel(args.run_id, args.interrupt)
+            else:
+                answers = dict(args.answer)
+                if len(answers) != len(args.answer):
+                    raise ServiceError("duplicate_question_id")
+                result = service.resume(args.run_id, args.interrupt, answers)
+    except ProviderSetupError as error:
+        details = {"detail": error.detail} if error.detail else {}
+        print(json.dumps({"error_code": error.code, **details}))
+        return 2
+    except (ServiceError, InvalidSavedBrief) as error:
+        print(json.dumps({"error_code": str(error)}))
+        return 2
+    except IncompatibleEvidenceSchema:
+        print(json.dumps({"error_code": "incompatible_evidence_schema"}))
+        return 2
+    except (OSError, sqlite3.DatabaseError):
+        print(json.dumps({"error_code": "local_storage_unavailable"}))
+        return 2
+    payload = result.model_dump(mode="json")
+    payload["fixture"] = not paid
+    print(json.dumps(payload, indent=2))
+    return 1 if result.status == "failed" else 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    raise SystemExit(main())

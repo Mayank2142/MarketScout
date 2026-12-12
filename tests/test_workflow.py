@@ -1,0 +1,136 @@
+from uuid import uuid4
+
+import pytest
+
+from scout.contracts import HiringRequest, Intake
+from scout.graph import fixture_intake
+from scout.models import ModelResult
+from scout.ports import ProviderError
+from scout.service import RunService, ServiceError
+
+
+def service(tmp_path, *, intake=fixture_intake, fetch=None):
+    return RunService(
+        tmp_path, intake, countries=frozenset({"us", "in"}), model_version="fixture",
+        fetch_page=fetch,
+    )
+
+
+def answers(snapshot, first, second):
+    return dict(zip((q.id for q in snapshot.pending_questions), (first, second), strict=True))
+
+
+def test_clear_request_and_repeated_start(tmp_path):
+    calls = []
+
+    def intake(payload):
+        calls.append(payload)
+        return fixture_intake(payload)
+
+    with service(tmp_path, intake=intake) as runs:
+        run_id = str(uuid4())
+        result = runs.start("Data Analyst, Bangalore", run_id=run_id)
+        assert result.status == "ready_to_search"
+        assert result.scope.location == "Bengaluru"
+        assert result.as_of_utc is not None
+        assert result.pending_questions == []
+        assert runs.start("Data Analyst, Bangalore", run_id=run_id) == result
+        with pytest.raises(ServiceError, match="conflicting_request"):
+            runs.start("Engineer, Texas", run_id=run_id)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("hiring_request", "role", "location", "country", "question", "status"),
+    [
+        ("Data Analyst, Bangalore", "Data Analyst", "Bengaluru", "in",
+         "What seniority level are you looking for?", "ready_to_search"),
+        ("Data Analyst, Bangalore", "Data Analyst", "Bengaluru", "in",
+         "Which city and currency should the search cover?", "waiting_input"),
+        ("Engineer, Texas", "Mechanical Engineer", "Austin, Texas", "us",
+         "Is this position remote, onsite, or hybrid?", "waiting_input"),
+    ],
+)
+def test_optional_questions_do_not_block_an_explicit_scope(
+    tmp_path, hiring_request, role, location, country, question, status,
+):
+    decision = Intake(
+        scope=HiringRequest(role=role, location=location, country=country), questions=[question],
+    )
+    with service(tmp_path, intake=lambda _: ModelResult(decision.model_dump())) as runs:
+        assert runs.start(hiring_request).status == status
+
+
+def test_restart_and_resume_without_repeating_question_generation(tmp_path):
+    calls = []
+
+    def intake(payload):
+        calls.append(payload)
+        return fixture_intake(payload)
+
+    with service(tmp_path, intake=intake) as runs:
+        paused = runs.start("Engineer, Texas")
+        assert paused.status == "waiting_input"
+        assert paused.progress_counts["jobs_calls"] == 0
+        assert paused.as_of_utc is None
+
+    with service(tmp_path, intake=intake) as reopened:
+        stored = reopened.inspect(paused.run_id)
+        assert stored.interrupt_id == paused.interrupt_id
+        assert stored.pending_questions == paused.pending_questions
+        reply = answers(stored, "Mechanical engineer", "Austin, Texas")
+        ready = reopened.resume(stored.run_id, stored.interrupt_id, reply)
+        assert ready.status == "ready_to_search"
+        assert ready.scope.role == "Mechanical Engineer"
+        assert ready.scope.location == "Austin, Texas"
+        with pytest.raises(ServiceError, match="stale_interrupt"):
+            reopened.resume(stored.run_id, stored.interrupt_id, reply)
+
+    assert len(calls) == 2
+    assert calls[1]["exchanges"][0]["answers"] == reply
+
+
+def test_vague_answers_stop_after_two_and_bad_shape_does_not_consume_pause(tmp_path):
+    with service(tmp_path) as runs:
+        first = runs.start("Engineer, Texas")
+        with pytest.raises(ServiceError, match="invalid_answers"):
+            runs.resume(first.run_id, first.interrupt_id, {"r1-q1": "   "})
+        second = runs.resume(first.run_id, first.interrupt_id, answers(first, "any", "anywhere"))
+        assert second.status == "waiting_input"
+        assert second.interrupt_id != first.interrupt_id
+        done = runs.resume(second.run_id, second.interrupt_id, answers(second, "any", "Texas"))
+        assert done.status == "needs_input"
+        assert done.clarification_round == 2
+        assert done.progress_counts["jobs_calls"] == 0
+
+
+def test_cancel_finishes_pause_without_search(tmp_path):
+    def fetch(*_):
+        pytest.fail("Cancellation cannot reach provider boundary")
+
+    with service(tmp_path, fetch=fetch) as runs:
+        paused = runs.start("Engineer, Texas")
+        result = runs.cancel(paused.run_id, paused.interrupt_id)
+        assert result.status == "cancelled"
+        assert result.progress_counts["jobs_calls"] == 0
+
+
+@pytest.mark.parametrize("code", ["jobs_credentials", "jobs_rate_limited"])
+def test_provider_terminal_failure_exits_before_analysis(tmp_path, code):
+    fetched = []
+
+    def fetch(scope, cutoff):
+        fetched.append((scope.location, cutoff))
+        raise ProviderError(code)
+
+    with service(tmp_path, fetch=fetch) as runs:
+        paused = runs.start("Engineer, Texas")
+        assert fetched == []
+        result = runs.resume(
+            paused.run_id, paused.interrupt_id, answers(paused, "Mechanical", "Austin, Texas")
+        )
+        assert result.stage == "provider_failed"
+        assert result.status == "failed"
+        assert result.error_code == code
+        assert not result.brief_available
+        assert len(fetched) == 1
