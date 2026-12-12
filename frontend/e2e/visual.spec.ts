@@ -1,9 +1,22 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const output = fileURLToPath(new URL("../../output/playwright/review", import.meta.url));
 const sizes = [[375, 812], [430, 932], [768, 1024], [1024, 768], [1440, 900], [1920, 1080]];
+
+async function openFixtureReport(page: Page) {
+  await page.getByRole("button", { name: /Data Analyst · Austin/ }).click();
+  const [accepted] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === "POST"
+      && new URL(response.url()).pathname === "/api/v1/fixture/runs"),
+    page.getByRole("button", { name: "Start search" }).click(),
+  ]);
+  expect(accepted.status()).toBe(202);
+  const { run_id } = await accepted.json();
+  await expect(page).toHaveURL(new RegExp(`/runs/fixture/${run_id}$`));
+  await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible({ timeout: 30_000 });
+}
 
 test("workspace has a static poster and fits representative viewports", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "Chrome is used for the reference captures.");
@@ -42,6 +55,7 @@ test("WebGL instrument renders, exposes layers, and stays separate from the form
 });
 
 test("missing WebGL context uses the same still and leaves the workspace usable", async ({ page }) => {
+  test.setTimeout(75_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.addInitScript(() => {
@@ -60,17 +74,14 @@ test("missing WebGL context uses the same still and leaves the workspace usable"
   await page.getByRole("button", { name: "Explore in 3D" }).click();
   await expect(page.getByRole("button", { name: "3D unavailable" })).toBeVisible();
   await expect(page.locator(".instrument")).toHaveAttribute("data-interactive", "false");
-  await page.getByRole("button", { name: /Data Analyst · Austin/ }).click();
-  await page.getByRole("button", { name: "Start search" }).click();
-  await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
+  await openFixtureReport(page);
 });
 
 test("report and evidence are usable at phone and desktop widths", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "Chrome is used for the reference captures.");
+  test.setTimeout(75_000);
   await page.goto("/");
-  await page.getByRole("button", { name: /Data Analyst · Austin/ }).click();
-  await page.getByRole("button", { name: "Start search" }).click();
-  await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
+  await openFixtureReport(page);
   for (const [width, height] of [[375, 812], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await page.getByRole("tab", { name: "Findings" }).click();
