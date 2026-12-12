@@ -24,8 +24,8 @@ Unresolved role or geography routes to a LangGraph interrupt before jobs retriev
 
 ## Failure modes
 
-Public job ads represent the provider's observed sample. Missing snippets, dates and employers make skill and demand conclusions less reliable. Salary comparisons require a verifiable currency, period and advertised amount. The outlook uses observed posting activity as a proxy and stays unassessed when coverage is thin. A provider outage can produce a partial brief when there is verified evidence. Without verified evidence, incomplete retrieval yields an explicit failure. The offline suite and two fixture rehearsals exercised these paths. Live provider behavior remains unverified in this workspace.
+Public job ads represent the provider's observed sample. Missing snippets, dates and employers make skill and demand conclusions less reliable. Salary comparisons require a verifiable currency, period and advertised amount. The outlook uses observed posting activity as a proxy and stays unassessed when coverage is thin. The offline suite exercised provider failures and restart recovery. The two live runs accepted 50 and 54 postings and each produced only one comparable annual pay observation, so the briefs withheld a salary band. [Live sample runs](../samples/)
 
 ## What comes next
 
-Validate the full agent against the configured providers and produce two audited live examples. Use those runs to assess scope interpretation, pay disclosure coverage and the gap between the observed sample and the market questions customers actually ask. Shared access would require authenticated run ownership and measured concurrency limits.
+Use the live results to improve scope interpretation and measure which markets have enough verified pay for useful recommendations. Shared access would require authenticated run ownership and measured concurrency limits.

@@ -25,6 +25,10 @@ The source ZIP contains the audited Git candidate, both dependency locks, the da
 
 The captioned fixture demo shows the graph decisions, the jobs-tool validation boundary, the saved clarification pause, resuming on the same run and tracing the median to supporting postings. The recording uses synthetic data.
 
-## Open release gates
+## Live release verification
 
-The two real samples still require live OpenAI and Adzuna configuration. The credential preflight found `OPENAI_API_KEY`, `ADZUNA_APP_ID`, and `ADZUNA_APP_KEY` unset. Once live runs pass the [sample checks](reliability-and-samples.md), their reviewed bundles belong in the public repository's `samples/` directory. The source archive and demo are local handoff artifacts. GitHub publication and a public video link remain pending.
+Both live capability probes returned valid jobs in their test markets and an approved OpenAI tool proposal. The Bengaluru run completed directly after one jobs call and saved a brief from 50 relevant postings. The Texas run paused with zero jobs calls, reopened on the same run and resumed for Austin. It completed after three jobs calls and accepted 54 relevant postings. Both runs recorded successful model tool selections and saved Adzuna page receipts. Audits reconciled 22 findings per brief. [Live samples](../samples/) · [Provider and sample checks](reliability-and-samples.md)
+
+The live clear-path check revealed an optional-question routing issue. A regression now covers proceeding when the request already confirms the role and location, while genuine clarification remains a pause. Ruff and all 81 offline tests passed on the release code.
+
+The assessment includes a captioned walkthrough recorded with fixture data. The repository provides the separate provider-backed sample evidence. [Public repository](https://github.com/Mayank2142/MarketScout) · [Hosted walkthrough](https://github.com/Mayank2142/MarketScout/releases/download/v0.1.0/Talent-Market-Scout-fixture-demo.mp4)

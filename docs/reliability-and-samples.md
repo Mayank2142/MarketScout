@@ -1,6 +1,6 @@
 # Reliability and sample runs
 
-The Python lock check, Ruff, and all 78 offline Python tests passed. Frontend lint, six Vitest tests, the production build, and 11 Chrome end-to-end tests also passed.
+The Python lock check, Ruff, and all 81 offline Python tests passed. Earlier frontend verification covered lint, six Vitest tests, the production build, and 11 Chrome end-to-end tests.
 
 ## Offline checks
 
@@ -27,7 +27,9 @@ uv run --locked python -m scout.cli --fixture-search sample RUN_ID --request "Da
 
 ## Live assessment samples
 
-Add `OPENAI_API_KEY`, `ADZUNA_APP_ID`, and `ADZUNA_APP_KEY` to the local `.env`. Run the capability probe in the intended markets and verify the account quota. The current workspace probe reached the configuration check and made zero external requests.
+The live probes validated model tool selection and the Adzuna response in both India and the United States. Both assessment journeys passed. OpenAI exposed request and token limit headers. The Adzuna response did not expose account limits, which are shown in the developer account. [Live samples](../samples/) · [Adzuna access terms](https://developer.adzuna.com/docs/terms_of_service)
+
+To repeat the probes, add `OPENAI_API_KEY`, `ADZUNA_APP_ID`, and `ADZUNA_APP_KEY` to the local `.env`.
 
 Use a data directory dedicated to the assessment samples. Before starting each run, choose and retain its UUID so the run can be inspected or recovered if the terminal session ends. Use the exact original request again when packaging that run.
 
@@ -48,7 +50,7 @@ uv run --locked python -m scout.cli --live --data-dir $scoutData inspect $ambigu
 Confirm the second run is at `waiting_input` with zero jobs calls. Answer each saved question using its displayed ID and the current interrupt ID. If the agent asks a second round, use the new IDs. Confirm the final brief uses the same run ID as the pause.
 
 ```powershell
-uv run --locked python -m scout.cli --live --data-dir $scoutData resume $ambiguousId --interrupt INTERRUPT_ID --answer "ROLE_QUESTION_ID=Mechanical engineer" --answer "LOCATION_QUESTION_ID=Austin, Texas"
+uv run --locked python -m scout.cli --live --data-dir $scoutData resume $ambiguousId --interrupt INTERRUPT_ID --answer "ROLE_QUESTION_ID=Mechanical Engineer in Austin, Texas" --answer "ARRANGEMENT_QUESTION_ID=Include all work arrangements" --answer "SENIORITY_QUESTION_ID=Include all seniority levels"
 uv run --locked python -m scout.cli --live --data-dir $scoutData sample $ambiguousId --request "Engineer, Texas" --journey ambiguous --output-dir output/live-samples/ambiguous
 ```
 

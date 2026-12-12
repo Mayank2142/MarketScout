@@ -55,6 +55,10 @@ Query the [local OpenAPI contract](http://127.0.0.1:8765/api/openapi.json) once 
 
 Package a saved run with the `sample` command. It audits the findings against SQLite and writes the two brief formats and the conversation record together. Use the exact request entered at the start and choose the corresponding `clear` or `ambiguous` journey. [Reliability checks and sample commands](docs/reliability-and-samples.md) · [Technical write-up](docs/technical-writeup.md)
 
+## Assessment materials
+
+The two live samples cover a clear request in Bengaluru and an ambiguous request that resolved to Austin. They include the brief, conversation, and evidence references. The recorded walkthrough demonstrates the same workflow using synthetic fixtures. [Live samples](samples/) · [One-page write-up](docs/technical-writeup.md) · [Captioned walkthrough](https://github.com/Mayank2142/MarketScout/releases/download/v0.1.0/Talent-Market-Scout-fixture-demo.mp4)
+
 ## Verify
 
 ```sh
