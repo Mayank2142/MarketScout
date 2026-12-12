@@ -1,0 +1,161 @@
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Contract(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class HiringRequest(Contract):
+    role: str
+    location: str
+    country: str
+    seniority: str | None = None
+    work_mode: Literal["remote", "onsite", "hybrid"] | None = None
+    currency: str | None = None
+    days: int | None = Field(default=None, ge=1, le=90)
+
+
+class Intake(Contract):
+    scope: HiringRequest | None = None
+    questions: list[str] = Field(default_factory=list, max_length=3)
+
+
+class SearchQuery(Contract):
+    country: str
+    title: str
+    location: str
+    days: int = Field(ge=1, le=90)
+
+
+class ToolProposal(Contract):
+    name: str
+    arguments: dict
+
+
+class Posting(Contract):
+    posting_id: str
+    source_id: str
+    title: str
+    description: str = ""
+    locations: list[str] = Field(default_factory=list)
+    employer: str | None = None
+    posted_at: str | None = None
+    contract_time: str | None = None
+    url: str | None = None
+    salary_min: float | None = None
+    salary_max: float | None = None
+    salary_predicted: bool | None = None
+    salary_currency: str | None = None
+    salary_period: Literal["annual", "monthly", "hourly"] | None = None
+
+
+class ProviderPage(Contract):
+    postings: list[Posting]
+    total: int | None = Field(default=None, ge=0)
+    invalid_rows: int = Field(default=0, ge=0)
+    exhausted: bool = False
+    returned_rows: int = Field(default=0, ge=0)
+
+
+class SkillMention(Contract):
+    label: str
+    quote: str
+    requirement: Literal["required", "preferred", "mentioned"] = "mentioned"
+
+
+class Extraction(Contract):
+    posting_id: str
+    relevant: bool
+    skills: list[SkillMention] = Field(default_factory=list)
+    pay_quote: str | None = None
+
+
+class ExtractionBatch(Contract):
+    records: list[Extraction]
+
+
+class Narrative(Contract):
+    finding_ids: list[str] = Field(default_factory=list, max_length=5)
+    emphasis: Literal["market", "pay", "skills"] = "market"
+
+
+Confidence = Literal["High", "Medium", "Low"]
+
+
+class Finding(Contract):
+    id: str
+    statement: str
+    confidence: Confidence
+    support_count: int = Field(ge=0)
+    denominator: int = Field(ge=0)
+    posting_ids: list[str]
+    value: float | int | None
+    unit: str
+    window: str
+    caveat: str | None = None
+    formula_version: str = "v1"
+
+
+class PayBand(Contract):
+    low: float
+    high: float
+    currency: str
+    period: Literal["annual"] = "annual"
+    observations: int
+
+
+class Recommendations(Contract):
+    title: str
+    salary_band: PayBand | None = None
+    salary_note: str
+    skills: list[str]
+
+
+class Outlook(Contract):
+    label: Literal["Favourable", "Competitive", "Hard to fill"]
+    assessed: bool
+    confidence: Confidence
+    reason: str
+    rule_version: str = "demand-pressure-v1"
+    inputs: dict
+
+
+class Exchange(Contract):
+    interrupt_id: str
+    questions: list[str]
+    answers: list[str]
+
+
+class AdzunaAttribution(Contract):
+    label: Literal["The Adzuna API"] = "The Adzuna API"
+    url: Literal["https://www.adzuna.co.uk/"] = "https://www.adzuna.co.uk/"
+
+
+class RunNotes(Contract):
+    provider: str
+    as_of_utc: str
+    retrieved_pages: int
+    accepted_ads: int
+    analysed_ads: int
+    counts: dict[str, int]
+    searches: list[dict]
+    exchanges: list[Exchange]
+    limitations: list[str]
+    usage: dict[str, int]
+    fixture: bool = False
+    search_stop_reason: str | None = None
+    source_attribution: AdzunaAttribution | None = None
+
+
+class MarketBrief(Contract):
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    status: Literal["complete", "partial"]
+    scope: HiringRequest
+    summary: str
+    insights: list[Finding]
+    recommendations: Recommendations
+    hiring_outlook: Outlook
+    run_notes: RunNotes
