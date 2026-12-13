@@ -1,8 +1,42 @@
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 
 from .contracts import Posting, ProviderPage, SearchQuery
 from .grounding import normalized
+from .india import CITIES, CITY_NAMES, ROLES, title_key
 from .models import ModelResult
+
+
+def _india_page(query: SearchQuery) -> ProviderPage:
+    """Illustrative data only. Title expansion must return the same evidence IDs."""
+    role = ROLES.get(title_key(query.title))
+    location = normalized(query.location.split(",")[0])
+    city = CITY_NAMES.get(location)
+    if role is None or (not city and location != "india"):
+        return ProviderPage(postings=[], returned_rows=0, exhausted=True)
+    levels = ("Junior", "Mid", "Senior", "Lead", "Staff", "Principal")
+    modes = ("Fully remote role.", "Hybrid schedule.", "On-site role.")
+    cities = [city] * (len(levels) * len(modes)) if city else list(CITIES)
+    today = datetime.now(UTC).date()
+    postings = []
+    for i, place in enumerate(cities):
+        slot = i % (len(levels) * len(modes))
+        level, mode = divmod(slot, len(modes))
+        identity = sha256(f"{role.title}:{place}:{slot}".encode()).hexdigest()[:20]
+        amount = 500_000 + slot * 75_000
+        skills = role.skills if slot % 3 != 1 else role.skills[:2]
+        required = ", ".join(skills[:-1]) + " and " + skills[-1]
+        postings.append(Posting(
+            posting_id=f"fixture:in:{identity}", source_id=f"fixture-{identity}",
+            title=f"{levels[level]} {role.title}", locations=[place, CITIES[place], "India"],
+            employer=f"Fixture Employer {slot % 5 + 1}",
+            posted_at=(today - timedelta(days=slot % 14)).isoformat() + "T00:00:00Z",
+            description=(f"{modes[mode]} Salary: INR {amount:,} per year. "
+                         f"Experience with {required} is required."),
+            salary_min=amount, salary_max=amount, salary_currency="INR",
+            salary_period="annual", salary_predicted=False,
+        ))
+    return ProviderPage(postings=postings, total=len(postings), returned_rows=len(postings), exhausted=True)
 
 
 class FixtureJobs:
@@ -14,14 +48,14 @@ class FixtureJobs:
     def fetch_page(self, query: SearchQuery, page: int) -> ProviderPage:
         if page != 1:
             return ProviderPage(postings=[], returned_rows=0, exhausted=True)
+        if query.country == "in":
+            return _india_page(query)
         date = (datetime.now(UTC) - timedelta(days=3)).date().isoformat() + "T00:00:00Z"
         mechanical = "mechanical" in query.title.lower()
         title = "Mechanical Engineer" if mechanical else "Data Analyst"
         skills = "SolidWorks, AutoCAD and finite element analysis" if mechanical else (
             "SQL, Python and Tableau"
         )
-        currency = "INR" if query.country == "in" else "USD"
-        scale = 10 if currency == "INR" else 1
         supported_pay = query.location == "Denver, Colorado" and not mechanical
         amounts = range(60_000, 100_000, 2_000) if supported_pay else range(40_000, 100_000, 10_000)
         postings = [
@@ -30,9 +64,9 @@ class FixtureJobs:
                 title="Data Analyst II" if supported_pay and i <= 12 else title,
                 locations=[query.location], employer=f"Fixture Employer {i % 3 + 1}",
                 posted_at=date,
-                description=(f"Salary: {currency} {amount * scale:,} per year. "
+                description=(f"Salary: USD {amount:,} per year. "
                              f"Experience with {skills} is required."),
-                salary_min=amount * scale, salary_max=amount * scale, salary_currency=currency,
+                salary_min=amount, salary_max=amount, salary_currency="USD",
                 salary_period="annual", salary_predicted=False,
             )
             for i, amount in enumerate(amounts, 1)

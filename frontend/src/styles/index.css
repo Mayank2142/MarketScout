@@ -233,6 +233,14 @@ textarea.control { resize: vertical; min-height: 72px; line-height: 1.45; }
 .examples { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; color: var(--quiet); font-size: .74rem; }
 .example-button { min-height: 32px; padding: 4px 8px; color: #534334; border: 1px solid var(--stone); border-radius: 6px; }
 .example-button:hover:enabled { background: var(--sand); }
+.india-picker { min-width: 0; color: var(--quiet); font-size: .8rem; }
+.india-toggle { display: flex; align-items: center; gap: 6px; min-height: 34px; color: var(--deep-rust); font-weight: 650; }
+.india-toggle[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.india-options { min-width: 0; margin: 5px 0 0; padding: 12px; border: 1px solid var(--stone); border-radius: 10px; }
+.india-options .field { margin-bottom: 10px; color: var(--text); }
+.india-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 0 12px; }
+.india-results { display: flex; flex-wrap: wrap; gap: 6px; max-height: 172px; overflow-y: auto; padding: 5px; margin: 5px -5px 0; }
+.india-results .example-button { background: var(--ivory); text-align: left; }
 .intake-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px; padding-top: 2px; }
 .sources { padding: 0; border: 0; min-width: 0; }
 .sources legend { margin-bottom: 6px; font-size: .77rem; font-weight: 640; }

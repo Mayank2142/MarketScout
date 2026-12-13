@@ -15,6 +15,7 @@ from .contracts import CurrencySource, HiringRequest, Intake, ScopeRevision
 from .evidence import EvidenceStore, fingerprint
 from .geography import COUNTRIES, US_REGIONS
 from .grounding import contains, location_aliases, normalized
+from .india import CITIES, CITY_NAMES, CITY_PATTERN, ROLE_PATTERN, ROLES, title_key
 from .models import ModelCallable, ModelError, ModelResult
 from .ports import ProviderError
 from .report import ReportWorkflow
@@ -44,6 +45,11 @@ _CURRENCY = re.compile(
     r"(" + "|".join(sorted(set(CURRENCIES.values()))) + r")(?=\s*(?:[,;.!]|$))",
     re.IGNORECASE,
 )
+_INDIA_RETRY = (
+    "Which single role and Indian market should replace this request? Choose a title and city from "
+    "Browse India roles, or search nationwide. Try Product Manager, Pune, India."
+)
+_INDIA_ROLE = "Which specific role should I search for? Try Software Engineer, Financial Analyst or Product Manager."
 _FIXTURE_RETRY = (
     "This fixture supports one role and market, one work arrangement, seniority, currency and 1–90 days. "
     "Which supported request should replace it? Try Senior Data Analyst, Austin, Texas, remote only, past 14 days."
@@ -62,8 +68,7 @@ SearchBoundary = Callable[[HiringRequest, str], FetchOutcome]
 
 def _place(scope: HiringRequest) -> HiringRequest:
     parts = [part.strip() for part in scope.location.split(",")]
-    aliases = {"bangalore": "Bengaluru", "bengaluru": "Bengaluru",
-               "mysore": "Mysuru", "bombay": "Mumbai"}
+    aliases = CITY_NAMES if scope.country == "in" else {}
     return scope.model_copy(update={
         "role": scope.role.strip(),
         "location": ", ".join(aliases.get(normalized(p), p) for p in parts if p),
@@ -104,18 +109,29 @@ def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState
 
 def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) -> list[str]:
     """A well-formed model response still needs evidence for its role and market."""
+    for index, turn in enumerate(exchanges):
+        if turn.get("questions") and turn["questions"][0]["text"] in {_INDIA_RETRY, _FIXTURE_RETRY}:
+            request = " ".join(turn["answers"].values())
+            exchanges = exchanges[index + 1:]
+            break
     answers = [reply for turn in exchanges for reply in turn["answers"].values()]
     text = normalized(" ".join([request, *answers]))
     questions = []
     role = normalized(scope.role)
     # A discipline may be supplied separately in a clarification.
     supported_role = contains(text, role) or (answers and all(contains(text, word) for word in role.split()))
+    if scope.country == "in" and (profile := ROLES.get(title_key(role))):
+        supported_role = supported_role or any(
+            ROLES[m[0]] == profile for m in ROLE_PATTERN.finditer(title_key(text))
+        )
     if not supported_role or role in {"engineer", "analyst", "developer", "manager"}:
         questions.append("Which specific role or discipline should the search cover?")
 
     countries = COUNTRIES.get(scope.country, {scope.country})
     parts = [normalized(p) for p in scope.location.split(",") if p.strip()]
     places = [p for p in parts if p not in countries]
+    if scope.country == "in" and not places and CITY_PATTERN.search(text):
+        questions.append("Which Indian city should I use, or should I search all of India?")
     regions = US_REGIONS if scope.country == "us" else {}
     for part in places or parts:
         aliases = location_aliases(part)
@@ -479,19 +495,53 @@ def build_graph(
     return builder.compile(checkpointer=checkpointer)
 
 
+def _india_fixture(text: str) -> ModelResult:
+    text = title_key(text)
+    cities = {CITY_NAMES[m[0]] for m in CITY_PATTERN.finditer(text)}
+    roles = {ROLES[m[0]] for m in ROLE_PATTERN.finditer(text)}
+    if len(cities) > 1 or len(roles) > 1:
+        return ModelResult({"questions": [_INDIA_RETRY]})
+    city = next(iter(cities), None)
+    remaining = CITY_PATTERN.sub(" ", ROLE_PATTERN.sub(" ", text))
+    if city:
+        remaining = re.sub(r"\b" + re.escape(CITIES[city].casefold()) + r"\b", " ", remaining)
+    filters = _explicit_filters(remaining)
+    for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY):
+        if len(set(pattern.findall(remaining))) > 1:
+            return ModelResult({"questions": [_INDIA_RETRY]})
+        remaining = pattern.sub(" ", remaining)
+    remaining = re.sub(
+        r"\b(?:pan india|india wide|all of india|all india|india|in|for|only|the|past|last|currency|"
+        r"salary|pay|report|level|fully|hire|hiring|a|an|of|over|with|days|jobs?|roles?|across|find|"
+        r"show|me|please|search|looking|we|are|based)\b", " ", remaining,
+    )
+    if not roles and remaining.strip(" ,;.?!") in {
+        "", "developer", "engineer", "analyst", "finance", "product", "manager", "engineering",
+    }:
+        return ModelResult({"questions": [_INDIA_ROLE]})
+    if not roles or re.search(r"\w", remaining) or not 1 <= filters.get("days", 30) <= 90:
+        return ModelResult({"questions": [_INDIA_RETRY]})
+    scope = HiringRequest(role=next(iter(roles)).title, location=city or "India", country="in", **filters)
+    return ModelResult(Intake(scope=scope, questions=[]).model_dump(mode="json"))
+
+
 def fixture_intake(payload: dict) -> ModelResult:
     """Deterministic, offline example adapter. It only recognizes fixture scopes."""
     parts = [payload["request"]]
     for exchange in payload["exchanges"]:
-        if exchange["questions"][0]["text"] == _FIXTURE_RETRY:
+        question = exchange["questions"][0]["text"]
+        if question in {_FIXTURE_RETRY, _INDIA_RETRY}:
             parts.clear()
+        elif question == _INDIA_ROLE:
+            parts = [re.sub(r"\b(?:developer|engineer|analyst|finance|product|manager|engineering)\b",
+                            "", part, flags=re.IGNORECASE) for part in parts]
         parts.extend(exchange["answers"].values())
     text = normalized(" ".join(parts))
+    if CITY_PATTERN.search(text) or re.search(r"\bindia\b", text):
+        return _india_fixture(text)
     scope = None
     if "data analyst" in text:
-        if re.search(r"\b(?:bengaluru|bangalore)\b", text):
-            scope = HiringRequest(role="Data Analyst", location="Bengaluru", country="in")
-        elif "austin" in text and "texas" in text:
+        if "austin" in text and "texas" in text:
             scope = HiringRequest(role="Data Analyst", location="Austin, Texas", country="us")
         elif "denver" in text and "colorado" in text:
             scope = HiringRequest(role="Data Analyst", location="Denver, Colorado", country="us")

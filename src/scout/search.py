@@ -10,6 +10,7 @@ from .config import Limits
 from .contracts import HiringRequest, SearchPlan, SearchQuery, ToolProposal
 from .evidence import EvidenceStore, fingerprint
 from .grounding import exclude_reason, normalized, parse_date
+from .india import alternatives_for
 from .models import ModelError, ModelResult, search_jobs
 from .ports import JobProvider, ProviderError
 from .state import ScoutState
@@ -35,7 +36,10 @@ class SearchAdapters:
 
 
 def approved_queries(scope: HiringRequest, round_number: int) -> list[SearchQuery]:
-    alternatives = _TITLE_VARIANTS.get(normalized(scope.role), ())
+    alternatives = (
+        alternatives_for(scope.role) if scope.country == "in"
+        else _TITLE_VARIANTS.get(normalized(scope.role), ())
+    )
     if round_number == 0:
         titles = (scope.role,)
     elif round_number == 1:

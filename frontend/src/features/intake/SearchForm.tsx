@@ -8,6 +8,7 @@ import { Button } from "../../components/ui/button";
 import { Notice } from "../../components/ui/feedback";
 import { ApiError, errorMessage, runPath, settingsQuery, startRun } from "../../lib/api";
 import { sourceSchema, type Source } from "../../lib/contracts";
+import { IndiaRoles } from "./IndiaRoles";
 
 type SearchFields = { request: string; reviewSearchPlan: boolean };
 type Draft = SearchFields & { id: string; source: Source };
@@ -40,6 +41,12 @@ export function SearchForm() {
     mutation.reset();
   };
   const request = register("request");
+  const fillRequest = (value: string) => {
+    mutation.reset();
+    clearErrors("request");
+    setValue("request", value);
+    setFocus("request");
+  };
   const liveUnavailable = source === "live" && settings.data?.live_configured === false;
   const unknownSubmission = mutation.error instanceof ApiError && mutation.error.status === 0;
   const retryDraft = mutation.variables;
@@ -88,15 +95,11 @@ export function SearchForm() {
           }} />
         {errors.request && <span id="request-error" className="field-error" role="alert">{errors.request.message}</span>}
       </div>
+      <IndiaRoles disabled={mutation.isPending} onSelect={fillRequest} />
       {source === "fixture" && <div className="examples">
         <span>Try an example</span>
         {examples.map((item) => <button key={item.request} className="example-button" type="button"
-          disabled={mutation.isPending} onClick={() => {
-            mutation.reset();
-            clearErrors("request");
-            setValue("request", item.request);
-            setFocus("request");
-          }}>{item.label}</button>)}
+          disabled={mutation.isPending} onClick={() => fillRequest(item.request)}>{item.label}</button>)}
       </div>}
       <label className="checkbox-row">
         <input type="checkbox" disabled={mutation.isPending} {...register("reviewSearchPlan")} />

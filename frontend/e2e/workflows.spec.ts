@@ -17,6 +17,24 @@ async function checkAccess(page: Page) {
     ({ id, nodes: nodes.map((node) => node.target) })))).toEqual([]);
 }
 
+test("browses Indian roles on mobile and opens a finance brief", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Browse India roles" }).click();
+  await page.getByLabel("Location in India").selectOption("Mumbai");
+  await page.getByRole("combobox", { name: "Category" }).selectOption("Finance, banking & accounting");
+  await page.getByLabel("Filter roles").fill("finance analyst");
+  await page.getByRole("button", { name: "Financial Analyst", exact: true }).click();
+  await expect(page.getByLabel("Hiring request")).toHaveValue("Financial Analyst, Mumbai, India");
+  await page.getByRole("button", { name: "Start search" }).click();
+  await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
+  const run = page.url().split("/").at(-1);
+  const response = await page.request.get("/api/v1/fixture/runs/" + run + "/export/json");
+  const report = await response.json();
+  expect(report.recommendations.salary_band.currency).toBe("INR");
+  expect(report.recommendations.skills).toContain("Financial Modeling");
+});
+
 test("applies seniority, remote-only and an explicit window to fixture evidence", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Hiring request").fill("Senior Data Analyst, Austin, Texas, remote only, past 14 days");

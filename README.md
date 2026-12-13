@@ -38,12 +38,19 @@ Open the [local workspace](http://127.0.0.1:8765/) and select **Synthetic fixtur
 | `Data Analyst, Austin, Texas` | A saved report with skill findings, pay evidence and both exports. |
 | `Senior Data Analyst, Austin, Texas, remote only, past 14 days` | Enable plan review to see the three filters. One synthetic posting qualifies. The report withholds a pay benchmark and shows three exhausted queries. |
 | `Engineer, Texas` | A clarification pause. Answer **Mechanical Engineer** and **Austin, Texas** to resume. |
-| `Data Analyst, Bengaluru` | A second synthetic market. Open **Saved briefs** and compare it with Austin to see how the app handles different currencies. |
+| `Financial Analyst, Mumbai, India` | Inspect financial modeling, Excel and forecasting evidence, with an illustrative annual INR salary band. |
+| `Senior C++ Developer, Hyderabad, remote only` | Filter to one posting and see the guard against a thin salary sample. |
+| `Product Manager, India` | A nationwide fixture with postings from 32 cities. |
+| `Engineer, Gurgaon` | Supply **Civil Engineer** at the pause. The search resumes in Gurugram. |
 | `Data Analyst, Denver, Colorado` | A supported pay band from 20 comparable postings, title and skill recommendation evidence, and an explicit below-target explanation. [Reproduction and expected values](docs/pay-evidence-fixture.md) |
 
 Fixtures accept one seniority level, one arrangement (remote, hybrid or onsite), a window of 1–90 days and an optional currency such as `, USD`. Unsupported combinations can prompt for a replacement request. An explicit window stays fixed through title expansion. Use the original Austin request to see the six-posting cohort alongside the single filtered result.
 
 For frontend development, keep the API running and start `npm --prefix frontend run dev`. Open the [Vite workspace](http://127.0.0.1:5173/). The [frontend environment example](frontend/.env.example) shows how to change the proxy target.
+
+Choose **Browse India roles** under the hiring request. Choose one of 32 cities or **All India**, then filter by category or title. Selecting a role fills the editable request. You can also type a request directly. The [India catalog](src/scout/india.py) includes 137 roles across 12 categories spanning software, engineering, finance, product, design, healthcare and more. It recognizes common aliases including SDE, SDET, FP&A Analyst, Bangalore and Gurgaon.
+
+India fixtures use generated employers, skills and annual INR pay. City fixtures have 18 postings across six seniority levels and three work arrangements. Nationwide fixtures include one posting per city. The same illustrative pay scale is used across roles and cities. Use these figures only to test the workflow. Live mode accepts titles beyond the catalog and uses provider evidence for the report.
 
 For terminal use, try the same fixture workflow from the repository root.
 

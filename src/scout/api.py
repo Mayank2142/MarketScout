@@ -23,6 +23,7 @@ from .brief_questions import QuestionAnswer
 from .compare import Comparison, compare_briefs
 from .contracts import Contract, Finding, MarketBrief, PlanDecision, PublishedBrief
 from .evidence import InvalidSavedBrief, fingerprint
+from .india import CITIES, GROUPS, ROLES
 from .library import LibraryPage, list_briefs, list_needs_input
 from .render import ReportUnavailable, finding_evidence, publish_brief, render_export
 from .run_journal import RunAction, Source
@@ -338,6 +339,15 @@ def create_app(
     def settings(http: Request) -> SettingsView:
         authenticated(http)
         return SettingsView(live_configured=live_allowed() and runtime(http).live_configured())
+
+    @app.get(API + "/india-catalog")
+    def india_catalog(http: Request) -> dict:
+        authenticated(http)
+        return {
+            "groups": {name: [role.title for role in roles] for name, roles in GROUPS.items()},
+            "titles": {name: role.title for name, role in ROLES.items()},
+            "locations": [*CITIES, "India"],
+        }
 
     @app.get(API + "/settings/preferences")
     def preferences(http: Request) -> PreferencesView:

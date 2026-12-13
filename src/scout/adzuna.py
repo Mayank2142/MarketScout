@@ -114,7 +114,9 @@ class Adzuna:
                 f"{query.country}/search/{page}",
                 params={
                     "app_id": self._app_id, "app_key": self._app_key,
-                    "what": query.title, "where": query.location,
+                    "what": query.title,
+                    **({} if query.country == "in" and query.location.casefold() == "india"
+                       else {"where": query.location}),
                     "max_days_old": query.days, "results_per_page": self.page_size,
                 },
             )

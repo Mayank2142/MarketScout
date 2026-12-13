@@ -4,11 +4,11 @@ from datetime import UTC, datetime, timedelta
 
 from .contracts import Extraction, HiringRequest, Posting, SkillMention, WorkMode
 from .geography import COUNTRIES, US_REGIONS
+from .india import CITIES, CITY_NAMES, GROUPS
 
 CITY_ALIASES = {
-    "bengaluru": ("bengaluru", "bangalore"),
-    "mysuru": ("mysuru", "mysore"),
-    "mumbai": ("mumbai", "bombay"),
+    city.casefold(): tuple(name for name, canonical in CITY_NAMES.items() if canonical == city)
+    for city in CITIES
 }
 
 SKILL_ALIASES = {
@@ -37,6 +37,10 @@ SKILL_ALIASES = {
     "Git": ("git",),
     "Docker": ("docker",),
 }
+for group in GROUPS.values():
+    for role in group:
+        for skill in role.skills:
+            SKILL_ALIASES.setdefault(skill, (skill.casefold(),))
 
 
 def normalized(value: str) -> str:
@@ -54,12 +58,14 @@ def contains(text: str, term: str) -> bool:
     return bool(re.search(r"(?<![\w+#])" + re.escape(term) + r"(?![\w+#])", normalized(text)))
 
 
+_SKILL_NAMES = {
+    normalized(alias): skill for skill, aliases in SKILL_ALIASES.items() for alias in (skill, *aliases)
+}
+
+
 def canonical_skill(value: str) -> str:
     cleaned = normalized(value)
-    for skill, aliases in SKILL_ALIASES.items():
-        if cleaned in aliases or cleaned == normalized(skill):
-            return skill
-    return cleaned
+    return _SKILL_NAMES.get(cleaned, cleaned)
 
 
 def _skill_pattern(alias: str) -> str:
@@ -68,13 +74,18 @@ def _skill_pattern(alias: str) -> str:
     return left + re.escape(alias) + r"(?![\w+#])"
 
 
+_SKILL_PATTERNS = [
+    (skill, re.compile(_skill_pattern(alias)))
+    for skill, aliases in SKILL_ALIASES.items() for alias in aliases
+]
+
+
 def pre_extract_skills(description: str) -> list[SkillMention]:
     source = normalized(description)
     matches = [
         (match.start(), match.end(), skill, match.group(0))
-        for skill, aliases in SKILL_ALIASES.items()
-        for alias in aliases
-        for match in re.finditer(_skill_pattern(alias), source)
+        for skill, pattern in _SKILL_PATTERNS
+        for match in pattern.finditer(source)
     ]
     occupied: set[int] = set()
     seen: dict[str, SkillMention] = {}
