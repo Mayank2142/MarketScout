@@ -1,5 +1,6 @@
 """Construct and release the dependencies shared by the terminal and HTTP API."""
 
+import os
 from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -38,16 +39,42 @@ class Runtime:
         self.resources.close()
 
 
+def live_capabilities(*, assessment: bool = False) -> dict:
+    """Describe the full search path without making a provider request."""
+    transfer = model_transfer_allowed(ADZUNA)
+    required = assessment or os.getenv("SCOUT_ASSESSMENT_MODE") == "1"
+    mode = "assessment" if required else "gemini" if transfer else "local"
+    error = None
+    try:
+        JobSettings.from_env()
+        if required and not transfer:
+            error = "Assessment mode needs clearance and SCOUT_ADZUNA_MODEL_TRANSFER=1."
+        elif transfer:
+            Settings.from_env()
+    except ValueError as exc:
+        error = str(exc)
+    return {"execution_mode": mode, "model_review": transfer and not error,
+            "live_configured": not error, "setup_error": error}
+
+
 def open_runtime(
-    directory: Path, *, live: bool, search: bool, report: bool = True,
+    directory: Path, *, live: bool, search: bool, report: bool = True, assessment: bool = False,
     limits: Limits | None = None, reserve_outbound: Callable[[str], bool] | None = None,
 ) -> Runtime:
-    limits = limits or Limits()
     if not live and not policy.OFFLINE_TESTS:
         raise ProviderSetupError("source_policy_denied", "Use --live for Adzuna. Fixtures are test-only.")
     search_adapters = None
     review = None
-    local_analysis = live and search and not model_transfer_allowed(ADZUNA)
+    if assessment and not (live and search and report):
+        raise ProviderSetupError("assessment_requires_live_report")
+    capabilities = None
+    if live and search:
+        capabilities = live_capabilities(assessment=assessment)
+        if capabilities["setup_error"]:
+            raise ProviderSetupError("configuration_required", capabilities["setup_error"])
+    local_analysis = capabilities is not None and not capabilities["model_review"]
+    # Leave headroom for structured evidence quotes within Gemini's output budget.
+    limits = limits or (Limits(batch_size=15) if capabilities and capabilities["model_review"] else Limits())
     with ExitStack() as resources:
         if local_analysis:
             try:

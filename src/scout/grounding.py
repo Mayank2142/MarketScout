@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from bisect import bisect_right
 from datetime import UTC, datetime, timedelta
 
 from .contracts import Extraction, HiringRequest, Posting, SkillMention, WorkMode
@@ -88,6 +89,11 @@ def pre_extract_skills(description: str) -> list[SkillMention]:
         for skill, pattern in _SKILL_PATTERNS
         for match in pattern.finditer(source)
     ]
+    boundaries, ends = [0], []
+    for boundary in _SKILL_BOUNDARY.finditer(source):
+        boundaries.append(boundary.end())
+        ends.append(boundary.start())
+    ends.append(len(source))
     occupied: set[int] = set()
     seen: dict[str, SkillMention] = {}
     for start, end, skill, quote in sorted(
@@ -97,7 +103,16 @@ def pre_extract_skills(description: str) -> list[SkillMention]:
         if occupied.intersection(positions):
             continue
         occupied.update(positions)
-        seen.setdefault(skill, SkillMention(label=skill, quote=quote))
+        mention = SkillMention(label=skill, quote=quote)
+        # Only promote an exact, bounded clause containing this occurrence.
+        index = bisect_right(boundaries, start) - 1
+        clause = source[boundaries[index]:ends[index]].strip(" ,")
+        if 0 < len(clause) <= 200 and not _NEGATED_REQUIREMENT.search(clause):
+            cues = [key for key, pattern in _SKILL_REQUIREMENT.items() if pattern.search(clause)]
+            if len(cues) == 1 and _direct_request(clause, quote, cues[0]):
+                mention = SkillMention(label=skill, quote=clause, requirement=cues[0])
+        if skill not in seen or SKILL_STRENGTH[mention.requirement] > SKILL_STRENGTH[seen[skill].requirement]:
+            seen[skill] = mention
     return list(seen.values())
 
 
@@ -114,10 +129,11 @@ def _grounded_skill(source: str, quote: str, aliases: tuple[str, ...]) -> bool:
 SKILL_STRENGTH = {"mentioned": 0, "preferred": 1, "required": 2}
 _SKILL_REQUIREMENT = {
     "preferred": re.compile(r"\b(?:prefer(?:red)?|preferable|desirable|nice[ -]to[ -]have|a plus)\b"),
-    "required": re.compile(r"\b(?:requires?|required|requirement|must|essential|mandatory)\b"),
+    "required": re.compile(r"\b(?:requires?|required|requirements?(?=\s*:)|must|essential|mandatory|needed)\b"),
 }
 _NEGATED_REQUIREMENT = re.compile(
-    r"\b(?:not|never)\s+(?:(?:an?|strictly|necessarily|explicitly)\s+)*"
+    r"\b(?:not preferred|not essential|not mandatory|not a must|not needed|not a plus|not desirable)\b"
+    r"|\b(?:not|never)\s+(?:(?:an?|strictly|necessarily|explicitly)\s+)*"
     r"(?:required|a requirement|requirement|necessary|needed|essential|mandatory)\b"
     r"|\b(?:no|without)\b[^.;!?]{0,70}\b(?:experience|knowledge|proficiency|requirement|needed|required)\b"
     r"|\b(?:optional|unused|unnecessary|not used|no need for)\b"
@@ -130,6 +146,30 @@ _COMPLETED_CUE = re.compile(
 _SKILL_CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|\b(?:but|whereas|however)\b")
 
 
+_SKILL_BOUNDARY = re.compile(
+    _SKILL_CLAUSE_BREAK.pattern + r"|(?<=required),|(?<=preferred),|(?<=required) and |(?<=preferred) and "
+    r"|(?<=optional),|(?<=essential),|(?<=mandatory),"
+)
+
+
+def _direct_request(clause: str, alias: str, requirement: str) -> bool:
+    """Recognize direct cues and compact skill lists, avoiding unrelated job conditions."""
+    for span in re.finditer(_skill_pattern(alias), clause):
+        for cue in _SKILL_REQUIREMENT[requirement].finditer(clause):
+            before = cue.end() <= span.start()
+            gap = clause[cue.end():span.start()] if before else clause[span.end():cue.start()]
+            if not before and cue[0] in {"must", "require", "requires"}:
+                continue
+            if before and cue[0] == "must" and not re.match(r"\s+(?:have|know|use|be proficient)", gap):
+                continue
+            gap = re.sub(r"\b(?:is|are|was|be|a|an|strong|have|know|use|skills?|with|in|of|knowledge|"
+                         r"experience|proficient|proficiency|and|or|expertise|working|prior|years?)\b", " ", gap)
+            if all(not item.strip() or canonical_skill(item.strip()) in SKILL_ALIASES
+                   for item in re.split(r"[,/:&]|\s{2,}", gap)):
+                return True
+    return False
+
+
 def _verified_requirement(skill: SkillMention, quote: str, contexts: list[str]) -> SkillMention:
     cue = _SKILL_REQUIREMENT.get(skill.requirement)
     quote = quote.rstrip(" .!?;,")
@@ -139,6 +179,7 @@ def _verified_requirement(skill: SkillMention, quote: str, contexts: list[str]) 
     phrases = _SKILL_CLAUSE_BREAK.split(_COMPLETED_CUE.sub(r"\1;", quote))
     if cue is not None and not any(
         cue.search(phrase) and _grounded_skill(context, phrase, aliases)
+        and any(_direct_request(phrase, alias, skill.requirement) for alias in aliases)
         and not _NEGATED_REQUIREMENT.search(context)
         for phrase in phrases if phrase.strip()
         for context in contexts if phrase in context

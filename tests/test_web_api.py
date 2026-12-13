@@ -634,7 +634,7 @@ def test_read_live_report_when_providers_unconfigured(tmp_path, monkeypatch):
     monkeypatch.setattr(JobSettings, "from_env", unavailable)
     result, before = _saved_live_report(tmp_path)
     with client(tmp_path) as web:
-        assert web.get("/api/v1/settings").json() == {"live_configured": False}
+        assert not web.get("/api/v1/settings").json()["live_configured"]
         live = "/api/v1/live/runs/" + result.run_id
         assert web.get(live).json()["read_only"]
         assert web.get(live + "/brief").status_code == 200

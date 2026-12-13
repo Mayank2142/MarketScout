@@ -229,6 +229,7 @@ class Recommendations(Contract):
     version: Literal["v1", "v2"] = "v1"
     title_finding_id: str | None = None
     skill_finding_ids: list[str] = Field(default_factory=list)
+    skills_note: str | None = None
 
 
 class Outlook(Contract):
@@ -264,6 +265,8 @@ class SearchCoverage(Contract):
 class RunVersions(Contract):
     """Unrecorded versions in older reports are never filled from current settings."""
 
+    execution_mode: Literal["local", "gemini", "fixture"] | None = None
+    model: str | None = None
     catalog: str = "unknown"
     normalization: str = "unknown"
     data_policy: str = "unknown"

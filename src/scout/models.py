@@ -102,6 +102,9 @@ class ChatModels:
                               follow_redirects=False) as client:
                 response = client.post(url, headers={"x-goog-api-key": self._key}, json=body)
                 response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            # Never log request headers or provider bodies (they can contain private inputs).
+            raise ModelError(f"model_http_{exc.response.status_code}") from None
         except (httpx.HTTPError, UnicodeError):
             raise ModelError("model_request_failed") from None
 

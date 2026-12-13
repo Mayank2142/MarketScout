@@ -127,7 +127,8 @@ def test_broadening_preserves_location_and_explicit_window(tmp_path, explicit_da
 
     provider = Provider(lambda *_: page())
     with runs(tmp_path, provider, intake=intake) as service:
-        result = service.start(REQUEST)
+        request = REQUEST + (f", past {explicit_days} days" if explicit_days is not None else "")
+        result = service.start(request)
     assert result.status == "ready_for_analysis"
     assert result.search_stop_reason == "approved_scope_exhausted"
     assert not result.search_incomplete

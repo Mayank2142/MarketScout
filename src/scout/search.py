@@ -34,7 +34,7 @@ CATALOG_VERSION = fingerprint({
     "general": _TITLE_VARIANTS,
     "india": {alias: (role.title, role.variants, role.skills) for alias, role in ROLES.items()},
 })
-NORMALIZATION_VERSION = fingerprint({"rules": "v2-india", "skills": SKILL_ALIASES, "cities": CITY_NAMES})
+NORMALIZATION_VERSION = fingerprint({"rules": "v4-grounded-intake-skills", "skills": SKILL_ALIASES, "cities": CITY_NAMES})
 
 
 @dataclass(frozen=True)

@@ -68,7 +68,7 @@ SearchBoundary = Callable[[HiringRequest, str], FetchOutcome]
 
 def _place(scope: HiringRequest) -> HiringRequest:
     parts = [part.strip() for part in scope.location.split(",")]
-    aliases = CITY_NAMES if scope.country == "in" else {}
+    aliases = CITY_NAMES if scope.country.strip().lower() == "in" else {}
     return scope.model_copy(update={
         "role": scope.role.strip(),
         "location": ", ".join(aliases.get(normalized(p), p) for p in parts if p),
@@ -120,7 +120,7 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
     role = normalized(scope.role)
     # A discipline may be supplied separately in a clarification.
     supported_role = contains(text, role) or (answers and all(contains(text, word) for word in role.split()))
-    if scope.country == "in" and (profile := ROLES.get(title_key(role))):
+    if profile := ROLES.get(title_key(role)):
         supported_role = supported_role or any(
             ROLES[m[0]] == profile for m in ROLE_PATTERN.finditer(title_key(text))
         )
@@ -151,13 +151,12 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
     if any(contains(named_country or text, name) for code, names in COUNTRIES.items() if code != scope.country
            for name in names if len(name) > 2):
         questions.append("Which country should the search cover?")
-    if not re.search(r"\b(?:not|except|optional|any|or|no)\b", text):
-        explicit = _explicit_filters(normalized(request))
-        for reply in answers:
-            explicit.update(_explicit_filters(normalized(reply)))
-        if any(normalized(str(getattr(scope, field))) != normalized(str(value))
-               for field, value in explicit.items()):
-            questions.append("Which seniority, work arrangement, currency and time window should apply?")
+    if re.search(r"\b(?:not|except|without|exclude|excluding|no)\s+(?:fully\s+)?"
+                 r"(?:remote|hybrid|on[- ]?site|senior|junior|mid|principal|lead|staff)\b", text):
+        questions.append(_FIXTURE_RETRY)
+    if any(len(set(pattern.findall(normalized(request)))) > 1
+           for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY)):
+        questions.append(_FIXTURE_RETRY)
     return questions[:3]
 
 
@@ -172,6 +171,24 @@ def _explicit_filters(text: str) -> dict:
     if match := _CURRENCY.search(text):
         filters["currency"] = match[1].upper()
     return filters
+
+
+def _ground_filters(scope: HiringRequest, payload: dict) -> HiringRequest:
+    """Use explicit constraints only. Missing dates use the plan's default window."""
+    messages = [payload["request"]]
+    for turn in payload["exchanges"]:
+        if turn["questions"][0]["text"] in {_FIXTURE_RETRY, _INDIA_RETRY}:
+            messages.clear()
+        messages.extend(turn["answers"].values())
+    filters = dict.fromkeys(("work_mode", "currency", "seniority", "days"))
+    for message in messages:
+        text = normalized(message)
+        filters.update(_explicit_filters(text))
+        if re.search(r"\b(?:any|all|no preference for)\s+(?:work |working )?(?:modes?|arrangements?)\b", text):
+            filters["work_mode"] = None
+        if re.search(r"\b(?:any|all)\s+(?:seniority|levels?)\b", text):
+            filters["seniority"] = None
+    return scope.model_copy(update=filters)
 
 
 def build_graph(
@@ -259,6 +276,8 @@ def build_graph(
         edit = pending["edit"] if pending else None
         if scope is not None:
             scope = _retain_requested_city(state["raw_request"], scope, state)
+            if edit is None:
+                scope = _ground_filters(scope, payload)
             if edit is not None and before is not None:
                 preserved = before.model_dump(exclude={"role", "location", "country"})
                 if edit["role"] is None:
@@ -279,6 +298,8 @@ def build_graph(
             for question in questions
         ):
             questions = []
+        if scope and scope.days is not None and not 1 <= scope.days <= 90:
+            questions = [_FIXTURE_RETRY]
         if scope and not questions:
             questions = _scope_questions(scope, payload["request"], payload["exchanges"])
         # A complete scope and unresolved questions cannot both authorize retrieval.
@@ -548,6 +569,21 @@ def catalog_intake(payload: dict) -> ModelResult:
         question = exchange["questions"][0]["text"]
         if question in {_FIXTURE_RETRY, _INDIA_RETRY}:
             parts.clear()
+        elif question == _ROLE_QUESTION:
+            answers = list(exchange["answers"].values())
+            discipline = normalized(answers[0])
+            if discipline in {"mechanical", "civil", "software", "electrical"}:
+                answers[0] += " Engineer"
+            if len(answers) == 1:
+                # Keep the original city when only the discipline needed clarification.
+                parts = [re.sub(r"\b(?:developer|engineer|analyst|manager)\b", "", part,
+                                flags=re.IGNORECASE) for part in parts]
+                parts.insert(0, answers[0])
+            else:
+                parts = answers
+            continue
+        elif question.startswith("Which city and US state") or question == _MARKET_QUESTION:
+            parts = [part.split(",")[0] for part in parts]
         elif question == _INDIA_ROLE:
             parts = [re.sub(r"\b(?:developer|engineer|analyst|finance|product|manager|engineering)\b",
                             "", part, flags=re.IGNORECASE) for part in parts]
@@ -555,44 +591,63 @@ def catalog_intake(payload: dict) -> ModelResult:
     text = normalized(" ".join(parts))
     if CITY_PATTERN.search(text) or re.search(r"\bindia\b", text):
         return _india_catalog(text)
-    scope = None
-    if re.search(r"\bchicago\b", text) and re.search(r"\billinois\b", text):
-        roles = [role for role in ("Data Analyst", "Registered Nurse") if role.lower() in text]
-        if len(roles) == 1:
-            scope = HiringRequest(role=roles[0], location="Chicago, Illinois", country="us")
-    elif "data analyst" in text:
-        if "austin" in text and "texas" in text:
-            scope = HiringRequest(role="Data Analyst", location="Austin, Texas", country="us")
-        elif "denver" in text and "colorado" in text:
-            scope = HiringRequest(role="Data Analyst", location="Denver, Colorado", country="us")
-    elif "mechanical" in text and "austin" in text and "texas" in text:
-        scope = HiringRequest(role="Mechanical Engineer", location="Austin, Texas", country="us")
-    if scope is not None:
-        filters = _explicit_filters(text)
-        # A preference about industry experience is separate from the report currency.
-        remaining = re.sub(r"\bprefer(?:red)?\s+[\w -]+?\s+experience\b", "", text)
-        for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY):
-            remaining = pattern.sub(" ", remaining)
-        remaining = re.sub(
-            r"\b(?:data analyst|registered nurse|mechanical engineer|mechanical|engineer|texas|austin|denver|colorado|chicago|illinois|"
-            r"bengaluru|bangalore|india|united states|us|usa|in|for|only|the|past|last|currency|"
-            r"salary|pay|report|level|fully|hire|hiring|a|an|of|over|with|days)\b", " ", remaining,
-        )
-        if (
-            not 1 <= filters.get("days", 30) <= 90
-            or any(len(set(pattern.findall(text))) > 1 for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY))
-            or re.search(r"\w", remaining)
-            or len(set(re.findall(r"\b(?:austin|denver|bengaluru|bangalore|chicago)\b", text))) > 1
-            or len(set(re.findall(r"\b(?:texas|colorado|illinois)\b", text))) > 1
-            or len(set(re.findall(r"\b(?:data analyst|registered nurse|mechanical)\b", text))) > 1
-        ):
+    return _international_catalog(text)
+
+
+_ROLE_QUESTION = "Which role or engineering discipline are you hiring for?"
+_MARKET_QUESTION = "Which city or region should the search cover?"
+_REGION_PATTERN = "|".join(map(re.escape, sorted(US_REGIONS, key=len, reverse=True)))
+_US_MARKET = re.compile(
+    rf"^(?P<city>[a-z][a-z .'-]{{0,65}}?),\s*(?P<region>{_REGION_PATTERN})"
+    r"(?:,\s*(?:us|usa|united states(?: of america)?))?$"
+)
+_UK_MARKET = re.compile(r"^([a-z][a-z .'-]{0,65}?),\s*(?:gb|uk|united kingdom|great britain)$")
+
+
+def _international_catalog(text: str) -> ModelResult:
+    """Pair one supported occupation with an independently parsed market."""
+    text = re.sub(r"\bprefer(?:red)?\s+[\w -]+?\s+experience\b", "", text)
+    filters = _explicit_filters(text)
+    if not 1 <= filters.get("days", 30) <= 90:
+        return ModelResult({"questions": [_FIXTURE_RETRY]})
+    for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY):
+        if len(set(pattern.findall(text))) > 1:
             return ModelResult({"questions": [_FIXTURE_RETRY]})
-        scope = scope.model_copy(update=filters)
-    questions = [] if scope else [
-        "Which role or engineering discipline are you hiring for?",
-        "Which city or region should the search cover?",
-    ]
-    return ModelResult(Intake(scope=scope, questions=questions).model_dump(mode="json"))
+        text = pattern.sub(" ", text)
+    text = re.sub(r"\b(?:only|the|past|last|currency|salary|pay|report|level|fully|hire|hiring|over|with|days)\b",
+                  " ", text)
+    roles = {m[0] for m in ROLE_PATTERN.finditer(text)}
+    roles.update(re.findall(r"\bregistered nurse\b", text))
+    if len(roles) > 1:
+        return ModelResult({"questions": [_FIXTURE_RETRY]})
+    role = next(iter(roles), None)
+    if role:
+        text = text.replace(role, " ")
+    text = re.sub(r"^\s*(?:engineer|developer|manager|analyst)\b", "", text)
+    text = re.sub(r"^\s*(?:in|for)\s+", "", text)
+    market = " ".join(text.strip(" ,;.?!").split())
+    country = location = None
+    if match := _US_MARKET.fullmatch(market):
+        city, region = match.groups()
+        location, country = f"{city.title()}, {US_REGIONS[region].title()}", "us"
+    elif match := _UK_MARKET.fullmatch(market):
+        city = match[1]
+        location, country = city.title(), "gb"
+    if location and re.search(r"\b(?:or|and|except|not|without|exclude|any|in|for)\b", city):
+        return ModelResult({"questions": [_FIXTURE_RETRY]})
+    questions = []
+    if not role:
+        questions.append(_ROLE_QUESTION)
+    if not location:
+        if role and market and market not in US_REGIONS:
+            questions.append("Which city and US state or UK country should I use? Try Seattle, WA or London, UK.")
+        else:
+            questions.append(_MARKET_QUESTION)
+    if questions:
+        return ModelResult({"questions": questions})
+    title = role.title() if role == "registered nurse" else ROLES[role].title
+    scope = HiringRequest(role=title, location=location, country=country, **filters)
+    return ModelResult(Intake(scope=scope, questions=[]).model_dump(mode="json"))
 
 
 fixture_intake = catalog_intake  # Compatibility for the offline test harness.

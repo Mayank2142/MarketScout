@@ -233,7 +233,8 @@ def test_plan_location_edit_pins_filters_during_a_new_clarification(tmp_path):
         return ModelResult({"records": [{"posting_id": payload["postings"][0]["posting_id"], "relevant": True}]})
 
     with run_service(tmp_path, provider, intake=intake, review=review, limits=Limits(target=1)) as service:
-        first = service.start(REQUEST + ", USD", review_search_plan=True, preferred_currency="GBP")
+        first = service.start("Senior " + REQUEST + ", remote, past 14 days, USD",
+                              review_search_plan=True, preferred_currency="GBP")
         pending = service.review_plan(
             first.run_id, first.interrupt_id, EditPlanScope(action="edit_scope", location="Denver"),
         )
@@ -290,7 +291,8 @@ def test_review_repairs_only_unresolved_ids_and_rejects_unfounded_claims(tmp_pat
         assert {posting.posting_id for posting, _ in service.store.accepted(snapshot.run_id)} == {
             "a", "b",
         }
-        assert report.recommendations.skills == []
+        # Posting b explicitly requires both skills. The invented Java claim remains excluded.
+        assert report.recommendations.skills == ["Python", "SQL"]
         assert any("JavaScript was mentioned" in item.statement for item in report.insights)
         median = next(item for item in report.insights if item.id == "pay_median")
         assert median.value is None and "Insufficient sample" in median.statement

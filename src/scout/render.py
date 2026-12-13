@@ -127,9 +127,23 @@ def publish_brief(brief: MarketBrief, *, manifest: dict | None = None) -> Publis
     fields = brief.model_dump(exclude={"pay_benchmark"})
     fields["summary"] = brief_summary(
         brief.scope, benchmark.eligible, band, brief.status == "partial",
-        directional=benchmark.status == "directional",
+        directional=benchmark.status == "directional", findings=brief.insights,
     )
     notes = brief.run_notes
+    # A target and a per-query page cap can both be reached on the same run.
+    cap = (manifest or {}).get("limits", {}).get("pages_per_variant")
+    if brief.status == "partial" and isinstance(cap, int) and cap > 0:
+        for page in notes.searches:
+            total = page.get("provider_total")
+            if page["page"] != cap or not isinstance(total, int):
+                continue
+            queried = page["query"]
+            returned = sum(item["returned_rows"] for item in notes.searches if item["query"] == queried)
+            if total > returned:
+                reason = (f"The {cap}-page limit was reached for {queried['title']} over {queried['days']} days "
+                          f"after {returned} results. The provider estimated {total} results for that query.")
+                if reason not in notes.limitations:
+                    notes = notes.model_copy(update={"limitations": [*notes.limitations, reason]})
     coverage = notes.search_coverage or search_coverage(brief.scope, notes, manifest or {})
     outlook = brief.hiring_outlook
     qualifier = "" if outlook.assessed else "Provisional · "
@@ -143,6 +157,11 @@ def publish_brief(brief: MarketBrief, *, manifest: dict | None = None) -> Publis
     if recommendations.version == "v1":
         # Historical recommendations used all mentions. Their original findings retain that evidence.
         recommendations = recommendations.model_copy(update={"skills": []})
+    if not recommendations.skills:
+        recommendations = recommendations.model_copy(update={
+            "skills_note": "No explicit skill requests were verified in the available snippets."
+            if recommendations.version == "v2" else "This historical brief recorded mentions only.",
+        })
     return PublishedBrief(**{
         **fields, "insights": findings, "pay_benchmark": benchmark,
         "recommendations": recommendations,
@@ -209,6 +228,8 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
     lines.append(f"- {escape_markdown(recommendations.salary_note)}")
     if recommendations.skills:
         lines.append("- **Requested skills to lead with** " + ", ".join(map(escape_markdown, recommendations.skills)))
+    elif recommendations.skills_note:
+        lines.append("- **Requested skills to lead with** " + escape_markdown(recommendations.skills_note))
 
     outlook = brief.hiring_outlook
     lines.extend([
@@ -224,6 +245,13 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
         f"- Reviewed {notes.analysed_ads} postings and accepted {notes.accepted_ads}.",
         f"- Retrieved {notes.retrieved_pages} pages.",
     ])
+    if notes.versions.execution_mode:
+        lines.extend([
+            f"- **Execution** {notes.versions.execution_mode} · {escape_markdown(notes.versions.model or 'offline')}",
+            f"- Provider attempts — {notes.usage.get('jobs_calls', 0)} jobs, {notes.usage.get('model_calls', 0)} model",
+            (f"- Successful model selections {notes.counts.get('model_selections', 0)} · "
+             f"successful review responses {notes.counts.get('model_review_calls_ok', 0)}"),
+        ])
     if "approved_queries" in notes.counts:
         lines.append(
             f"- **Approved queries** {notes.counts['retrieved_queries']} of {notes.counts['approved_queries']} "

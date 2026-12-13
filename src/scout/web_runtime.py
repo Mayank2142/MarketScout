@@ -14,10 +14,8 @@ from pydantic import Field, TypeAdapter
 
 from . import policy
 from .brief_questions import BriefAssistant
-from .config import JobSettings, Settings
 from .contracts import Contract, PlanDecision
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
-from .policy import ADZUNA, model_transfer_allowed
 from .run_journal import ACTIVE, Admission, Claim, Operation, RunAction, RunJournal, RunKey, Source
 from .runtime import ProviderSetupError, Runtime, open_runtime
 from .service import RunService, ServiceError
@@ -124,19 +122,6 @@ class WebRuntime:
         if store is None:
             raise ServiceError("brief_not_available")
         return store
-
-    def live_configured(self) -> bool:
-        with self._resources_lock:
-            if "live" in self._runtimes:
-                return True
-            try:
-                if model_transfer_allowed(ADZUNA):
-                    Settings.from_env()
-                else:
-                    JobSettings.from_env()
-            except ValueError:
-                return False
-            return True
 
     def activity(self, key: RunKey) -> Activity:
         with self._jobs_lock:

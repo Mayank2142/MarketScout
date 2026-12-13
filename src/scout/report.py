@@ -4,6 +4,7 @@ from .adzuna import Adzuna
 from .contracts import (
     AdzunaAttribution,
     Exchange,
+    Finding,
     HiringRequest,
     MarketBrief,
     PayBand,
@@ -174,12 +175,18 @@ class ReportWorkflow:
             run_id=run_id,
             status=status,
             scope=scope,
-            summary=brief_summary(scope, len(rows), market.recommendations.salary_band, incomplete),
+            summary=brief_summary(scope, len(rows), market.recommendations.salary_band, incomplete,
+                                  findings=market.findings),
             insights=market.findings,
             recommendations=market.recommendations,
             hiring_outlook=market.outlook,
             run_notes=RunNotes(
                 versions=RunVersions(
+                    execution_mode=("fixture" if self.fixture else "local"
+                                    if manifest.get("analysis_version") == "local-title-v1" else "gemini"
+                                    if manifest.get("model_config", {}).get("adapter") == "gemini-generateContent-v1"
+                                    else None),
+                    model=manifest.get("model") if not self.fixture else None,
                     catalog=manifest.get("catalog_version", "unknown"),
                     normalization=manifest.get("normalization_version", "unknown"),
                     data_policy=manifest.get("policy_version", "unknown"),
@@ -196,6 +203,10 @@ class ReportWorkflow:
                         value for key, value in counts.items() if not key.startswith("reason:")
                     ),
                     "reviewed": self.store.reviewed_count(run_id),
+                    "model_selections": sum(row["outcome"] == "ok"
+                                            for row in self.store.calls(run_id, "model:search")),
+                    "model_review_calls_ok": sum(row["outcome"] == "ok"
+                                                 for row in self.store.calls(run_id, "model:review")),
                     "accepted": len(rows),
                     "scope_excluded": counts.get("excluded", 0) - counts.get("reason:role_irrelevant", 0),
                     "relevance_excluded": counts.get("reason:role_irrelevant", 0),
@@ -229,15 +240,28 @@ class ReportWorkflow:
 
 def brief_summary(
     scope: HiringRequest, count: int, band: PayBand | None, incomplete: bool, *, directional: bool = False,
+    findings: list[Finding] | None = None,
 ) -> str:
     first = (
         f"The search observed {count} relevant unique postings for {scope.role} in {scope.location}."
         if count else f"The completed search observed zero relevant postings for {scope.role} in {scope.location}."
     )
+    index = {item.id: item for item in findings or []}
+    recent = index.get("recent_7d")
+    if recent and recent.denominator:
+        first = (first[:-1] + f", with {recent.support_count} of {recent.denominator} dated postings "
+                 "appearing in the last seven days.")
     qualifier = " (directional estimate)" if directional else ""
     second = (
         f"The middle half of comparable advertised pay was {band.currency} "
         f"{band.low:,.0f} to {band.high:,.0f} per year{qualifier}."
         if band else "The observed postings did not support a suggested salary range."
     )
+    if count and "pay_disclosure" in index and "pay_median" in index:
+        disclosed = index["pay_disclosure"].support_count
+        comparable = index["pay_median"].support_count
+        coverage = f"{disclosed} of {count} postings disclosed pay and {comparable} supported annual comparison"
+        second = (f"{coverage}, with the middle half at {band.currency} {band.low:,.0f} to "
+                  f"{band.high:,.0f} per year{qualifier}." if band else
+                  f"{coverage}, too few for a reliable salary range.")
     return " ".join([first, second, *(["Retrieval or review coverage was incomplete."] if incomplete else [])])

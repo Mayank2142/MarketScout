@@ -103,7 +103,8 @@ def _outlook(
     ):
         return Outlook(
             label="Competitive", assessed=False, confidence="Low",
-            reason="Insufficient evidence to judge hiring difficulty from the original 30-day cohort.",
+            reason=(f"Insufficient evidence from {len(cohort)} dated ads and {len(employer_counts)} known "
+                    "employers in the 30-day cohort to judge hiring difficulty."),
             inputs=inputs,
         )
     if len(employer_counts) >= 15 and leading <= 0.35 and recent >= 0.35:
@@ -119,7 +120,9 @@ def _outlook(
     return Outlook(
         label=label, assessed=True,
         confidence=confidence(len(cohort), min(date_coverage, employer_coverage), ceiling=ceiling),
-        reason=reason, inputs=inputs,
+        reason=(f"{len(employer_counts)} known employers and {round(recent * len(cohort))} of "
+                f"{len(cohort)} dated ads in the last week. {reason}"),
+        inputs=inputs,
     )
 
 

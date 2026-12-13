@@ -48,7 +48,7 @@ from .render import ReportUnavailable, finding_evidence, publish_brief, read_rep
 from .retrieval.answer import Answer, Question, answer
 from .retrieval.search import Sample
 from .run_journal import RunAction, Source
-from .runtime import ProviderSetupError
+from .runtime import ProviderSetupError, live_capabilities
 from .search import CATALOG_VERSION
 from .service import ServiceError
 from .shared import (
@@ -126,6 +126,9 @@ class Accepted(Contract):
 
 class SettingsView(Contract):
     live_configured: bool
+    execution_mode: str | None = None
+    model_review: bool | None = None
+    setup_error: str | None = None
 
 
 class PreferencesView(Contract):
@@ -428,10 +431,12 @@ def create_app(
         response.delete_cookie(SESSION_COOKIE, secure=True, httponly=True, samesite="strict", path="/")
         return SessionView(shared=True)
 
-    @app.get(API + "/settings")
+    @app.get(API + "/settings", response_model_exclude_none=True)
     def settings(http: Request) -> SettingsView:
         authenticated(http)
-        return SettingsView(live_configured=live_allowed() and runtime(http).live_configured())
+        if not live_allowed():
+            return SettingsView(live_configured=False)
+        return SettingsView(**live_capabilities())
 
     @app.get(API + "/india-catalog")
     def india_catalog(http: Request) -> dict:

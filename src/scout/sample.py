@@ -22,7 +22,7 @@ from .render import (
     source_markdown,
 )
 from .report import brief_summary, search_coverage, search_receipts
-from .search import propose_search, query_counts
+from .search import NORMALIZATION_VERSION, propose_search, query_counts
 
 Journey = Literal["clear", "ambiguous"]
 
@@ -64,7 +64,24 @@ def _evidence_index(brief: MarketBrief, rows: list[tuple[Posting, Extraction]], 
     }
 
 
-def _audit(store: EvidenceStore, brief: MarketBrief) -> dict:
+def _verify_model_evidence(store: EvidenceStore, brief: MarketBrief, pages: list[dict], rows: list) -> None:
+    """Require model receipts for every executed query and accepted posting in a Gemini bundle."""
+    def receipts(operation: str) -> list[dict]:
+        return [json.loads(attempt["receipt_json"]) for attempt in store.calls(brief.run_id, operation)
+                if attempt["outcome"] == "ok"]
+
+    selections, reviews = receipts("model:search"), receipts("model:review")
+    chosen = [q for result in selections for q in result["queries"]]
+    reviewed = {r["posting_id"] for result in reviews for r in result["records"] if r["relevant"]}
+    if (not pages or not selections or not reviews
+            or len(selections) != brief.run_notes.counts.get("model_selections")
+            or len(reviews) != brief.run_notes.counts.get("model_review_calls_ok")
+            or any(page["query"] not in chosen for page in pages)
+            or any(posting.posting_id not in reviewed for posting, _ in rows)):
+        raise ReportUnavailable("sample_model_evidence_missing")
+
+
+def _audit(store: EvidenceStore, brief: MarketBrief, *, recheck_skills: bool = False) -> dict:
     run_id = brief.run_id
     notes = brief.run_notes
     cutoff = parse_date(notes.as_of_utc)
@@ -80,13 +97,30 @@ def _audit(store: EvidenceStore, brief: MarketBrief) -> dict:
         or notes.usage != store.usage(run_id)
     ):
         raise ReportUnavailable("sample_integrity_failed")
+    if notes.versions.execution_mode == "gemini":
+        _verify_model_evidence(store, brief, pages, rows)
     window = max((page["query"]["days"] for page in pages), default=brief.scope.days or 30)
     incomplete = brief.status == "partial"
     measured = analyse_market(
         brief.scope, rows, at=cutoff, window_days=window, incomplete=incomplete,
         recommendation_version=brief.recommendations.version,
     )
-    summary = brief_summary(brief.scope, len(rows), measured.recommendations.salary_band, incomplete)
+    if recheck_skills:
+        # Recompute only requested skills from saved, grounded extractions. Do not edit the stored run.
+        if brief.recommendations.version != "v2":
+            raise ReportUnavailable("sample_skill_version_unsupported")
+        other = [item for item in brief.insights if not item.id.startswith("requested_skill_")]
+        if other != [item for item in measured.findings if not item.id.startswith("requested_skill_")]:
+            raise ReportUnavailable("sample_integrity_failed")
+        brief.insights = measured.findings
+        brief.recommendations.skills = measured.recommendations.skills
+        brief.recommendations.skill_finding_ids = measured.recommendations.skill_finding_ids
+        notes.limitations.append(
+            f"Requested skills rechecked offline against saved snippets with rules {NORMALIZATION_VERSION[:12]}. "
+            "The original run is unchanged."
+        )
+    summary = brief_summary(brief.scope, len(rows), measured.recommendations.salary_band, incomplete,
+                            findings=measured.findings if notes.versions.execution_mode else None)
     if (
         measured.findings != brief.insights
         or measured.recommendations != brief.recommendations
@@ -195,7 +229,7 @@ def _publish(directory: Path, files: dict[str, bytes]) -> None:
 
 def write_sample(
     store: EvidenceStore, run_id: str, *, request: str, journey: Journey,
-    expected_fixture: bool, directory: Path,
+    expected_fixture: bool, directory: Path, recheck_skills: bool = False,
 ) -> dict:
     brief = store.brief(run_id)
     if brief is None:
@@ -215,7 +249,7 @@ def write_sample(
     if any(not item.questions or len(item.questions) != len(item.answers) for item in exchanges):
         raise ReportUnavailable("sample_integrity_failed")
 
-    evidence = _audit(store, brief)
+    evidence = _audit(store, brief, recheck_skills=recheck_skills)
     _publish(directory, {
         "brief.json": (publish_brief(brief, manifest=manifest).model_dump_json(indent=2) + "\n").encode("utf-8"),
         "brief.md": render_markdown(brief, manifest=manifest).encode("utf-8"),

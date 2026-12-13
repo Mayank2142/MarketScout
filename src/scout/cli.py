@@ -43,6 +43,7 @@ def _read_report(args, directory: Path) -> int:
             receipt = write_sample(
                 store, args.run_id, request=args.request, journey=args.journey,
                 expected_fixture=not (args.live or args.live_intake), directory=args.output_dir,
+                recheck_skills=args.recheck_skills,
             )
             print(json.dumps(receipt, indent=2))
         else:
@@ -71,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         "--search-only", action="store_true",
         help="Stop after evidence collection. Use for in-progress Phase 3 search checkpoints.",
     )
+    parser.add_argument("--assessment", action="store_true", help="Require authorized Gemini search and review.")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument(
         "--live-intake", action="store_true",
@@ -121,8 +123,12 @@ def main(argv: list[str] | None = None) -> int:
     sample.add_argument("--request", required=True, help="The original hiring request.")
     sample.add_argument("--journey", required=True, choices=["clear", "ambiguous"])
     sample.add_argument("--output-dir", required=True, type=Path)
+    sample.add_argument("--recheck-skills", action="store_true",
+                        help="Revalidate requested skills locally in a new bundle without changing the saved run.")
     args = parser.parse_args(argv)
 
+    if args.assessment and (not args.live or args.search_only):
+        parser.error("--assessment requires --live and a full report")
     paid = args.live or args.live_intake
     if not paid and not policy.OFFLINE_TESTS:
         parser.error("Use --live for Adzuna. Synthetic sources are restricted to offline tests.")
@@ -136,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with open_runtime(
             directory, live=paid, search=args.live or args.fixture_search,
-            report=not args.search_only,
+            report=not args.search_only, assessment=args.assessment,
         ) as service:
             if args.command == "run":
                 result = service.start(
