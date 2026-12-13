@@ -16,11 +16,12 @@ test("the measure chooser shows gaps and withholds medians without three support
   }));
   await page.route("**/api/v1/watches", route => route.fulfill({ json: [watch] }));
   await page.route("**/api/v1/watches/*/captures", route => route.fulfill({
-    json: { ...watch, points, qualifying: 3, alerts: [] },
+    json: { ...watch, points, qualifying: 3, weekly: 2, alerts: [] },
   }));
   await page.goto("/watches/" + id);
   const chart = page.getByRole("list", { name: "Historical observations" });
   await expect(chart.getByText("Incomplete search or review")).toBeVisible();
+  await expect(page.getByText(/2 consecutive qualifying weeks/)).toBeVisible();
   await page.getByLabel("Chart measure").selectOption("skill:SQL");
   await expect(chart.getByText("50.0%")).toHaveCount(3);
   await page.getByLabel("Chart measure").selectOption("pay");
