@@ -24,7 +24,7 @@ The [language challenge](../tests/test_language_challenge.py) uses eight negativ
 
 ## Compensation and comparison
 
-A verified disclosure can have no usable annual amount. The verifier separates two-sided base pay from bounds and conflicting claims, including alternatives within the same sentence. A named bonus stays outside base pay. Hourly conversion requires full-time evidence. Use the stated weekly hours times 52 when verified. Missing hours permit a labeled 2,080-hour assumption. Unresolved schedule text, such as “Hours: 40.00” without a period, blocks annualization. A provider estimate cannot turn an explicit minimum into an exact salary. The [mixed sample test](../tests/test_intent_variations.py) reconciles seven disclosures to five comparable postings and blocks a numeric comparison between the two thin samples.
+A verified disclosure can have no usable annual amount. The verifier separates two-sided base pay from bounds and conflicting claims, including alternatives within the same sentence. A named bonus stays outside base pay. Hourly conversion requires full-time evidence. Multiply verified hours per week by stated paid weeks, using 52 only without evidence of a limited year. An explicit seasonal schedule needs a verified duration. With no schedule evidence a labeled 2,080-hour assumption is allowed. Parenthesized floors and ceilings remain bounds. Packages including bonuses or tips cannot establish base pay by subtraction. Unresolved schedule text, such as “Hours: 40.00” without a period, blocks annualization. A provider estimate cannot turn an explicit minimum into an exact salary. The [mixed sample test](../tests/test_intent_variations.py) reconciles seven disclosures to five comparable postings and blocks a numeric comparison between the two thin samples.
 
 The base-pay verifier checks the full snippet before counting an amount. In the controlled 15-posting regression a USD 6,000 annual training budget contributes zero disclosures. Adding an explicit USD 90,000 base salary to each ad produces a USD 90,000 median. Required and preferred skill labels also need a matching cue within the skill's own clause. A compound quote that requires SQL and explicitly denies using Python contributes only SQL to the requested skills. [Report regressions](../tests/test_reports.py) · [Skill regressions](../tests/test_metrics.py)
 
@@ -74,6 +74,16 @@ The Caddy pilot verified the HTTPS and backup-restore paths on loopback. Fifteen
 ## Local regression checks
 
 GitHub Actions runs Ruff, the Python suite, ESLint, Vitest, the production build and Chromium workflows from the lockfiles without provider credentials. Browser checks cover opening paused runs, recovery before the first checkpoint, comparison, sparse pay, evidence links and responsive layouts. The shared pilot uses a separate manual HTTPS and restore check. [Repository checks](https://github.com/Mayank2142/MarketScout/actions/workflows/checks.yml)
+
+## Assessment regression checks
+
+The [assessment regressions](../tests/test_release_quality.py) cover geographic suffixes, remote eligibility, combined answers after reopening a checkpoint, explicit rolling windows, structured proposals, search limits, pay evidence and export parity. The [separate decision cases](../tests/test_decision_checks.py) include ten skill contexts, five without a current request and five with one. Check false promotions on the former and missed requests on the latter. Both the local result and a controlled model proposal must pass. These are engineering checks with known answers.
+
+On 14 December 2026, two private Adzuna runs used Gemini with `intake-v3`, `select-v1` and `extract-v3`. The verification target was eight, with a page size of 15. Bengaluru Data Analyst went directly to retrieval and accepted 15 of 15 reviewed postings, with zero comparable salaries. Engineer in Texas paused before retrieval, asked two questions, reopened on the same thread and resolved to Mechanical Engineer in Austin, Texas. Nine postings were reviewed and accepted, with one comparable salary. Together the runs used two Adzuna calls and seven Gemini calls. Neither supports a salary band.
+
+The verifier downgraded ten model skill classifications without enough contextual support. No skill qualified as a current request in this sample. An independent reviewer has yet to label the 24 snippets. This sample can reveal missed requests. With no positive predictions, precision is undefined. A separate positive sample is necessary to estimate false promotions. Private postings, forms and predictions are excluded from Git.
+
+Nine distinct earlier runs were rechecked offline on copies. The two earlier assessment reports also received append-only revisions with their original evidence retained. Historical reverification preserves the cohort and the saved plan. A wrong original market or an unsearched variant requires fresh retrieval.
 
 ## Parallel posting review
 

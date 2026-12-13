@@ -10,6 +10,9 @@
 | `raw_request` | The service records the submitted hiring request. A scope revision replaces the current text and starts intake again. |
 | `scope` | Intake verifies the proposed role, market and explicit filters against the request and answers before planning. Unresolved scope routes to clarification on the same thread. A city answer can complete a saved region. Vague replies do not authorize a city or statewide search. The dispatcher checks each page against the resolved scope, the selected round and any approved plan. |
 | `clarification_round` | The service initializes the counter. The merge node increments it after applying a clarification, up to two rounds. |
+| `market_boundary` | Intake freezes the resolved country, state where applicable, and locality. A confirmed statewide US search omits the city. Each dispatch checks the boundary alongside the approved arguments and window. A revised scope creates a new boundary. |
+| `constraint_status` | Intake assigns absent, resolved, ambiguous, conflicting or unsupported to each field. A pending scope remains unapproved. A final brief records the resolved and absent fields. |
+| `filter_adjustments` | The final intake records corrections to unsupported model suggestions by field. Typed plan edits carry these explanations forward. Replacing the request starts a fresh interpretation. |
 | `filter_sources` | Intake maps normalized filters to the request, answer ID, approved plan or saved preference. Run Notes expose this mapping. |
 | `filter_evidence` | Intake records the original short phrases for supported filters. Editing the role or market preserves the phrases. A replacement request starts fresh. Model guesses and stored preferences have no user quote. Older reports may omit this field. |
 | `question_fields` | The question node records the purpose of each local clarification by question ID. Resume orders submitted answers by those IDs. Older checkpoints retain wording-based compatibility. |
