@@ -8,6 +8,24 @@ from dotenv import load_dotenv
 _DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 
+def data_root() -> Path:
+    return Path(os.environ.get("SCOUT_DATA_DIR") or "data")
+
+
+def live_disabled(directory: Path | None = None) -> bool:
+    """Check the global switch and the effective workspace again before each attempt."""
+    shared = bool(os.getenv("SCOUT_SHARED_ORIGIN", "").strip())
+    root = data_root()
+    return (
+        os.getenv("SCOUT_DISABLE_LIVE") == "1"
+        or os.getenv("SCOUT_PROFILE") in {"reviewer", "staging"}
+        or (shared and os.getenv("SCOUT_SHARED_LIVE") != "1")
+        or (root / "STOP_LIVE").exists()
+        or (shared and (root / "shared" / "STOP_LIVE").exists())
+        or (directory is not None and (directory / "STOP_LIVE").exists())
+    )
+
+
 def gemini_model(name: str) -> str:
     if not re.fullmatch(r"gemini-[a-z0-9][a-z0-9.-]{0,95}", name.strip()):
         raise ValueError("Set GEMINI_MODEL to a Gemini model ID.")

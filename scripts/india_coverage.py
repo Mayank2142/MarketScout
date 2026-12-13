@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,7 +10,7 @@ from dotenv import load_dotenv
 
 from scout.adzuna import Adzuna
 from scout.analysis import local_review
-from scout.config import JobSettings
+from scout.config import JobSettings, live_disabled
 from scout.contracts import HiringRequest, SearchQuery
 from scout.grounding import exclude_reason, normalized
 from scout.ports import ProviderError
@@ -67,7 +66,7 @@ def main():
     args = parser.parse_args()
     load_dotenv()
     settings = JobSettings.from_env()
-    if "in" not in settings.countries or os.getenv("SCOUT_DISABLE_LIVE") == "1" or Path("data/STOP_LIVE").exists():
+    if "in" not in settings.countries or live_disabled():
         parser.error("India live searches are disabled.")
     provider = Adzuna(settings.app_id, settings.app_key, settings.countries)
     results = {"source": "Adzuna", "catalog": CATALOG_VERSION, "days": 30, "page_limit": 1, "markets": []}
@@ -75,7 +74,7 @@ def main():
         for role, city in MARKETS:
             if results["markets"]:
                 time.sleep(12)
-            if Path("data/STOP_LIVE").exists():
+            if live_disabled():
                 break
             row = measure(provider, role, city)
             results["markets"].append(row)

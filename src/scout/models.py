@@ -6,7 +6,7 @@ import httpx
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from .config import gemini_model
+from .config import gemini_model, live_disabled
 from .contracts import (
     ExtractionBatch,
     Intake,
@@ -77,6 +77,8 @@ class ChatModels:
         self._transport = transport
 
     def _invoke(self, instruction: str, payload: dict, schema=None) -> ModelResult:
+        if live_disabled():
+            raise ModelError("live_disabled")
         config = {"maxOutputTokens": self._max_tokens}
         body = {
             "systemInstruction": {"parts": [{"text": instruction}]},

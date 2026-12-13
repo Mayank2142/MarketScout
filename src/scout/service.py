@@ -91,6 +91,7 @@ class RunService:
             self._graph = build_graph(
                 self.store, intake, countries, SqliteSaver(self._checkpoint),
                 model_budget=limits.model_calls, paid_intake=paid_intake,
+                local_intake=model_version == "local-title-v1",
                 fetch_page=fetch_page, search_adapters=search_adapters, limits=limits,
                 analysis_adapter=analysis_adapter, local_analysis=local_analysis,
             )
@@ -115,10 +116,11 @@ class RunService:
         }
         if search_adapters is not None:
             self._configuration["search_version"] = "v1"
-        if local_analysis:
+        if model_version == "local-title-v1" or local_analysis:
             self._configuration.update(model_config={"adapter": "catalog-v1"},
-                                       prompt_versions={"adapter": "catalog-v1"},
-                                       analysis_version="local-title-v1")
+                                       prompt_versions={"adapter": "catalog-v1"})
+        if local_analysis:
+            self._configuration["analysis_version"] = "local-title-v1"
         elif analysis_adapter is not None:
             self._configuration["analysis_version"] = "v1"
 

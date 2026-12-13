@@ -182,6 +182,7 @@ def build_graph(
     *,
     model_budget: int = 30,
     paid_intake: bool = False,
+    local_intake: bool = False,
     fetch_page: SearchBoundary | None = None,
     search_adapters: SearchAdapters | None = None,
     analysis_adapter: ModelCallable | None = None,
@@ -191,7 +192,7 @@ def build_graph(
     limits = limits or Limits()
 
     def call_intake(state: ScoutState, payload: dict) -> Intake:
-        if local_analysis:
+        if local_analysis or local_intake:
             return Intake.model_validate(intake_adapter(payload).payload)
         run_id = state["run_id"]
         operation = f"model:intake:{state.get('clarification_round', 0)}:{fingerprint(payload)}"
@@ -555,7 +556,11 @@ def catalog_intake(payload: dict) -> ModelResult:
     if CITY_PATTERN.search(text) or re.search(r"\bindia\b", text):
         return _india_catalog(text)
     scope = None
-    if "data analyst" in text:
+    if re.search(r"\bchicago\b", text) and re.search(r"\billinois\b", text):
+        roles = [role for role in ("Data Analyst", "Registered Nurse") if role.lower() in text]
+        if len(roles) == 1:
+            scope = HiringRequest(role=roles[0], location="Chicago, Illinois", country="us")
+    elif "data analyst" in text:
         if "austin" in text and "texas" in text:
             scope = HiringRequest(role="Data Analyst", location="Austin, Texas", country="us")
         elif "denver" in text and "colorado" in text:
@@ -569,7 +574,7 @@ def catalog_intake(payload: dict) -> ModelResult:
         for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY):
             remaining = pattern.sub(" ", remaining)
         remaining = re.sub(
-            r"\b(?:data analyst|mechanical engineer|mechanical|engineer|texas|austin|denver|colorado|"
+            r"\b(?:data analyst|registered nurse|mechanical engineer|mechanical|engineer|texas|austin|denver|colorado|chicago|illinois|"
             r"bengaluru|bangalore|india|united states|us|usa|in|for|only|the|past|last|currency|"
             r"salary|pay|report|level|fully|hire|hiring|a|an|of|over|with|days)\b", " ", remaining,
         )
@@ -577,7 +582,9 @@ def catalog_intake(payload: dict) -> ModelResult:
             not 1 <= filters.get("days", 30) <= 90
             or any(len(set(pattern.findall(text))) > 1 for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY))
             or re.search(r"\w", remaining)
-            or len(set(re.findall(r"\b(?:austin|denver|bengaluru|bangalore)\b", text))) > 1
+            or len(set(re.findall(r"\b(?:austin|denver|bengaluru|bangalore|chicago)\b", text))) > 1
+            or len(set(re.findall(r"\b(?:texas|colorado|illinois)\b", text))) > 1
+            or len(set(re.findall(r"\b(?:data analyst|registered nurse|mechanical)\b", text))) > 1
         ):
             return ModelResult({"questions": [_FIXTURE_RETRY]})
         scope = scope.model_copy(update=filters)

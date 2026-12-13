@@ -8,6 +8,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from .config import live_disabled
 from .contracts import Posting, ProviderPage, SearchQuery
 from .ports import ProviderError
 
@@ -107,6 +108,8 @@ class Adzuna:
         )
 
     def fetch_page(self, query: SearchQuery, page: int) -> ProviderPage:
+        if live_disabled():
+            raise ProviderError("live_disabled")
         if query.country not in self.countries or not re.fullmatch("[a-z]{2}", query.country):
             raise ProviderError("unsupported_country")
         try:

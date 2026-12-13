@@ -9,7 +9,7 @@ from pathlib import Path
 from time import time
 from typing import Literal
 
-from .config import Limits
+from .config import Limits, live_disabled
 from .evidence import fingerprint, serialize
 from .service import ServiceError
 from .shared import Accounts, SharedConfig, SharedError
@@ -235,9 +235,7 @@ class RunJournal:
                        (*claim.key, claim.fence))
 
     def killed(self):
-        import os
-        return bool((self.shared and not self.shared.allow_live) or os.getenv("SCOUT_DISABLE_LIVE") == "1"
-                    or (self.path.parent / "STOP_LIVE").exists())
+        return bool((self.shared and not self.shared.allow_live) or live_disabled(self.path.parent))
 
     def renew(self, claim):
         with self.connect() as db:

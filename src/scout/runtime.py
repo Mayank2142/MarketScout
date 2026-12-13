@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import policy
 from .adzuna import Adzuna
-from .config import JobSettings, Limits, Settings
+from .config import JobSettings, Limits, Settings, live_disabled
 from .fixtures import FixtureJobs, fixture_review
 from .graph import catalog_intake, fixture_intake
 from .models import ChatModels
@@ -79,12 +79,15 @@ def open_runtime(
                 provider = FixtureJobs()
                 search_adapters = SearchAdapters(fixture_select, provider)
                 review = fixture_review
+        def reserve(kind: str) -> bool:
+            return not live_disabled(directory) and (reserve_outbound is None or reserve_outbound(kind))
+
         service = RunService(
             directory, intake, countries=countries, model_version=model, limits=limits,
             paid_intake=live, search_adapters=search_adapters,
             analysis_adapter=review if report else None,
             local_analysis=local_analysis and report,
-            reserve_outbound=reserve_outbound if live else None,
+            reserve_outbound=reserve if live else None,
         )
         resources.callback(service.close)
         return Runtime(service, resources.pop_all())

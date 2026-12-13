@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from . import policy
+from .config import data_root, live_disabled
 from .contracts import ApprovePlan, EditPlanScope, RevisePlanScope
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
 from .render import ReportUnavailable, finding_evidence, read_report, render_export, write_export
@@ -126,9 +127,12 @@ def main(argv: list[str] | None = None) -> int:
     if not paid and not policy.OFFLINE_TESTS:
         parser.error("Use --live for Adzuna. Synthetic sources are restricted to offline tests.")
     fixture_path = "data/search-fixtures" if args.fixture_search else "data/fixtures"
-    directory = args.data_dir or Path("data" if paid else fixture_path)
+    directory = args.data_dir or (data_root() if paid else Path(fixture_path))
     if args.command in {"export", "evidence", "sample", "revoke-report"}:
         return _read_report(args, directory)
+    if paid and args.command not in {"inspect", "cancel"} and live_disabled(directory):
+        print(json.dumps({"error_code": "live_disabled"}))
+        return 2
     try:
         with open_runtime(
             directory, live=paid, search=args.live or args.fixture_search,

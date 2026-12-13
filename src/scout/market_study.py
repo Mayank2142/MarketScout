@@ -9,10 +9,11 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 from .compare import compare_briefs
-from .config import Limits, ModelSettings
+from .config import Limits, ModelSettings, live_disabled
 from .contracts import MarketBrief
 from .evidence import EvidenceStore
 from .grounding import normalized, parse_date
+from .policy import ADZUNA, model_transfer_allowed
 from .render import publish_brief, write_export
 from .runtime import open_runtime
 from .salary import pay_benchmark
@@ -119,7 +120,9 @@ def _capture(directory: Path, wave: str) -> None:
             return
         now = datetime.now(UTC)
         previous = WAVES[WAVES.index(wave) - 1] if wave != "baseline" else None
-        model = ModelSettings.from_env().model
+        if live_disabled(directory):
+            raise ValueError("Live collection is disabled.")
+        model = ModelSettings.from_env().model if model_transfer_allowed(ADZUNA) else "local-title-v1"
         if previous:
             prior = directory / f"{previous}.json"
             if not prior.is_file():
