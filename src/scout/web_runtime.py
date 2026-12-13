@@ -3,12 +3,11 @@
 import logging
 import sqlite3
 from collections import deque
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock, Thread
 
 from langgraph.store.sqlite import SqliteStore
 from pydantic import Field, TypeAdapter
@@ -18,9 +17,10 @@ from .config import Settings
 from .contracts import Contract, PlanDecision
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
 from .policy import ADZUNA, model_transfer_allowed
-from .run_journal import Admission, Operation, RunAction, RunJournal, RunKey, Source
-from .runtime import Runtime, open_runtime
+from .run_journal import ACTIVE, Admission, Claim, Operation, RunAction, RunJournal, RunKey, Source
+from .runtime import ProviderSetupError, Runtime, open_runtime
 from .service import RunService, ServiceError
+from .shared import SharedConfig
 from .state import RunProgress
 
 STORAGE_ERRORS = (OSError, sqlite3.DatabaseError, IncompatibleEvidenceSchema)
@@ -29,6 +29,8 @@ _PLAN_DECISION = TypeAdapter(PlanDecision)
 
 
 class Activity(Contract):
+    state: str | None = None
+    uncertain_calls: int = 0
     active: bool = False
     recoverable: bool = False
     operation: Operation | None = None
@@ -49,17 +51,16 @@ class WebRuntime:
 
     def __init__(
         self, directory: Path, *, journal_path: Path | None = None,
-        reserve_outbound: Callable[[str], bool] | None = None,
+        shared: SharedConfig | None = None,
     ):
         self.directory = directory
-        self.journal = RunJournal(journal_path or directory / "web.db")
+        self.journal = RunJournal(journal_path or directory / "web.db", shared)
         with ExitStack() as resources:
             self._preferences = resources.enter_context(
                 SqliteStore.from_conn_string(str(self.journal.path)),
             )
             self._preferences.setup()
             self._preference_resources = resources.pop_all()
-        self._reserve_outbound = reserve_outbound
         self.assistant = BriefAssistant()
         self._runtimes: dict[Source, Runtime] = {}
         self._stores: dict[Source, EvidenceStore] = {}
@@ -67,6 +68,12 @@ class WebRuntime:
         self._jobs: dict[RunKey, Job] = {}
         self._jobs_lock = Lock()
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="scout")
+
+        self._closing = Event()
+        self._dispatching = set()
+        with self._jobs_lock, self.journal.connect() as db:
+            for row in db.execute("SELECT DISTINCT source FROM dispatch WHERE state='queued'"):
+                self._kick(row[0])
 
     @staticmethod
     def _preference_namespace(account: str | None) -> tuple[str, ...]:
@@ -94,7 +101,6 @@ class WebRuntime:
             if source not in self._runtimes:
                 self._runtimes[source] = open_runtime(
                     self._directory(source), live=source == "live", search=True,
-                    reserve_outbound=self._reserve_outbound if source == "live" else None,
                 )
             return self._runtimes[source].service
 
@@ -129,104 +135,169 @@ class WebRuntime:
 
     def activity(self, key: RunKey) -> Activity:
         with self._jobs_lock:
+            row = self.journal.row(key)
+            pending = self.journal.pending(key)
             job = self._jobs.get(key)
-            pending = self.journal.pending(key) if job is None or not job.active else None
-            action = job.action if job else pending
+            state = row["state"] if row else None
+            active = state in ACTIVE and key[0] in self._dispatching
             return Activity(
-                active=bool(job and job.active), recoverable=pending is not None,
-                operation=action.operation if action else None,
-                events=list(job.events) if job else [], error_code=job.error_code if job else None,
+                active=active, recoverable=bool(pending and not active),
+                operation=pending.operation if pending else job.action.operation if job else None,
+                events=list(job.events) if job else [], state=state,
+                error_code=row["error"] if row else None,
+                uncertain_calls=row["uncertain"] if row else 0,
             )
 
-    def submit(self, key: RunKey, action: RunAction, *, admit: Admission | None = None) -> None:
+    def _kick(self, source):
+        if self._closing.is_set() or source in self._dispatching:
+            return
+        self._dispatching.add(source)
+        try:
+            self._executor.submit(self._drain, source)
+        except RuntimeError:
+            self._dispatching.remove(source)
+
+    def submit(self, key: RunKey, action: RunAction, *, owner="@local", admit: Admission | None = None) -> None:
+        self.enqueue([(key, action, admit)], owner)
+
+    def enqueue(self, items, owner, batch=None):
         with self._jobs_lock:
-            pending = self.journal.pending(key)
-            if pending is not None:
-                if action.operation == "recover":
-                    action = pending
-                else:
-                    if pending.operation == action.operation == "start":
-                        # Retried admissions reuse the preference captured in the accepted action.
-                        args = dict(action.payload)
-                        args.pop("preferred_currency", None)
-                        if "preferred_currency" in pending.payload:
-                            args["preferred_currency"] = pending.payload["preferred_currency"]
-                        action = RunAction("start", args)
-                    if pending != action:
-                        raise ServiceError("saved_action_pending")
-            for other_key, job in self._jobs.items():
-                if job.active and other_key[0] == key[0]:
-                    if other_key == key and job.action == action:
-                        return
-                    raise ServiceError("run_in_progress")
-            self.journal.accept(key, action, admit)
+            self.journal.accept(items, owner, batch)
+            self._kick(items[0][0][0])
+
+    def _drain(self, source):
+        while True:
+            with self._jobs_lock:
+                if self._closing.is_set():
+                    self._dispatching.discard(source)
+                    return
+                try:
+                    claim = self.journal.claim(source)
+                    if not claim:
+                        with self.journal.connect() as db:
+                            queued = db.execute("SELECT 1 FROM dispatch WHERE source=? AND state='queued'",
+                                                (source,)).fetchone()
+                        if not queued:
+                            self._dispatching.discard(source)
+                            return
+                except STORAGE_ERRORS:
+                    _LOG.warning("Dispatcher storage unavailable")
+                    claim = None
+            if not claim:
+                self._closing.wait(1)
+                continue
+            stop = Event()
+
+            def heartbeat(current=claim, done=stop):
+                while not done.wait(20):
+                    try:
+                        self.journal.renew(current)
+                    except STORAGE_ERRORS:
+                        _LOG.warning("Dispatch lease refresh unavailable")
+
+            timer = Thread(target=heartbeat, daemon=True)
+            timer.start()
+            try:
+                self._execute(claim)
+            finally:
+                stop.set()
+                timer.join()
+
+    def _unconfirmed(self, key: RunKey, store: EvidenceStore) -> int:
+        # A crash can leave a journal charge without the corresponding evidence transaction.
+        row = self.journal.row(key)
+        usage = store.usage(key[1])
+        missing = sum(max(0, row[k] - usage[k + "_calls"]) for k in ("jobs", "model"))
+        return usage["unfinished_calls"] + missing
+
+    def _execute(self, claim: Claim):
+        key = claim.key
+        source, run_id = key
+        action = claim.action
+        with self._jobs_lock:
             previous = self._jobs.pop(key, None)
-            events = deque(previous.events if previous else (), maxlen=24)
-            job = Job(action, events)
+            job = Job(action, deque(previous.events if previous else (), maxlen=24))
             self._jobs[key] = job
             if len(self._jobs) > 32:
-                finished = next(item for item, value in self._jobs.items() if not value.active)
-                del self._jobs[finished]
-            try:
-                self._executor.submit(self._execute, key, job, pending is not None)
-            except RuntimeError:
-                # Admission is already durable. A later request can recover it.
-                job.active = False
+                del self._jobs[next(k for k, v in self._jobs.items() if not v.active)]
 
-    def _execute(self, key: RunKey, job: Job, replay: bool) -> None:
         def progress(event: RunProgress) -> None:
+            self.journal.guard(claim)
             with self._jobs_lock:
                 job.events.append(event)
 
-        code = None
-        settled = False
+        state, code, uncertain, parked = "failed", None, 0, False
+        service = None
         try:
-            source, run_id = key
+            self.journal.guard(claim)
             service = self.service(source)
-            action = job.action
+            store = service.store
+            store.before_commit = lambda: self.journal.guard(claim, settling=True)
+            store._reserve_outbound = lambda kind: self.journal.reserve(claim, kind)
+            service._checkpoint.before_commit = lambda: self.journal.guard(claim, settling=True)
+            uncertain = self._unconfirmed(key, store)
+            if uncertain:
+                raise ServiceError("uncertain_provider_call")
             if action.operation == "start":
-                service.start(**action.payload, run_id=run_id, on_progress=progress)
-                if replay:
-                    service.recover(run_id, on_progress=progress)
+                result = service.start(**action.payload, run_id=run_id, on_progress=progress)
+                if claim.replay:
+                    result = service.recover(run_id, on_progress=progress)
             elif action.operation == "recover" or (
-                replay and service.inspect(run_id).interrupt_id != action.payload["interrupt_id"]
+                claim.replay and service.inspect(run_id).interrupt_id != action.payload["interrupt_id"]
             ):
-                # A consumed interrupt has a successor checkpoint. Replay from there.
-                service.recover(run_id, on_progress=progress)
+                result = service.recover(run_id, on_progress=progress)
             elif action.operation == "resume" and "plan" in action.payload:
-                service.review_plan(
+                result = service.review_plan(
                     run_id, action.payload["interrupt_id"],
                     _PLAN_DECISION.validate_python(action.payload["plan"]), on_progress=progress,
                 )
             elif action.operation == "resume":
-                service.resume(
-                    run_id, action.payload["interrupt_id"], action.payload["answers"],
-                    on_progress=progress,
+                result = service.resume(
+                    run_id, action.payload["interrupt_id"], action.payload["answers"], on_progress=progress,
                 )
             else:
-                service.cancel(run_id, action.payload["interrupt_id"])
-            settled = True
+                result = service.cancel(run_id, action.payload["interrupt_id"])
+            state = result.status
+            if state == "failed":
+                code = result.error_code or result.search_stop_reason
         except ServiceError as error:
             code = str(error)
-            settled = code not in {"run_configuration_changed", "run_in_progress"}
+            if code == "run_cancelled":
+                state, code = "cancelled", None
+            elif code in {"run_configuration_changed", "run_in_progress", "live_disabled"}:
+                parked = True
+            elif action.operation in ("resume", "cancel") and service:
+                try:
+                    state = service.inspect(run_id).status
+                except ServiceError:
+                    pass
+        except ProviderSetupError:
+            code, parked = "live_unavailable", True
         except InvalidSavedBrief as error:
             code = str(error)
         except STORAGE_ERRORS:
-            code = "storage_unavailable"
+            code, parked = "storage_unavailable", True
         except Exception as error:  # noqa: BLE001 - Contain failures at the worker boundary.
             _LOG.error("Scout worker error type=%s", type(error).__name__)
-            code = "action_failed"
+            code, parked = "action_failed", True
         finally:
-            if settled:
-                try:
-                    self.journal.finish(key, job.action)
-                except STORAGE_ERRORS:
-                    code = "storage_unavailable"
+            if service:
+                service.store.before_commit = None
+                service.store._reserve_outbound = None
+                service._checkpoint.before_commit = None
             with self._jobs_lock:
+                try:
+                    if service:
+                        uncertain = self._unconfirmed(key, service.store)
+                    self.journal.finish(claim, state, code, uncertain, parked)
+                except (ServiceError, *STORAGE_ERRORS):
+                    # A stale worker cannot settle. Preserve the payload for reconciliation.
+                    _LOG.warning("Dispatch settlement deferred")
+                    self.journal.park_expired(claim)
                 job.active = False
-                job.error_code = code
 
     def close(self) -> None:
+        self._closing.set()
         self._executor.shutdown(wait=True)
         for runtime in self._runtimes.values():
             runtime.close()

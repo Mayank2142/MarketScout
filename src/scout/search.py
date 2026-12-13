@@ -1,6 +1,7 @@
 """Validated jobs search, with checkpointable selection and page cursors."""
 
 import json
+import random
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -223,17 +224,17 @@ class SearchWorkflow:
                 delay = detail["delay"]
         for index in range(len(attempts), MAX_PAGE_ATTEMPTS):
             call_key = f"{operation}:{index}"
+            if delay:
+                self.adapters.pause(delay)
             if not self.store.begin_call(
                 run_id, call_key, "jobs", self.limits.jobs_calls, query=query.model_dump(mode="json"),
             ):
                 raise ProviderError("jobs_budget_exhausted")
-            if delay:
-                self.adapters.pause(delay)
             try:
                 response = provider.fetch_page(query, page)
             except ProviderError as error:
                 last_code = error.code
-                delay = error.retry_after if error.retry_after is not None else float(2**index)
+                delay = error.retry_after if error.retry_after is not None else 2**index + random.uniform(0, 0.25)
                 retry = error.transient and 0 <= delay <= MAX_RETRY_DELAY
                 self.store.finish_call(run_id, call_key, "error", {
                     "code": last_code, "retryable": retry, "delay": delay if retry else 0,

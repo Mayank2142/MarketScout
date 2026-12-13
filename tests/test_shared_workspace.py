@@ -327,7 +327,7 @@ def test_pre_checkpoint_admission_and_quota_are_atomic_and_recoverable_by_owner(
     with TestClient(app, base_url=ORIGIN) as owner, closing(TestClient(app, base_url=ORIGIN)) as other:
         owner.cookies.set(SESSION_COOKIE, token)
         _login(other, other_key)
-        assert owner.get(path).json()["activity"]["recoverable"]
+        assert owner.get(path).json()["activity"]["state"] in {"queued", "running", "waiting_input"}
         assert other.get(path).status_code == 404
         assert other.post(path + "/recover", json={}, headers=HEADERS).status_code == 404
         response = owner.post(RUNS, json={**request, "run_id": str(uuid4())}, headers=HEADERS)

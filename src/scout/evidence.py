@@ -45,6 +45,7 @@ class EvidenceStore:
     def __init__(self, path: Path, *, reserve_outbound: Callable[[str], bool] | None = None):
         self.path = path
         self._reserve_outbound = reserve_outbound
+        self.before_commit = None
         path.parent.mkdir(parents=True, exist_ok=True)
         ddl = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
         with self.connect() as db:
@@ -75,6 +76,8 @@ class EvidenceStore:
         try:
             with db:
                 yield db
+                if db.in_transaction and self.before_commit:
+                    self.before_commit()
         finally:
             db.close()
 

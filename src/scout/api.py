@@ -19,6 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .adzuna import CURRENCIES
+from .batches import Approval, BatchRequest, allowance, list_queue, preview
 from .brief_questions import QuestionAnswer
 from .compare import Comparison, compare_briefs
 from .contracts import (
@@ -261,11 +262,6 @@ def create_app(
         if shared is not None:
             root /= "shared"
 
-        def reserve_outbound(service: str) -> bool:
-            if accounts is None or shared is None:
-                raise RuntimeError("Workspace provider allowance is unavailable.")
-            return accounts.reserve_provider_call(service, shared)
-
         with single_web_worker(root):
             accounts = Accounts(root / "accounts.db") if shared is not None else None
             app.state.accounts = accounts
@@ -273,7 +269,7 @@ def create_app(
             app.state.studio = Drafts(root / "projects.db")
             app.state.scout = WebRuntime(
                 root, journal_path=accounts.path if accounts is not None else None,
-                reserve_outbound=reserve_outbound if accounts is not None else None,
+                shared=shared,
             )
             try:
                 yield
@@ -305,7 +301,10 @@ def create_app(
 
     @app.exception_handler(SharedError)
     async def shared_error(_request, error):
-        return _error(str(error), error.status)
+        response = _error(str(error), error.status)
+        if str(error) in ("queue_full", "source_cooling_down"):
+            response.headers["Retry-After"] = "3" if error.status == 429 else "30"
+        return response
 
     @app.exception_handler(InvalidSavedBrief)
     async def saved_brief_error(_request, error):
@@ -349,7 +348,7 @@ def create_app(
         return web
 
     def live_allowed() -> bool:
-        return shared is None or shared.allow_live
+        return not app.state.scout.journal.killed()
 
     def check_provider_write(source: Source) -> None:
         if source == "live" and not live_allowed():
@@ -425,6 +424,43 @@ def create_app(
             )
         return list_briefs(store, source=source, query=q, limit=limit, before=before, owned_runs=ids)
 
+    @app.get(API + "/{source}/queue")
+    def queue(http: Request, source: Source) -> dict:
+        _, user = authenticated(http)
+        return list_queue(runtime(http).journal, user or "@local", source)
+
+    @app.post(API + "/{source}/batches/preview")
+    def preview_cities(http: Request, source: Source, body: BatchRequest) -> dict:
+        _, user = authenticated(http)
+        return {**preview(source, body), "allowance": allowance(runtime(http).journal, user or "@local", source)}
+
+    @app.post(API + "/{source}/batches", status_code=202)
+    def approve_cities(http: Request, source: Source, body: Approval) -> dict:
+        accounts, user = authenticated(http)
+        web = runtime(http)
+        batch = preview(source, body)
+        if not body.approved or body.digest != batch["digest"]:
+            raise ServiceError("invalid_search_plan")
+        check_provider_write(source)
+        service = web.service(source)
+        if source == "live" and "in" not in service._configuration["countries"]:
+            raise SharedError("unsupported_country", 422)
+        items = []
+        for child in batch["children"]:
+            ident = child["id"]
+            exists = service.store.has_run(ident)
+            payload = {"request": child["request"], "batch_plan": child["plan"]}
+
+            def admit(db, run=ident, request=child["request"], present=exists):
+                if accounts and user and shared:
+                    accounts.claim_run_in(db, user, source, run, fingerprint(request), shared, evidence_exists=present)
+                elif present:
+                    raise ServiceError("conflicting_request")
+
+            items.append(((source, ident), RunAction("start", payload), admit))
+        web.enqueue(items, user or "@local", batch)
+        return {"id": batch["id"], "runs": [child["id"] for child in batch["children"]]}
+
     @app.post(API + "/{source}/runs", status_code=202)
     def start(http: Request, source: Source, body: StartRequest) -> Accepted:
         accounts, user = authenticated(http)
@@ -452,7 +488,7 @@ def create_app(
         if currency := web.preferred_currency(user):
             payload["preferred_currency"] = currency
         web.submit((source, run_id), RunAction("start", payload),
-                   admit=admit if accounts is not None else None)
+                   owner=user or "@local", admit=admit if accounts is not None else None)
         return Accepted(run_id=run_id)
 
     @app.get(API + "/{source}/runs/{run_id}")
@@ -463,6 +499,12 @@ def create_app(
         writes_disabled = source == "live" and not live_allowed()
         if activity.active:
             return RunView(activity=activity)
+        if activity.state == "cancelled":
+            store = web.store_if_present(source)
+            counts = store.usage(key[1]) if store else {}
+            return RunView(activity=activity, run=RunSnapshot(
+                run_id=key[1], status="cancelled", stage="cancelled", progress_counts=counts,
+            ))
         try:
             run = web.service(source).inspect(key[1])
         except ProviderSetupError:
@@ -485,13 +527,19 @@ def create_app(
             raise
         return RunView(run=run, activity=activity, read_only=writes_disabled)
 
+    @app.post(API + "/{source}/runs/{run_id}/stop", status_code=202)
+    def stop_run(http: Request, source: Source, run_id: UUID, _body: Contract) -> Accepted:
+        web = authorized_run(http, source, run_id)
+        web.journal.stop((source, str(run_id)))
+        return Accepted(run_id=str(run_id))
+
     @app.post(API + "/{source}/runs/{run_id}/resume", status_code=202)
     def resume(http: Request, source: Source, run_id: UUID, body: ResumeRequest) -> Accepted:
         web = authorized_run(http, source, run_id)
         check_provider_write(source)
         ident = str(run_id)
         web.service(source)
-        web.submit((source, ident), RunAction("resume", body.model_dump()))
+        web.submit((source, ident), RunAction("resume", body.model_dump()), owner=authenticated(http)[1] or "@local")
         return Accepted(run_id=ident)
 
     @app.post(API + "/{source}/runs/{run_id}/plan", status_code=202)
@@ -500,7 +548,7 @@ def create_app(
         check_provider_write(source)
         ident = str(run_id)
         web.service(source)
-        web.submit((source, ident), RunAction("resume", body.model_dump(mode="json")))
+        web.submit((source, ident), RunAction("resume", body.model_dump(mode="json")), owner=authenticated(http)[1] or "@local")
         return Accepted(run_id=ident)
 
     @app.post(API + "/{source}/runs/{run_id}/cancel", status_code=202)
@@ -508,7 +556,7 @@ def create_app(
         web = authorized_run(http, source, run_id)
         ident = str(run_id)
         web.service(source)
-        web.submit((source, ident), RunAction("cancel", body.model_dump()))
+        web.submit((source, ident), RunAction("cancel", body.model_dump()), owner=authenticated(http)[1] or "@local")
         return Accepted(run_id=ident)
 
     @app.post(API + "/{source}/runs/{run_id}/recover", status_code=202)
@@ -517,7 +565,7 @@ def create_app(
         check_provider_write(source)
         ident = str(run_id)
         web.service(source)
-        web.submit((source, ident), RunAction("recover", {}))
+        web.submit((source, ident), RunAction("recover", {}), owner=authenticated(http)[1] or "@local")
         return Accepted(run_id=ident)
 
     def saved_brief(web: WebRuntime, source: Source, run_id: UUID) -> MarketBrief:

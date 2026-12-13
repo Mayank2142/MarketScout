@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from .adzuna import CURRENCIES
 from .analysis import AnalysisWorkflow
 from .config import Limits
-from .contracts import CurrencySource, HiringRequest, Intake, ScopeRevision
+from .contracts import CurrencySource, HiringRequest, Intake, ScopeRevision, SearchPlan
 from .evidence import EvidenceStore, fingerprint
 from .geography import COUNTRIES, US_REGIONS
 from .grounding import contains, location_aliases, normalized
@@ -230,6 +230,13 @@ def build_graph(
         raise ModelError("intake_attempts_exhausted")
 
     def intake(state: ScoutState) -> dict:
+        if state.get("approved_plan") and not state.get("exchanges"):
+            # A server-built, explicitly approved city plan needs no second model interpretation.
+            plan = SearchPlan.model_validate(state["approved_plan"])
+            if plan.scope.country not in countries or plan != propose_search(plan.scope, limits.target):
+                return {"stage": "intake", "status": "failed", "error_code": "invalid_search_plan"}
+            return {"stage": "intake", "scope": plan.scope.model_dump(mode="json"),
+                    "currency_source": "request", "question_candidates": [], "status": "running"}
         payload = {
             "request": state["raw_request"],
             "exchanges": state.get("exchanges", [])[state.get("scope_exchange_start", 0):],

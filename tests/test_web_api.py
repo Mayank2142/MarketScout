@@ -180,7 +180,7 @@ def test_plan_pauses_after_clarification_and_applies_edited_limits_after_restart
         assert "**Approved search plan** 1 relevant postings" in second.get(path + "/export/md").text
         post(second, path + "/plan", approve)
         duplicate = finished(second, path)
-        assert duplicate["activity"]["error_code"] == "stale_interrupt"
+        assert duplicate["activity"]["error_code"] is None
         assert duplicate["run"]["progress_counts"]["jobs_calls"] == completed["progress_counts"]["jobs_calls"]
 
 
@@ -442,7 +442,7 @@ def test_pause_restarts_resume_and_rejects_stale_interrupt(tmp_path):
         assert web.get(library).json()["items"] == []
         post(web, path + "/resume", request)
         repeated = finished(web, path)
-        assert repeated["activity"]["error_code"] == "stale_interrupt"
+        assert repeated["activity"]["error_code"] is None
         assert repeated["run"]["progress_counts"] == done["run"]["progress_counts"]
         assert len(web.get(path + "/brief").json()["run_notes"]["exchanges"]) == 1
 
@@ -478,12 +478,14 @@ def test_active_progress_backpressure_and_duplicate_start(tmp_path, monkeypatch)
             assert entered.wait(5)
             assert web.get(path).json()["activity"]["active"]
             assert start(web, CLEAR, run_id) == path
-            response = web.post(RUNS, json={"request": CLEAR, "run_id": str(uuid4())}, headers=HEADERS)
-            assert response.status_code == 409
+            queued = start(web, CLEAR)
+            assert web.get(queued).json()["activity"]["state"] == "queued"
         finally:
             release.set()
         assert finished(web, path)["run"]["status"] == "complete"
-        assert starts == [run_id]
+        second = finished(web, queued)
+        assert second["run"] and second["run"]["status"] == "complete", second["activity"]
+        assert starts == [run_id, queued.split("/")[-1]]
 
 
 def test_background_failure_can_recover_the_saved_checkpoint(tmp_path, monkeypatch):
@@ -530,11 +532,8 @@ def test_accepted_start_is_recoverable_after_restart_before_the_first_checkpoint
     with client(tmp_path) as web:
         parked = web.get(path)
         assert parked.status_code == 200
-        assert parked.json()["run"] is None
-        assert parked.json()["activity"] == {
-            "active": False, "recoverable": True, "operation": "start", "events": [], "error_code": None,
-        }
-        post(web, path + "/recover", {})
+        assert parked.json()["activity"]["state"] in {"queued", "running", "complete"}
+        # The dispatcher recovers admissions automatically after the process lock changes hands.
         view = finished(web, path)
         assert view["run"]["status"] == "complete"
         assert view["run"]["scope"]["currency"] == "GBP"

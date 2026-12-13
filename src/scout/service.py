@@ -32,6 +32,19 @@ _EVIDENCE_STAGES = {
 }
 
 
+class CheckpointConnection(sqlite3.Connection):
+    before_commit: Callable[[], None] | None = None
+
+    def commit(self):
+        if self.in_transaction and self.before_commit:
+            try:
+                self.before_commit()
+            except Exception:
+                self.rollback()
+                raise
+        super().commit()
+
+
 class ServiceError(ValueError):
     """A safe status code suitable for a CLI or UI."""
 
@@ -70,7 +83,7 @@ class RunService:
         self._can_review_plan = search_adapters is not None
         self.store = EvidenceStore(directory / "evidence.db", reserve_outbound=reserve_outbound)
         self._checkpoint = sqlite3.connect(
-            directory / "checkpoints.db", timeout=5, check_same_thread=False,
+            directory / "checkpoints.db", timeout=5, check_same_thread=False, factory=CheckpointConnection,
         )
         try:
             self._checkpoint.execute("PRAGMA journal_mode=WAL")
@@ -116,7 +129,9 @@ class RunService:
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
-        if not self._lock.acquire(blocking=False):
+        # A status read for the previous city can still be decoding its checkpoint
+        # when the dispatcher starts the next one. Allow that short read to finish.
+        if not self._lock.acquire(timeout=5):
             raise ServiceError("run_in_progress")
         try:
             yield
@@ -231,7 +246,7 @@ class RunService:
 
     def start(
         self, request: str, *, run_id: str | None = None,
-        review_search_plan: bool = False, preferred_currency: str | None = None,
+        review_search_plan: bool = False, preferred_currency: str | None = None, batch_plan: dict | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> RunSnapshot:
         request = request.strip()
@@ -252,10 +267,11 @@ class RunService:
                     **self._configuration, "request_fingerprint": fingerprint(request),
                     "review_search_plan": review_search_plan, "preferred_currency": preferred_currency,
                     "review_workers": self._review_workers,
+                    "batch_plan": batch_plan,
                 }
                 self.store.start(run_id, manifest)
             else:
-                if (manifest.get("request_fingerprint") != fingerprint(request)
+                if (manifest.get("batch_plan") != batch_plan or manifest.get("request_fingerprint") != fingerprint(request)
                         or manifest.get("review_search_plan", False) != review_search_plan):
                     raise ServiceError("conflicting_request")
                 checkpoint = self._graph.get_state(config)
@@ -270,6 +286,7 @@ class RunService:
                 "clarification_round": 0, "exchanges": [],
                 "review_search_plan": review_search_plan,
                 "preferred_currency": manifest.get("preferred_currency"),
+                "approved_plan": batch_plan, "proposed_plan": batch_plan,
                 "review_workers": manifest.get("review_workers", 1),
             }, config, on_progress)
 
