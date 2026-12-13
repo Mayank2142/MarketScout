@@ -54,6 +54,9 @@ export const marketBriefSchema = z.object({
     search_stop_reason: z.nullable(z.string()),
     search_coverage: z.optional(z.nullable(searchCoverage)),
     search_plan: z.optional(z.nullable(z.object({ proposed: searchPlanSchema, approved: searchPlanSchema }))),
+    scope_revisions: z.optional(z.array(z.object({
+      before: scopeSchema, after: scopeSchema, after_clarifications: z.number(),
+    }))),
     currency_source: z.optional(z.nullable(z.enum(["request", "preference"]))),
     source_attribution: z.optional(z.nullable(z.object({
       label: z.literal("The Adzuna API"), url: z.literal("https://www.adzuna.co.uk/"),

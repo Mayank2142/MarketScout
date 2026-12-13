@@ -39,4 +39,4 @@ export type RunView = z.infer<typeof runViewSchema>;
 export type RunProgress = z.infer<typeof progress>;
 export type PlanDecision =
   | { action: "approve"; target_ads: number; alternate_titles: string[]; allow_window_expansion: boolean }
-  | { action: "revise_scope"; request: string };
+  | { action: "edit_scope"; role?: string; location?: string };

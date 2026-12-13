@@ -19,7 +19,11 @@ export function SearchPlanReview({ plan, busy, onDecision, onCancel }: {
   const [target, setTarget] = useState(String(plan.target_ads));
   const [widen, setWiden] = useState(true);
   const [editingScope, setEditingScope] = useState(false);
-  const [request, setRequest] = useState(`${primary}, ${plan.scope.location}`);
+  const [role, setRole] = useState(primary);
+  const [location, setLocation] = useState(plan.scope.location);
+  const changedRole = role.trim() !== primary ? role.trim() : undefined;
+  const changedLocation = location.trim() !== plan.scope.location ? location.trim() : undefined;
+  const validEdit = Boolean(role.trim() && location.trim() && (changedRole || changedLocation));
   const count = Number(target);
   const validTarget = Number.isInteger(count) && count > 0 && count <= plan.target_ads;
 
@@ -31,21 +35,28 @@ export function SearchPlanReview({ plan, busy, onDecision, onCancel }: {
       <dl className="plan-scope definition-list">
         <div><dt>Hiring role</dt><dd>{primary}</dd></div>
         <div><dt>Location</dt><dd>{plan.scope.location} · {plan.scope.country.toUpperCase()}</dd></div>
+        <div><dt>Seniority</dt><dd>{plan.scope.seniority ?? "Any"}</dd></div>
+        <div><dt>Work arrangement</dt><dd>{plan.scope.work_mode ?? "Any"}</dd></div>
         <div><dt>Initial window</dt><dd>{initial} days before search begins</dd></div>
-        {plan.scope.currency && <div><dt>Report currency</dt><dd>{plan.scope.currency}</dd></div>}
+        <div><dt>Report currency</dt><dd>{plan.scope.currency ?? "Use the posting evidence"}</dd></div>
       </dl>
     </div>
     {editingScope ? <form className="stack" onSubmit={(event) => {
       event.preventDefault();
-      if (request.trim()) onDecision({ action: "revise_scope", request: request.trim() });
+      if (validEdit) onDecision({ action: "edit_scope", role: changedRole, location: changedLocation });
     }}>
       <div className="field">
-        <label htmlFor="revised-request">Revised hiring request</label>
-        <textarea id="revised-request" className="control" value={request} rows={3}
-          required maxLength={4000} disabled={busy} onChange={(event) => setRequest(event.target.value)} />
+        <label htmlFor="revised-role">Hiring role</label>
+        <input id="revised-role" className="control" value={role} required maxLength={500}
+          disabled={busy} onChange={(event) => setRole(event.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="revised-location">Hiring location</label>
+        <input id="revised-location" className="control" value={location} required maxLength={500}
+          disabled={busy} onChange={(event) => setLocation(event.target.value)} />
       </div>
       <div className="button-row">
-        <Button type="submit" variant="primary" disabled={busy || !request.trim()}>Rebuild search plan</Button>
+        <Button type="submit" variant="primary" disabled={busy || !validEdit}>Rebuild search plan</Button>
         <Button disabled={busy} onClick={() => setEditingScope(false)}>Back to plan</Button>
       </div>
     </form> : <form className="stack" onSubmit={(event) => {

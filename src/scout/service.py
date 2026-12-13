@@ -10,7 +10,14 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
 from .config import Limits
-from .contracts import ApprovePlan, MarketBrief, PlanDecision, RevisePlanScope, SearchPlan
+from .contracts import (
+    ApprovePlan,
+    EditPlanScope,
+    MarketBrief,
+    PlanDecision,
+    RevisePlanScope,
+    SearchPlan,
+)
 from .evidence import EvidenceStore, fingerprint
 from .graph import IntakeAdapter, SearchBoundary, build_graph
 from .models import ModelCallable
@@ -330,6 +337,7 @@ class RunService:
                 raise ServiceError("wrong_interrupt_kind")
             approved_plan = None
             revised_request = None
+            edited_scope = None
             if isinstance(decision, ApprovePlan):
                 try:
                     approved_plan = decision.apply(SearchPlan.model_validate(prompt["plan"]))
@@ -337,6 +345,8 @@ class RunService:
                     raise ServiceError("invalid_search_plan") from None
             elif isinstance(decision, RevisePlanScope):
                 revised_request = decision.request
+            elif isinstance(decision, EditPlanScope):
+                edited_scope = decision
             elif not cancel:
                 expected = {question["id"] for question in prompt["questions"]}
                 if answers.keys() != expected or any(
@@ -347,7 +357,7 @@ class RunService:
                 answers = {key: value.strip() for key, value in answers.items()}
             payload = ResumeInput(
                 interrupt_id=interrupt_id, answers=answers, cancel=cancel,
-                approved_plan=approved_plan, revised_request=revised_request,
+                approved_plan=approved_plan, revised_request=revised_request, edited_scope=edited_scope,
             )
             self._latest[run_id] = RunSnapshot(run_id=run_id, status="running", stage="resume")
             command = Command(resume={interrupt_id: payload.model_dump()})

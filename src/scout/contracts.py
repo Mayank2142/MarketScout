@@ -7,12 +7,15 @@ class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+WorkMode = Literal["remote", "onsite", "hybrid"]
+
+
 class HiringRequest(Contract):
     role: str
     location: str
     country: str
     seniority: str | None = None
-    work_mode: Literal["remote", "onsite", "hybrid"] | None = None
+    work_mode: WorkMode | None = None
     currency: str | None = None
     days: int | None = Field(default=None, ge=1, le=90)
 
@@ -80,13 +83,34 @@ class RevisePlanScope(Contract):
     request: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
-PlanDecision = Annotated[ApprovePlan | RevisePlanScope, Field(discriminator="action")]
+_SCOPE_FIELD = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class EditPlanScope(Contract):
+    action: Literal["edit_scope"]
+    role: _SCOPE_FIELD | None = None
+    location: _SCOPE_FIELD | None = None
+
+    @model_validator(mode="after")
+    def has_edit(self):
+        if self.role is None and self.location is None:
+            raise ValueError("A role or location edit is required.")
+        return self
+
+
+PlanDecision = Annotated[ApprovePlan | EditPlanScope | RevisePlanScope, Field(discriminator="action")]
 CurrencySource = Literal["request", "preference"]
 
 
 class SearchPlanReview(Contract):
     proposed: SearchPlan
     approved: SearchPlan
+
+
+class ScopeRevision(Contract):
+    before: HiringRequest
+    after: HiringRequest
+    after_clarifications: int = Field(ge=0)
 
 
 class ToolProposal(Contract):
@@ -237,6 +261,7 @@ class RunNotes(Contract):
     source_attribution: AdzunaAttribution | None = None
     search_coverage: SearchCoverage | None = None
     search_plan: SearchPlanReview | None = None
+    scope_revisions: list[ScopeRevision] = Field(default_factory=list)
     currency_source: CurrencySource | None = None
 
 

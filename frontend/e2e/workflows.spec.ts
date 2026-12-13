@@ -64,6 +64,33 @@ test("saves currency, edits a checkpointed search plan, and shows the approved s
   }
 });
 
+test("a location-only edit preserves the requested currency and reopens approval", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  await page.getByLabel("Hiring request").fill("Data Analyst, Austin, Texas, USD");
+  await page.getByRole("checkbox", { name: "Review search plan before fetching jobs" }).check();
+  await page.getByRole("button", { name: "Start search" }).click();
+  const plan = page.getByRole("region", { name: "Review search plan" });
+  await expect(plan.getByText("USD", { exact: true })).toBeVisible();
+  const id = new URL(page.url()).pathname.split("/").at(-1);
+  const apiPath = "/api/v1/fixture/runs/" + id;
+  const original = (await (await page.request.get(apiPath)).json()).run;
+  await plan.getByRole("button", { name: "Change role or location" }).click();
+  await plan.getByLabel("Hiring location").fill("Denver, Colorado");
+  await plan.getByRole("button", { name: "Rebuild search plan" }).click();
+  await expect(plan.getByText("Denver, Colorado · US")).toBeVisible();
+  await expect(plan.getByText("USD", { exact: true })).toBeVisible();
+  const revised = (await (await page.request.get(apiPath)).json()).run;
+  expect(revised.interrupt_id).not.toBe(original.interrupt_id);
+  expect(revised.progress_counts.jobs_calls).toBe(0);
+  await plan.getByRole("button", { name: "Approve and search" }).click();
+  await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
+  await page.getByRole("tab", { name: "Run notes" }).click();
+  await expect(page.getByText("USD (request)")).toBeVisible();
+  await page.getByText("Search-plan approval", { exact: true }).click();
+  await expect(page.getByText(/Austin, Texas.*Denver, Colorado/)).toBeVisible();
+});
+
 test("runs fixture search, inspects evidence, exports both formats, reopens the brief", async ({ page }) => {
   test.setTimeout(90_000);
   const id = await start(page, /Data Analyst · Austin/);

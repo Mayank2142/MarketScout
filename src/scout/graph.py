@@ -6,11 +6,12 @@ from typing import Literal
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
+from pydantic import ValidationError
 
 from .adzuna import CURRENCIES
 from .analysis import AnalysisWorkflow
 from .config import Limits
-from .contracts import CurrencySource, HiringRequest, Intake
+from .contracts import CurrencySource, HiringRequest, Intake, ScopeRevision
 from .evidence import EvidenceStore, fingerprint
 from .grounding import location_aliases, normalized
 from .market_scope import US_REGIONS
@@ -22,6 +23,11 @@ from .state import ResumeInput, ScoutState
 
 IntakeAdapter = Callable[[dict], ModelResult]
 MAX_CLARIFICATIONS = 2
+_INTAKE_INVALID = "intake_invalid_schema"
+_INTAKE_REPAIR = (
+    "The previous response was invalid. Return a valid hiring scope or targeted questions. "
+    "A date window must be between 1 and 90 days or null."
+)
 _OPTIONAL_QUESTION = re.compile(
     r"\b(?:seniority|experience level|currency|remote|hybrid|on[- ]?site|date range|time window)\b",
 )
@@ -106,31 +112,46 @@ def build_graph(
     limits = limits or Limits()
 
     def call_intake(state: ScoutState, payload: dict) -> Intake:
-        if not paid_intake:
-            return Intake.model_validate(intake_adapter(payload).payload)
         run_id = state["run_id"]
         operation = f"model:intake:{state.get('clarification_round', 0)}:{fingerprint(payload)}"
-        attempts = store.calls(run_id, operation)
+        attempts = store.calls(run_id, operation) if paid_intake else []
+        repair = False
         for attempt in attempts:
-            if attempt["outcome"] == "ok":
-                return Intake.model_validate(json.loads(attempt["receipt_json"])["intake"])
-        if len(attempts) >= 2:
-            raise ModelError("intake_attempts_exhausted")
-        key = f"{operation}:{len(attempts)}"
-        if not store.begin_call(run_id, key, "model", model_budget):
-            raise ModelError("model_budget_exhausted")
-        try:
-            model_result = intake_adapter(payload)
-            result = Intake.model_validate(model_result.payload)
-        except (ModelError, ValueError):
-            store.finish_call(run_id, key, "error", {"code": "intake_unavailable"})
-            raise
-        store.finish_call(run_id, key, "ok", {
-            "intake": result.model_dump(mode="json"),
-            "input_tokens": model_result.input_tokens,
-            "output_tokens": model_result.output_tokens,
-        })
-        return result
+            outcome = attempt["outcome"]
+            if outcome is None:
+                continue
+            receipt = json.loads(attempt["receipt_json"])
+            if outcome == "ok":
+                return Intake.model_validate(receipt["intake"])
+            if receipt["code"] != _INTAKE_INVALID:
+                raise ModelError("intake_unavailable")
+            repair = True
+        for index in range(len(attempts), 2):
+            key = f"{operation}:{index}"
+            if paid_intake and not store.begin_call(run_id, key, "model", model_budget):
+                raise ModelError("model_budget_exhausted")
+            arguments = {**payload, "repair_feedback": _INTAKE_REPAIR} if repair else payload
+            try:
+                model_result = intake_adapter(arguments)
+                result = Intake.model_validate(model_result.payload)
+            except (ModelError, ValueError) as error:
+                repair = isinstance(error, ValidationError) or (
+                    isinstance(error, ModelError) and str(error) == "model_schema_invalid"
+                )
+                if paid_intake:
+                    code = _INTAKE_INVALID if repair else "intake_unavailable"
+                    store.finish_call(run_id, key, "error", {"code": code})
+                if not repair:
+                    raise
+                continue
+            if paid_intake:
+                store.finish_call(run_id, key, "ok", {
+                    "intake": result.model_dump(mode="json"),
+                    "input_tokens": model_result.input_tokens,
+                    "output_tokens": model_result.output_tokens,
+                })
+            return result
+        raise ModelError("intake_attempts_exhausted")
 
     def intake(state: ScoutState) -> dict:
         payload = {
@@ -144,8 +165,18 @@ def build_graph(
             return {"stage": "intake", "status": "failed", "error_code": "intake_unavailable"}
 
         scope = _place(decision.scope) if decision.scope else None
+        pending = state.get("pending_scope_revision")
+        before = HiringRequest.model_validate(pending["before"]) if pending else None
+        edit = pending["edit"] if pending else None
         if scope is not None:
             scope = _retain_requested_city(state["raw_request"], scope, state)
+            if edit is not None and before is not None:
+                preserved = before.model_dump(exclude={"role", "location", "country"})
+                if edit["role"] is None:
+                    preserved["role"] = before.role
+                if edit["location"] is None:
+                    preserved.update(location=before.location, country=before.country)
+                scope = scope.model_copy(update=preserved)
         questions = list(dict.fromkeys(q.strip() for q in decision.questions if q.strip()))
         if scope and scope.country not in countries:
             scope = None
@@ -165,13 +196,15 @@ def build_graph(
         currency_source: CurrencySource | None = None
         if scope is not None:
             requested = (scope.currency or "").strip().upper()
-            if requested:
+            if pending is not None and edit is not None:
+                currency_source = pending["currency_source"]
+            elif requested:
                 currency_source = "request"
                 scope = scope.model_copy(update={"currency": requested})
             elif preferred := state.get("preferred_currency"):
                 currency_source = "preference"
                 scope = scope.model_copy(update={"currency": preferred})
-        return {
+        updates = {
             "status": "running",
             "stage": "intake",
             "scope": scope.model_dump(mode="json") if scope else None,
@@ -180,6 +213,16 @@ def build_graph(
                 "Which role and location should the search cover?"
             ]),
         }
+        if scope is not None and before is not None:
+            updates["pending_scope_revision"] = None
+            if before != scope:
+                revision = ScopeRevision(
+                    before=before, after=scope, after_clarifications=len(state.get("exchanges", [])),
+                )
+                updates["scope_revisions"] = [
+                    *state.get("scope_revisions", []), revision.model_dump(mode="json"),
+                ]
+        return updates
 
     def route_intake(state: ScoutState) -> str:
         if state.get("status") == "failed":
@@ -240,9 +283,17 @@ def build_graph(
         payload = ResumeInput.model_validate(state["resume_payload"])
         if payload.cancel:
             return {"status": "cancelled", "stage": "cancelled", "resume_payload": None}
-        if payload.revised_request is not None:
+        edit = payload.edited_scope
+        if edit is not None or payload.revised_request is not None:
+            before = HiringRequest.model_validate(state["proposed_plan"]["scope"])
+            request = f"{edit.role or before.role}, {edit.location or before.location}" if edit else payload.revised_request
             return {
-                "raw_request": payload.revised_request, "scope": None, "proposed_plan": None,
+                "raw_request": request, "scope": None, "proposed_plan": None,
+                "pending_scope_revision": {
+                    "before": before.model_dump(mode="json"),
+                    "edit": edit.model_dump(mode="json") if edit else None,
+                    "currency_source": state.get("currency_source"),
+                },
                 "scope_exchange_start": len(state.get("exchanges", [])), "clarification_round": 0,
                 "status": "running", "stage": "intake", "resume_payload": None,
             }

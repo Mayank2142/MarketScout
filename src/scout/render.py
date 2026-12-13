@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .adzuna import safe_source_url
-from .contracts import MarketBrief, PublishedBrief, RunNotes
+from .contracts import MarketBrief, PublishedBrief, RunNotes, ScopeRevision, SearchPlan
 from .evidence import EvidenceStore
 from .grounding import ground
 from .report import brief_summary, search_coverage
@@ -51,6 +51,24 @@ def source_markdown(notes: RunNotes) -> str:
     if attribution := notes.source_attribution:
         return f"[{attribution.label}]({attribution.url})"
     return escape_markdown(notes.provider)
+
+
+def describe_search_plan(plan: SearchPlan) -> str:
+    titles = ", ".join(map(escape_markdown, [plan.scope.role, *sorted(plan.alternate_titles)]))
+    widest = max(query.days for queries in plan.rounds for query in queries)
+    return (
+        f"{plan.target_ads} relevant postings · {escape_markdown(plan.scope.location)} "
+        f"({escape_markdown(plan.scope.country.upper())}) · {plan.initial_days} days initially, "
+        f"up to {widest} days · {titles}"
+    )
+
+
+def describe_scope_revision(revision: ScopeRevision) -> str:
+    old, new = revision.before, revision.after
+    return (
+        f"Scope changed from {escape_markdown(old.role)} in {escape_markdown(old.location)} "
+        f"to {escape_markdown(new.role)} in {escape_markdown(new.location)}."
+    )
 
 
 def publish_brief(brief: MarketBrief, *, manifest: dict | None = None) -> PublishedBrief:
@@ -174,9 +192,8 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
             lines.append(f"- **Search stop** {escape_markdown(coverage.stop_label)}")
     if review := notes.search_plan:
         for label, plan in (("Proposed search plan", review.proposed), ("Approved search plan", review.approved)):
-            titles = ", ".join(map(escape_markdown, [plan.scope.role, *sorted(plan.alternate_titles)]))
-            widest = max(query.days for queries in plan.rounds for query in queries)
-            lines.append(f"- **{label}** {plan.target_ads} relevant postings · up to {widest} days · {titles}")
+            lines.append(f"- **{label}** {describe_search_plan(plan)}")
+    lines.extend(f"- {describe_scope_revision(revision)}" for revision in notes.scope_revisions)
     if notes.currency_source and brief.scope.currency:
         source = "saved preference" if notes.currency_source == "preference" else "request"
         lines.append(f"- **Report currency** {escape_markdown(brief.scope.currency)} ({source})")

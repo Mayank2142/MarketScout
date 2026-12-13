@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .contracts import ApprovePlan, RevisePlanScope
+from .contracts import ApprovePlan, EditPlanScope, RevisePlanScope
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
 from .render import ReportUnavailable, finding_evidence, render_export, write_export
 from .runtime import ProviderSetupError, open_runtime
@@ -93,6 +93,8 @@ def main(argv: list[str] | None = None) -> int:
     titles.add_argument("--alternate-title", action="append", help="Keep this proposed alternate title.")
     titles.add_argument("--primary-title-only", action="store_true")
     plan.add_argument("--keep-initial-window", action="store_true")
+    plan.add_argument("--role", help="Revise the hiring role while keeping the other filters.")
+    plan.add_argument("--location", help="Revise the location while keeping the other filters.")
     plan.add_argument("--revise-request", help="Replace and resolve the hiring request before approval.")
     cancel = commands.add_parser("cancel")
     cancel.add_argument("run_id")
@@ -132,7 +134,11 @@ def main(argv: list[str] | None = None) -> int:
             elif args.command == "cancel":
                 result = service.cancel(args.run_id, args.interrupt)
             elif args.command == "review-plan":
-                if args.revise_request is not None:
+                if args.role is not None or args.location is not None:
+                    if args.revise_request is not None:
+                        raise ServiceError("invalid_search_plan")
+                    decision = EditPlanScope(action="edit_scope", role=args.role, location=args.location)
+                elif args.revise_request is not None:
                     decision = RevisePlanScope(action="revise_scope", request=args.revise_request)
                 else:
                     decision = ApprovePlan(

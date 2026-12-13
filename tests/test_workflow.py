@@ -2,17 +2,19 @@ from uuid import uuid4
 
 import pytest
 
+from scout.config import Limits
 from scout.contracts import HiringRequest, Intake
-from scout.graph import fixture_intake
-from scout.models import ModelResult
+from scout.evidence import EvidenceStore
+from scout.graph import FetchOutcome, fixture_intake
+from scout.models import ModelError, ModelResult
 from scout.ports import ProviderError
 from scout.service import RunService, ServiceError
 
 
-def service(tmp_path, *, intake=fixture_intake, fetch=None):
+def service(tmp_path, *, intake=fixture_intake, fetch=None, **options):
     return RunService(
         tmp_path, intake, countries=frozenset({"us", "in"}), model_version="fixture",
-        fetch_page=fetch,
+        fetch_page=fetch, **options,
     )
 
 
@@ -38,6 +40,76 @@ def test_clear_request_and_repeated_start(tmp_path):
         with pytest.raises(ServiceError, match="conflicting_request"):
             runs.start("Engineer, Texas", run_id=run_id)
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(("failure", "budget", "called", "searched"), [
+    ("schema", 2, 2, True),
+    ("invalid_window", 2, 2, True),
+    ("twice", 2, 2, False),
+    ("invalid_window", 1, 1, False),
+    ("provider", 2, 1, False),
+])
+def test_intake_repairs_only_malformed_output_within_the_budget(
+    tmp_path, failure, budget, called, searched,
+):
+    attempts, fetches = [], []
+
+    def intake(payload):
+        assert not fetches
+        attempts.append(payload.get("repair_feedback"))
+        if len(attempts) == 1:
+            if failure == "schema":
+                raise ModelError("model_schema_invalid")
+            if failure == "provider":
+                raise ModelError("model_request_failed")
+        if len(attempts) == 1 or failure == "twice":
+            return ModelResult({"scope": {
+                "role": "Data Analyst", "location": "Austin, Texas", "country": "us", "days": 999,
+            }})
+        return fixture_intake(payload)
+
+    def fetch(scope, _):
+        fetches.append(scope.location)
+        return FetchOutcome("ok")
+
+    with service(
+        tmp_path, intake=intake, fetch=fetch, paid_intake=True, limits=Limits(model_calls=budget),
+    ) as runs:
+        result = runs.start("Data Analyst, Austin, Texas")
+        assert result.status == ("ready_for_analysis" if searched else "failed")
+        assert result.progress_counts["model_calls"] == called
+    assert fetches == (["Austin, Texas"] if searched else [])
+    assert len(attempts) == called
+    assert attempts[0] is None
+    if called == 2:
+        assert "invalid" in attempts[1]
+
+
+def test_intake_recovery_uses_saved_schema_failure_to_send_only_the_repair(tmp_path, monkeypatch):
+    attempts = []
+    finish_call = EvidenceStore.finish_call
+
+    def intake(payload):
+        attempts.append(payload.get("repair_feedback"))
+        return fixture_intake(payload) if payload.get("repair_feedback") else ModelResult({"scope": 1})
+
+    def stop_after_receipt(store, run_id, call_key, outcome, receipt):
+        finish_call(store, run_id, call_key, outcome, receipt)
+        if receipt.get("code") == "intake_invalid_schema":
+            raise OSError("stop after intake receipt")
+
+    run_id = str(uuid4())
+    with (service(tmp_path, intake=intake, paid_intake=True) as runs,
+          monkeypatch.context() as stopped):
+        stopped.setattr(EvidenceStore, "finish_call", stop_after_receipt)
+        with pytest.raises(OSError, match="stop after intake receipt"):
+            runs.start("Data Analyst, Austin, Texas", run_id=run_id)
+    with service(tmp_path, intake=intake, paid_intake=True) as reopened:
+        result = reopened.recover(run_id)
+        assert result.status == "ready_to_search"
+        assert result.progress_counts["model_calls"] == 2
+    assert len(attempts) == 2
+    assert attempts[0] is None and attempts[1]
 
 
 @pytest.mark.parametrize(

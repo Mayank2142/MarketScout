@@ -15,6 +15,8 @@
 | `resume_payload` | The interrupt node receives validated clarification answers, a plan decision or cancellation through `Command(resume=...)`. The next node consumes it. |
 | `exchanges` | The merge node preserves answered questions by interrupt ID. Its reducer keeps retries from duplicating an exchange. |
 | `scope_exchange_start` | Scope revision starts a new slice of clarification answers while preserving the earlier exchanges for audit. |
+| `pending_scope_revision` | A plan edit records the previous scope and requested change while intake resolves it. Typed changes carry the other filters and currency provenance into the new plan. |
+| `scope_revisions` | Intake records the before and after scopes of resolved changes and associates them with the clarification history. Run Notes and the sample transcript use these records. |
 | `preferred_currency`, `currency_source` | The start action captures the saved preference. Intake applies it when no currency was requested and records the source. |
 | `review_search_plan` | The service pins whether the run requires plan review before fetching jobs. |
 | `proposed_plan`, `approved_plan` | The review nodes save the two plans. Retrieval uses the approved query sets and relevant-posting target. |

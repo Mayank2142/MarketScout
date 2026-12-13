@@ -8,10 +8,17 @@ import pytest
 from scout import cli
 from scout.analysis import review_batches
 from scout.config import Limits, Settings
-from scout.contracts import HiringRequest, MarketBrief, Posting, ProviderPage
+from scout.contracts import (
+    ApprovePlan,
+    EditPlanScope,
+    HiringRequest,
+    MarketBrief,
+    Posting,
+    ProviderPage,
+)
 from scout.evidence import EvidenceStore
 from scout.graph import fixture_intake
-from scout.grounding import parse_date
+from scout.grounding import exclude_reason, parse_date
 from scout.metrics import analyse_market
 from scout.models import ModelError, ModelResult
 from scout.ports import ProviderError
@@ -64,9 +71,9 @@ def accept_review(payload):
     ]})
 
 
-def run_service(tmp_path, provider, *, review=accept_review, limits=None, **options):
+def run_service(tmp_path, provider, *, review=accept_review, limits=None, intake=fixture_intake, **options):
     return RunService(
-        tmp_path, fixture_intake, countries=provider.countries, model_version="phase4-test",
+        tmp_path, intake, countries=provider.countries, model_version="phase4-test",
         search_adapters=SearchAdapters(fixture_select, provider, pause=lambda _: None),
         analysis_adapter=review, limits=limits, **options,
     )
@@ -90,6 +97,93 @@ def test_target_is_checked_after_review_and_same_variant_continues(tmp_path):
     assert snapshot.search_stop_reason == "accepted_target"
     assert [number for _, number in provider.calls] == [1, 2]
     assert {query.title for query, _ in provider.calls} == {"Data Analyst"}
+
+
+@pytest.mark.parametrize(("mode", "title", "snippet", "reason"), [
+    ("remote", "Data Analyst", "This is a 100% remote position.", None),
+    ("onsite", "Data Analyst", "This is an office-based role.", None),
+    ("hybrid", "Data Analyst", "Hybrid schedule. Work from home on Fridays.", None),
+    ("remote", "Data Analyst", "This is not a remote position.", "work_mode_mismatch"),
+    ("remote", "Data Analyst", "Hybrid schedule. Work from home on Fridays.", "work_mode_mismatch"),
+    ("remote", "Data Analyst (Non-Remote)", "", "work_mode_mismatch"),
+    ("remote", "Remote Data Analyst", "Remote work isn’t available.", "work_mode_unverified"),
+    ("remote", "Data Analyst", "Work from home may be available.", "work_mode_unverified"),
+    ("remote", "Remote Sensing Analyst", "", "work_mode_unverified"),
+    ("remote", "Data Analyst", "", "work_mode_unverified"),
+    ("remote", "Data Analyst", "Fully remote role. On-site only.", "work_mode_unverified"),
+    ("remote", "Data Analyst", "Remote within Texas only.", None),
+    ("remote", "Data Analyst", "Remote within California only.", "work_mode_region_unverified"),
+])
+def test_work_mode_requires_grounded_arrangement_and_eligibility(mode, title, snippet, reason):
+    posting = ad("mode", title=title, snippet=snippet)
+    assert exclude_reason(posting, SCOPE.model_copy(update={"work_mode": mode}), datetime.now(UTC), 30) == reason
+
+
+def test_remote_brief_uses_only_verified_relevant_advertisements(tmp_path):
+    remote = [ad(i, snippet=f"Fully remote. SQL is required. Salary: USD {amount:,} per year.")
+              for i, amount in enumerate(range(60_000, 110_000, 10_000))]
+    on_site = ad("onsite", snippet="This is not a remote position. Kubernetes is required. USD 400,000 yearly.")
+    hybrid = ad("hybrid", snippet="Hybrid schedule. Work from home on Fridays. Kubernetes is required.")
+    unknown = ad("unknown", snippet="Kubernetes is required.")
+    provider = Jobs(lambda *_: page(*remote, on_site, hybrid, unknown))
+    with run_service(
+        tmp_path, provider, limits=Limits(target=5),
+        intake=lambda _: ModelResult({"scope": SCOPE.model_copy(update={"work_mode": "remote"}).model_dump()}),
+    ) as service:
+        result = service.start("Remote Data Analyst, Austin, Texas")
+        brief = service.brief(result.run_id)
+        ids = [row.posting_id for row in remote]
+        findings = {item.id: item for item in brief.insights}
+        assert findings["observed_postings"].posting_ids == ids
+        assert findings["pay_median"].posting_ids == ids and findings["pay_median"].value == 80_000
+        assert any("SQL" in item.statement for item in brief.insights)
+        assert not any("Kubernetes" in item.statement for item in brief.insights)
+        notes = brief.run_notes
+        assert notes.counts["work_mode_mismatch"] == 2 and notes.counts["work_mode_unverified"] == 1
+        assert any("unverified arrangement" in text for text in notes.limitations)
+
+
+def test_plan_location_edit_pins_filters_during_a_new_clarification(tmp_path):
+    initial = SCOPE.model_copy(update={"work_mode": "remote", "seniority": "senior", "days": 14, "currency": "USD"})
+    observed = ad("remote", title="Senior Data Analyst (Remote)").model_copy(update={"locations": ["Denver, Colorado"]})
+    provider = Jobs(lambda *_: page(observed))
+
+    def intake(payload):
+        if "Denver" not in payload["request"]:
+            return ModelResult({"scope": initial.model_dump()})
+        if not payload["exchanges"]:
+            return ModelResult({"questions": ["Which state should the Denver search cover?"]})
+        return ModelResult({"scope": {
+            "role": "Data Analyst", "location": "Denver, Colorado", "country": "us", "currency": "CAD",
+        }})
+
+    def review(payload):
+        return ModelResult({"records": [{"posting_id": payload["postings"][0]["posting_id"], "relevant": True}]})
+
+    with run_service(tmp_path, provider, intake=intake, review=review, limits=Limits(target=1)) as service:
+        first = service.start(REQUEST + ", USD", review_search_plan=True, preferred_currency="GBP")
+        pending = service.review_plan(
+            first.run_id, first.interrupt_id, EditPlanScope(action="edit_scope", location="Denver"),
+        )
+        assert pending.pending_questions and pending.pending_plan is None
+        ready = service.resume(
+            pending.run_id, pending.interrupt_id, {pending.pending_questions[0].id: "Colorado"},
+        )
+        expected = initial.model_copy(update={"location": "Denver, Colorado"})
+        assert ready.pending_plan.scope == expected
+        assert ready.pending_plan.initial_days == 14
+        assert ready.interrupt_id != first.interrupt_id and not provider.calls
+        approval = ApprovePlan(action="approve")
+        with pytest.raises(ServiceError, match="stale_interrupt"):
+            service.review_plan(first.run_id, first.interrupt_id, approval)
+        result = service.review_plan(ready.run_id, ready.interrupt_id, approval)
+        assert result.run_id == first.run_id and result.brief_available
+        notes = service.brief(result.run_id).run_notes
+        assert notes.currency_source == "request"
+        assert len(notes.scope_revisions) == 1
+        assert notes.scope_revisions[0].before == initial and notes.scope_revisions[0].after == expected
+        assert notes.scope_revisions[0].after_clarifications == 1
+    assert len(provider.calls) == 1 and provider.calls[0][0].days == 14
 
 
 def test_review_repairs_only_unresolved_ids_and_rejects_unfounded_claims(tmp_path):

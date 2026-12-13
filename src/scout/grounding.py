@@ -2,7 +2,13 @@ import re
 import unicodedata
 from datetime import UTC, datetime, timedelta
 
-from .contracts import Extraction, HiringRequest, Posting, SkillMention
+from .contracts import Extraction, HiringRequest, Posting, SkillMention, WorkMode
+
+_COUNTRY_ALIASES = {
+    "us": {"us", "usa", "united states", "united states of america"},
+    "gb": {"uk", "gb", "united kingdom", "great britain"},
+    "in": {"india", "in"},
+}
 
 CITY_ALIASES = {
     "bengaluru": ("bengaluru", "bangalore"),
@@ -145,16 +151,86 @@ def location_aliases(value: str) -> tuple[str, ...]:
 
 def location_matches(request: HiringRequest, posting: Posting) -> bool:
     parts = [p.strip() for p in request.location.split(",") if p.strip()]
-    country_aliases = {
-        "us": {"us", "usa", "united states"},
-        "gb": {"uk", "gb", "united kingdom", "great britain"},
-        "in": {"india", "in"},
-    }.get(request.country, {request.country})
+    country_aliases = _COUNTRY_ALIASES.get(request.country, {request.country})
     required = [p for p in parts if normalized(p) not in country_aliases]
     return bool(parts) and all(
         any(contains(loc, alias) for alias in location_aliases(part) for loc in posting.locations)
         for part in required
     )
+
+
+_MODE_TERMS: dict[WorkMode, str] = {
+    "remote": r"remote",
+    "onsite": r"(?:on[ -]?site|in[ -]office|office[ -]based)",
+    "hybrid": r"hybrid",
+}
+_MODE_CUES = {
+    "remote": re.compile(
+        r"\b(?:(?:fully|100%)\s+(?:remote|work from home)|remote[- ]only"
+        r"|remote\s+(?:job|position|role)|(?:work from home|work remotely)\s+only)\b",
+    ),
+    "onsite": re.compile(
+        rf"\b(?:(?:fully|100%)\s+{_MODE_TERMS['onsite']}|{_MODE_TERMS['onsite']}\s+(?:only|job|position|role)"
+        r"|work(?:ing)?\s+(?:at|from)\s+(?:the|our|an?)\s+[^.!?;]{0,35}\boffice"
+        r"|(?:position|role|work)\s+(?:is|will be)\s+(?:on[ -]?site|office[ -]based))\b",
+    ),
+    "hybrid": re.compile(
+        r"\b(?:hybrid\s+(?:job|position|role|schedule|work\b|arrangement|model)"
+        r"|(?:position|role|work)\s+(?:is|will be)\s+hybrid)\b",
+    ),
+}
+_MODE_DENIAL = {
+    mode: re.compile(
+        rf"\b(?:(?:not|no|never|isn't|aren't)\s+(?:(?:an?|fully|entirely|strictly|100%)\s+)*"
+        rf"|non[- ]){label}\b"
+        rf"|\b{label}\s+(?:(?:work|positions?|roles?|schedules?|options?)\s+)?"
+        r"(?:(?:(?:is|are)\s+)?(?:unavailable|prohibited)|"
+        r"(?:(?:is|are)\s+not|isn't|aren't|not)\s+(?:available|offered|permitted|allowed|an option))\b",
+    )
+    for mode, label in _MODE_TERMS.items()
+}
+_MODE_TITLE_MARKER = {
+    mode: re.compile(
+        rf"^(?:\s*{label})\b(?!\s+(?:access|cloud|control|desktop|infrastructure|monitoring|sensing)\b)"
+        rf"|\b{label}\s*(?:$|[)\]\|])",
+    )
+    for mode, label in _MODE_TERMS.items()
+}
+_MODE_CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|\b(?:but|whereas|however)\b")
+_REMOTE_REGION_ONLY = re.compile(
+    r"\bremote(?:\s+(?:work|position|role|job))?\s+(?:in|within|from)\s+"
+    r"(?:the\s+)?([^.!?;]{1,80}?)\s+only\b",
+)
+
+
+def _work_mode_rejection(posting: Posting, scope: HiringRequest, mode: WorkMode) -> str | None:
+    title = normalized(posting.title)
+    description = normalized(posting.description)
+    clauses = [title, *_MODE_CLAUSE_BREAK.split(description)]
+    asserted: set[WorkMode] = set()
+    denied: set[WorkMode] = set()
+    for candidate in _MODE_TERMS:
+        for clause in clauses:
+            if _MODE_DENIAL[candidate].search(clause):
+                denied.add(candidate)
+            elif (
+                _MODE_CUES[candidate].search(clause)
+                or (clause == title and _MODE_TITLE_MARKER[candidate].search(title))
+                or (candidate == "remote" and _REMOTE_REGION_ONLY.search(clause))
+            ):
+                asserted.add(candidate)
+    if asserted & denied or len(asserted) > 1:
+        return "work_mode_unverified"
+    if mode in denied or (asserted and mode not in asserted):
+        return "work_mode_mismatch"
+    if mode not in asserted:
+        return "work_mode_unverified"
+    if mode == "remote":
+        geography = _COUNTRY_ALIASES.get(scope.country, {scope.country})
+        restrictions = _REMOTE_REGION_ONLY.findall(title) + _REMOTE_REGION_ONLY.findall(description)
+        if any(not contains(scope.location, place) and place not in geography for place in restrictions):
+            return "work_mode_region_unverified"
+    return None
 
 
 def exclude_reason(posting: Posting, scope: HiringRequest, cutoff: datetime, days: int) -> str | None:
@@ -180,21 +256,7 @@ def exclude_reason(posting: Posting, scope: HiringRequest, cutoff: datetime, day
         ):
             return "seniority_unverified"
     if scope.work_mode:
-        phrases = {
-            "remote": ("fully remote", "100% remote", "remote position", "work from home"),
-            "onsite": ("on-site", "on site", "onsite", "in office"),
-            "hybrid": ("hybrid",),
-        }[scope.work_mode]
-        if not (
-            contains(posting.title, scope.work_mode)
-            or any(contains(posting.description, phrase) for phrase in phrases)
-        ):
-            return "work_mode_unverified"
-        if scope.work_mode == "remote" and (
-            contains(posting.description, "not remote")
-            or contains(posting.description, "remote work is not available")
-        ):
-            return "work_mode_unverified"
+        return _work_mode_rejection(posting, scope, scope.work_mode)
     return None
 
 

@@ -3,7 +3,7 @@ from typing import Annotated, Literal, TypedDict
 
 from pydantic import Field
 
-from .contracts import Contract, CurrencySource, HiringRequest, SearchPlan
+from .contracts import Contract, CurrencySource, EditPlanScope, HiringRequest, SearchPlan
 
 RunStatus = Literal[
     "running", "waiting_input", "needs_input", "cancelled", "ready_to_search",
@@ -28,6 +28,13 @@ class ResumeInput(Contract):
     cancel: bool = False
     approved_plan: SearchPlan | None = None
     revised_request: str | None = None
+    edited_scope: EditPlanScope | None = None
+
+
+class PendingScopeRevision(TypedDict):
+    before: dict
+    edit: dict | None
+    currency_source: CurrencySource | None
 
 
 class RunProgress(Contract):
@@ -80,6 +87,8 @@ class ScoutState(TypedDict, total=False):
     resume_payload: dict | None
     exchanges: Annotated[list[AnsweredExchange], merge_exchanges]
     scope_exchange_start: int
+    pending_scope_revision: PendingScopeRevision | None
+    scope_revisions: list[dict]
     review_search_plan: bool
     proposed_plan: dict | None
     approved_plan: dict | None

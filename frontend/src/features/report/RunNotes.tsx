@@ -43,6 +43,10 @@ export function RunNotes({ notes, currency }: { notes: MarketBrief["run_notes"];
         <dl className="definition-list">
           <div><dt>Proposed</dt><dd><PlanSummary plan={notes.search_plan.proposed} /></dd></div>
           <div><dt>Approved</dt><dd><PlanSummary plan={notes.search_plan.approved} /></dd></div>
+          {notes.scope_revisions?.map(({ before, after }, index) => <div key={index}>
+            <dt>Scope revision {index + 1}</dt>
+            <dd>{before.role} · {before.location} → {after.role} · {after.location}</dd>
+          </div>)}
         </dl>
       </details>}
       {notes.exchanges.length > 0 && <section>

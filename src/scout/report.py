@@ -123,6 +123,20 @@ class ReportWorkflow:
             limitations.append("The accepted-posting cap limited the included evidence.")
         if any(page["invalid_rows"] for page in pages):
             limitations.append("Malformed provider rows were omitted.")
+        mode_counts = {}
+        if scope.work_mode:
+            mismatches = counts.get("reason:work_mode_mismatch", 0)
+            unverified = counts.get("reason:work_mode_unverified", 0)
+            region_unverified = counts.get("reason:work_mode_region_unverified", 0)
+            mode_counts = {
+                "work_mode_mismatch": mismatches, "work_mode_unverified": unverified,
+                "work_mode_region_unverified": region_unverified,
+            }
+            if mismatches or unverified or region_unverified:
+                limitations.append(
+                    f"The {scope.work_mode} filter excluded {mismatches} postings with a different arrangement "
+                    f"and {unverified + region_unverified} with unverified arrangement or remote eligibility."
+                )
         if window != initial:
             limitations.append("The approved search window was broadened with the original geography preserved.")
         if len(rows) < 15:
@@ -156,6 +170,7 @@ class ReportWorkflow:
                     "duplicate_url_ads": counts.get("duplicate", 0),
                     "duplicate_source_rows": sum(page["repeated_source_ids"] for page in pages),
                     "invalid_provider_rows": sum(page["invalid_rows"] for page in pages),
+                    **mode_counts,
                     **market.counts,
                 },
                 limitations=limitations, usage=self.store.usage(run_id), fixture=self.fixture,
@@ -163,6 +178,7 @@ class ReportWorkflow:
                     SearchPlanReview(proposed=state["proposed_plan"], approved=state["approved_plan"])
                     if state.get("approved_plan") else None
                 ),
+                scope_revisions=state.get("scope_revisions", []),
                 currency_source=state.get("currency_source"),
                 search_stop_reason=state.get("search_stop_reason"),
                 source_attribution=(
