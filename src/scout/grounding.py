@@ -137,17 +137,21 @@ _NEGATED_REQUIREMENT = re.compile(
     r"(?:required|a requirement|requirement|necessary|needed|essential|mandatory)\b"
     r"|\b(?:no|without)\b[^.;!?]{0,70}\b(?:experience|knowledge|proficiency|requirement|needed|required)\b"
     r"|\b(?:optional|unused|unnecessary|not used|no need for)\b"
+    r"|\b(?:only if|if assigned|if promoted|if applying|unless assigned|depending on the role)\b"
+    r"|\b(?:not (?:for|in) (?:this|the current|your) (?:role|job|position)|"
+    r"only (?:needed |required )?for (?:the |our )?(?:team leads?|managers?|other roles?|another team)|"
+    r"for (?:the |our )?(?:team leads?|managers?|other roles?) only)\b"
     r"|\b(?:does not|do not|doesn't|don't|never|won't|will not)\s+(?:use|need|require)\b",
 )
 _COMPLETED_CUE = re.compile(
     r"(\b(?:required|needed|necessary|essential|mandatory|preferred|desirable|optional|a plus)\b)"
-    r"\s*(?:,|\band\b)",
+    r"\s*(?:,|\band\b)(?!\s*(?:not for|only for))",
 )
 _SKILL_CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|\b(?:but|whereas|however)\b")
 
 
 _SKILL_BOUNDARY = re.compile(
-    _SKILL_CLAUSE_BREAK.pattern + r"|(?<=required),|(?<=preferred),|(?<=required) and |(?<=preferred) and "
+    _SKILL_CLAUSE_BREAK.pattern + r"|(?:(?<=required)|(?<=preferred))(?:,| and )(?!\s*(?:not for|only for))"
     r"|(?<=optional),|(?<=essential),|(?<=mandatory),"
 )
 
@@ -158,12 +162,18 @@ def _direct_request(clause: str, alias: str, requirement: str) -> bool:
         for cue in _SKILL_REQUIREMENT[requirement].finditer(clause):
             before = cue.end() <= span.start()
             gap = clause[cue.end():span.start()] if before else clause[span.end():cue.start()]
-            if not before and cue[0] in {"must", "require", "requires"}:
+            if not before and cue[0] == "must" and not re.search(r"\ba\s+$", gap):
+                continue
+            if not before and cue[0] in {"require", "requires"}:
                 continue
             if before and cue[0] == "must" and not re.match(r"\s+(?:have|know|use|be proficient)", gap):
                 continue
+            gap = re.sub(r"\b(?:at least |minimum of |over )?(?:\d{1,2}(?:\s*[-+]\s*\d{0,2})?|"
+                         r"one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:years?|yrs?|months?)\b", " ", gap)
+            gap = re.sub(r"\b(?:candidates?|applicants?)\s+(?=with|who have|having)", " ", gap)
             gap = re.sub(r"\b(?:is|are|was|be|a|an|strong|have|know|use|skills?|with|in|of|knowledge|"
-                         r"experience|proficient|proficiency|and|or|expertise|working|prior|years?)\b", " ", gap)
+                         r"experience|proficient|proficiency|and|or|expertise|working|prior|professional|"
+                         r"who have|having)\b", " ", gap)
             if all(not item.strip() or canonical_skill(item.strip()) in SKILL_ALIASES
                    for item in re.split(r"[,/:&]|\s{2,}", gap)):
                 return True

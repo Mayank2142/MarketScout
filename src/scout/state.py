@@ -17,6 +17,7 @@ class Question(Contract):
 
 
 class AnsweredExchange(TypedDict):
+    fields: dict[str, str]
     interrupt_id: str
     answers: dict[str, str]
     questions: list[dict[str, str]]
@@ -83,6 +84,8 @@ class ScoutState(TypedDict, total=False):
     stage: str
     clarification_round: int
     question_candidates: list[str]
+    question_fields: dict[str, str]
+    filter_sources: dict[str, str]
     questions: list[dict[str, str]]
     resume_payload: dict | None
     exchanges: Annotated[list[AnsweredExchange], merge_exchanges]

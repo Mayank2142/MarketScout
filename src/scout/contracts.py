@@ -275,7 +275,17 @@ class RunVersions(Contract):
     unknown_before_resume: list[str] = Field(default_factory=list)
 
 
+class ReportRevision(Contract):
+    run_id: str
+    number: int = Field(gt=0)
+    parent: int = Field(ge=0)
+    rules_version: str
+    verified_utc: str
+
+
 class RunNotes(Contract):
+    revision: ReportRevision | None = None
+    archive_notice: str | None = None
     versions: RunVersions = Field(default_factory=RunVersions)
     provider: str
     as_of_utc: str
@@ -294,6 +304,7 @@ class RunNotes(Contract):
     search_plan: SearchPlanReview | None = None
     scope_revisions: list[ScopeRevision] = Field(default_factory=list)
     currency_source: CurrencySource | None = None
+    filter_sources: dict[str, str] = Field(default_factory=dict)
 
 
 class MarketBrief(Contract):

@@ -83,7 +83,33 @@ _NON_BASE = (
 _NON_BASE_SUFFIX = re.compile(rf"^\s*(?:(?:in|for|towards?|of|as|a|an|annual)\s+)*{_NON_BASE}\b")
 _BASE_SUFFIX = re.compile(r"^\s*(?:in |as )?(?:base )?(?:salary|pay|wages?)\b")
 _CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|,\s+|\b(?:plus|and)\b")
-_HOURS = re.compile(r"(?<![\d\-])\b([1-9]\d?(?:\.\d+)?)\s*hours?\s*(?:per|/|a)\s*week\b")
+_WEEK_UNIT = r"(?:hours?|hrs?)\s*(?:per|/|a|each)\s*(?:week|wk)\b"
+_HOURS = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*" + _WEEK_UNIT)
+_VARIABLE_HOURS = re.compile(
+    r"(?:\d+(?:\.\d+)?\s*(?:hours?|hrs?)?\s*(?:-|to|or|and)\s*|"
+    r"\b(?:up to|at least|minimum of|maximum of|over|under|about|approximately)\s+)"
+    r"\d+(?:\.\d+)?\s*" + _WEEK_UNIT
+    + r"|\b\d+(?:\.\d+)?\s*\+\s*" + _WEEK_UNIT
+    + r"|\b(?:variable|varying|irregular|fluctuating) (?:weekly )?hours\b"
+)
+_SCHEDULE_HINT = re.compile(r"\b\d+(?:\.\d+)?\s*[-+]?\s*(?:hours?|hrs?)\b|\bweekly hours\b")
+
+
+def _weekly_hours(text: str) -> tuple[float | None, str | None]:
+    """None without a reason means no schedule was given. Only that case permits an assumption."""
+    if _VARIABLE_HOURS.search(text):
+        return None, "variable_weekly_hours"
+    values = {float(match[1]) for match in _HOURS.finditer(text)}
+    if len(values) > 1:
+        return None, "conflicting_weekly_hours"
+    if _SCHEDULE_HINT.search(_HOURS.sub("", text)):
+        return None, "unverified_weekly_hours"
+    if not values:
+        return None, None
+    value = values.pop()
+    return (value, None) if 1 <= value <= 80 else (None, "unverified_weekly_hours")
+
+
 _PART_TIME = re.compile(r"\bpart[- ]time\b")
 _FULL_TIME = re.compile(r"\bfull[- ]time\b")
 _COMPONENTS = {
@@ -262,20 +288,18 @@ def _annual_bounds(
         return None, "unverified_currency_or_period", False
     contract = normalized(posting.contract_time or "").replace("_", " ")
     text = normalized(posting.description)
-    if _PART_TIME.search(contract) or (not _FULL_TIME.search(contract) and _PART_TIME.search(text)):
+    if _PART_TIME.search(contract) or _PART_TIME.search(text):
         return None, "part_time", False
     factor = 12.0 if evidence.period == "monthly" else 1.0
     assumed = False
     if evidence.period == "hourly":
         if not (_FULL_TIME.search(contract) or _FULL_TIME.search(text)):
             return None, "hourly_schedule_unverified", False
-        hours = {
-            float(match.group(1)) for match in _HOURS.finditer(text)
-            if 1 <= float(match.group(1)) <= 80
-            and not re.search(r"\d\s*-\s*$", text[max(0, match.start() - 12):match.start()])
-        }
-        assumed = len(hours) != 1
-        factor = 2080.0 if assumed else hours.pop() * 52
+        hours, problem = _weekly_hours(text)
+        if problem:
+            return None, problem, False
+        assumed = hours is None
+        factor = 2080.0 if assumed else hours * 52
     low = evidence.low * factor
     high = evidence.high * factor
     if not (math.isfinite(low) and math.isfinite(high)):
@@ -298,6 +322,10 @@ def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayOb
         return PayObservation(False, reason="pay_not_verified")
 
     evaluated = [(item, *_annual_bounds(item, posting)) for item in sources]
+    for item, _, failure, _ in evaluated:
+        if failure and failure.endswith("_weekly_hours"):
+            # Provider annual estimates cannot resolve explicit schedule uncertainty.
+            return PayObservation(True, item.currency, reason=failure, source=item.source, period=item.period)
     comparable = [entry for entry in evaluated if entry[1] is not None]
     if len(comparable) == 2:
         first, second = comparable

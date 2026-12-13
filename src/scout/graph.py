@@ -37,7 +37,7 @@ _SCOPE_QUESTION = re.compile(
 )
 _GEOGRAPHY = re.compile(r"\b(?:city|location|region|country|state|jurisdiction)\b", re.IGNORECASE)
 _SCOPE_CHANGE = re.compile(r"\b(?:statewide|instead|broaden|widen|across (?:the|all of)|whole state)\b", re.IGNORECASE)
-_DAYS = re.compile(r"\b(\d{1,4})[ -]+days?\b")
+_DAYS = re.compile(r"\b(\d{1,6})[ -]+days?\b")
 _SENIORITY = re.compile(r"\b(senior|junior|mid|principal|staff|lead|sr|jr)\b")
 _MODE = re.compile(r"\b(remote|hybrid|on[ -]?site)\b")
 _CURRENCY = re.compile(
@@ -45,6 +45,36 @@ _CURRENCY = re.compile(
     r"(" + "|".join(sorted(set(CURRENCIES.values()))) + r")(?=\s*(?:[,;.!]|$))",
     re.IGNORECASE,
 )
+_FILTER_PHRASES = {
+    "remote": r"(?:work(?:ing)? from home|wfh|fully distributed|remote work)",
+    "onsite": r"(?:office[ -]based|work(?:ing)? (?:from|in) (?:the )?office|in[ -]office)",
+    "junior": r"(?:entry[ -]level|fresh graduate|new graduate|graduate level)",
+    "mid": r"(?:mid[ -]level|intermediate level)",
+}
+_MONEY_NAMES = {"usd": r"(?:u\.?s\.?|american) dollars?", "inr": r"indian rupees?",
+                "gbp": r"(?:british pounds?|pounds? sterling)", "eur": r"euros?"}
+_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+            "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12}
+_DURATION = re.compile(r"\b(\d{1,5}|" + "|".join(_NUMBERS) + r")[ -]+(days?|weeks?)\b")
+
+
+def _filter_text(message: str) -> str:
+    """Normalize phrases for evidence checks only. Keep the submitted text for the transcript."""
+    def duration(match: re.Match) -> str:
+        amount = int(match[1]) if match[1].isdigit() else _NUMBERS[match[1]]
+        return f"{amount * (7 if match[2].startswith('week') else 1)} days"
+
+    text = normalized(message)
+    for value, pattern in _FILTER_PHRASES.items():
+        text = re.sub(r"\b" + pattern + r"\b", value, text)
+    for value, pattern in _MONEY_NAMES.items():
+        text = re.sub(r"\b" + pattern + r"\b", ", " + value + ",", text)
+    text = re.sub(r"\b(?:past|last|previous) week\b", "7 days", text)
+    text = re.sub(r"\b(?:past|last|previous) month\b", "30 days", text)
+    text = re.sub(r"\b(?:salary|report|pay)\s+in\s*,", ",", text)
+    return _DURATION.sub(duration, text)
+
+
 _INDIA_RETRY = (
     "Which single role and Indian market should replace this request? Choose a title and city from "
     "Browse India roles, or search nationwide. Try Product Manager, Pune, India."
@@ -87,6 +117,31 @@ def _has_explicit_scope(request: str, scope: HiringRequest) -> bool:
     )
 
 
+def _country_qualifiers(message: str) -> set[str]:
+    text = normalized(message)
+    text = re.sub(r"\bu\.s\.(?:a\.)?", "usa", text)
+    text = re.sub(r"\bu\.k\.", "uk", text)
+    text = text.replace("new mexico", " ")
+    text = re.sub(r"\b(?:us|uk) (?:dollars?|pounds?)\b", "", text)
+    found = {code for code, names in COUNTRIES.items() for name in names
+             if len(name) > 2 and contains(text, name)}
+    for part in re.split(r"[,;]", text):
+        token = part.strip(" .?!")
+        if token in {"uk", "gb", "us"}:
+            found.add("gb" if token == "uk" else token)
+    if re.search(r"\b(?:gb|uk)\s*[.?!]?$", text):
+        found.add("gb")
+    if re.search(r"\bUS\s*[.?!]?$", message):
+        found.add("us")
+    return found
+
+
+def _explicit_us_state(message: str) -> str | None:
+    # The first two comma-separated fields are occupation and locality.
+    fields = [normalized(p).strip(" .?!") for p in re.split(r"[,;]", message)]
+    return US_REGIONS.get(fields[2]) if len(fields) >= 3 else None
+
+
 def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState) -> HiringRequest:
     """Keep a user-supplied city and state when the model drops one of them."""
     parts = [part.strip() for part in re.split(r"[,;]", request)]
@@ -110,12 +165,12 @@ def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState
 def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) -> list[str]:
     """A well-formed model response still needs evidence for its role and market."""
     for index, turn in enumerate(exchanges):
-        if turn.get("questions") and turn["questions"][0]["text"] in {_INDIA_RETRY, _FIXTURE_RETRY}:
+        if turn.get("questions") and _purpose(turn) == "replace":
             request = " ".join(turn["answers"].values())
             exchanges = exchanges[index + 1:]
             break
     answers = [reply for turn in exchanges for reply in turn["answers"].values()]
-    text = normalized(" ".join([request, *answers]))
+    text = _filter_text(" ".join([request, *answers]))
     questions = []
     role = normalized(scope.role)
     # A discipline may be supplied separately in a clarification.
@@ -146,18 +201,45 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
         _SCOPE_CHANGE.search(text) or any(normalized(a) in regions for a in answers)
     ):
         questions.append("Which city should I use, or should I search statewide?")
-    named_country = next((answer for answer in reversed(answers)
-                          if any(normalized(answer) in names for names in COUNTRIES.values())), None)
-    if any(contains(named_country or text, name) for code, names in COUNTRIES.items() if code != scope.country
-           for name in names if len(name) > 2):
+    # Check country qualifiers in context so "in" and "us" in ordinary prose are harmless.
+    explicit = set()
+    for message in [request, *answers]:
+        specified = _country_qualifiers(message)
+        if specified:
+            explicit = specified
+    if explicit and explicit != {scope.country}:
         questions.append("Which country should the search cover?")
+    if any(_country_qualifiers(part) - {scope.country} for part in parts if part not in regions):
+        questions.append("Which country should the search cover?")
+    expected_state = _explicit_us_state(request)
+    for reply in answers:
+        tokens = [normalized(part).strip(" .?!") for part in reply.split(",")]
+        if updated_state := _explicit_us_state(reply):
+            expected_state = updated_state
+        elif len(tokens) > 1 and tokens[1] in US_REGIONS:
+            expected_state = US_REGIONS[tokens[1]]
+        elif _country_qualifiers(reply) - {"us"}:
+            expected_state = None
+    if expected_state and not any(regions.get(part) == expected_state for part in places):
+        questions.append("Which city and state should the search cover?")
+    submitted = [normalized(p).strip(" .?!") for p in request.split(",")]
+    if len(submitted) >= 3 and (_country_qualifiers(submitted[2]) or _explicit_us_state(request)):
+        city = submitted[1]
+        if (city and not any(_SCOPE_CHANGE.search(a) or "," in a for a in answers)
+                and city not in US_REGIONS and not any(p in location_aliases(city) for p in places)):
+            questions.append("Which city and country should the search cover?")
+    if re.search(r"\b(?:remote|hybrid|on[ -]?site)\s+(?:preferred|optional|if possible)\b"
+                 r"|\b(?:prefer|preferably)\s+(?:remote|hybrid|on[ -]?site)\b", text):
+        questions.append(_FIXTURE_RETRY)
+    if re.search(r"\b(?:past|last|previous)\s+(?:\w+ )?(?:months?|years?|weeks?)\b", text):
+        questions.append(_FIXTURE_RETRY)
     if re.search(r"\b(?:not|except|without|exclude|excluding|no)\s+(?:fully\s+)?"
                  r"(?:remote|hybrid|on[- ]?site|senior|junior|mid|principal|lead|staff)\b", text):
         questions.append(_FIXTURE_RETRY)
-    if any(len(set(pattern.findall(normalized(request)))) > 1
-           for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY)):
+    if any(len(set(pattern.findall(_filter_text(message)))) > 1
+           for message in [request, *answers] for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY)):
         questions.append(_FIXTURE_RETRY)
-    return questions[:3]
+    return list(dict.fromkeys(questions))[:3]
 
 
 def _explicit_filters(text: str) -> dict:
@@ -173,22 +255,25 @@ def _explicit_filters(text: str) -> dict:
     return filters
 
 
-def _ground_filters(scope: HiringRequest, payload: dict) -> HiringRequest:
-    """Use explicit constraints only. Missing dates use the plan's default window."""
-    messages = [payload["request"]]
+def _ground_filters(scope: HiringRequest, payload: dict) -> tuple[HiringRequest, dict[str, str]]:
+    """An omitted window remains expandable. Model guesses never override explicit fields."""
+    messages = [("request", payload["request"])]
     for turn in payload["exchanges"]:
-        if turn["questions"][0]["text"] in {_FIXTURE_RETRY, _INDIA_RETRY}:
+        if _purpose(turn) == "replace":
             messages.clear()
-        messages.extend(turn["answers"].values())
+        messages.extend((q["id"], turn["answers"][q["id"]]) for q in turn["questions"])
     filters = dict.fromkeys(("work_mode", "currency", "seniority", "days"))
-    for message in messages:
-        text = normalized(message)
-        filters.update(_explicit_filters(text))
+    sources = {}
+    for origin, message in messages:
+        text = _filter_text(message)
+        update = _explicit_filters(text)
         if re.search(r"\b(?:any|all|no preference for)\s+(?:work |working )?(?:modes?|arrangements?)\b", text):
-            filters["work_mode"] = None
+            update["work_mode"] = None
         if re.search(r"\b(?:any|all)\s+(?:seniority|levels?)\b", text):
-            filters["seniority"] = None
-    return scope.model_copy(update=filters)
+            update["seniority"] = None
+        filters.update(update)
+        sources.update(dict.fromkeys(update, origin))
+    return scope.model_copy(update=filters), sources
 
 
 def build_graph(
@@ -259,6 +344,8 @@ def build_graph(
             if plan.scope.country not in countries or plan != propose_search(plan.scope, limits.target):
                 return {"stage": "intake", "status": "failed", "error_code": "invalid_search_plan"}
             return {"stage": "intake", "scope": plan.scope.model_dump(mode="json"),
+                    "filter_sources": {k: "approved plan" for k in ("work_mode", "days", "seniority", "currency")
+                                       if getattr(plan.scope, k) is not None},
                     "currency_source": "request", "question_candidates": [], "status": "running"}
         payload = {
             "request": state["raw_request"],
@@ -274,10 +361,11 @@ def build_graph(
         pending = state.get("pending_scope_revision")
         before = HiringRequest.model_validate(pending["before"]) if pending else None
         edit = pending["edit"] if pending else None
+        origins = dict(state.get("filter_sources", {})) if edit else {}
         if scope is not None:
             scope = _retain_requested_city(state["raw_request"], scope, state)
             if edit is None:
-                scope = _ground_filters(scope, payload)
+                scope, origins = _ground_filters(scope, payload)
             if edit is not None and before is not None:
                 preserved = before.model_dump(exclude={"role", "location", "country"})
                 if edit["role"] is None:
@@ -316,11 +404,13 @@ def build_graph(
             elif preferred := state.get("preferred_currency"):
                 currency_source = "preference"
                 scope = scope.model_copy(update={"currency": preferred})
+                origins["currency"] = "preference"
         updates = {
             "status": "running",
             "stage": "intake",
             "scope": scope.model_dump(mode="json") if scope else None,
             "currency_source": currency_source,
+            "filter_sources": origins,
             "question_candidates": questions or ([] if scope else [
                 "Which role and location should the search cover?"
             ]),
@@ -351,7 +441,9 @@ def build_graph(
             {"id": f"r{round_number}-q{i}", "text": question[:500]}
             for i, question in enumerate(state["question_candidates"][:3], 1)
         ]
-        return {"questions": questions, "stage": "prepare_questions", "status": "waiting_input"}
+        fields = {q["id"]: _QUESTION_FIELDS.get(q["text"], "other") for q in questions}
+        return {"questions": questions, "question_fields": fields,
+                "stage": "prepare_questions", "status": "waiting_input"}
 
     def clarify_interrupt(state: ScoutState) -> dict:
         # This node replays on resume. Questions are already durable upstream.
@@ -369,7 +461,8 @@ def build_graph(
             "exchanges": [{
                 "interrupt_id": payload.interrupt_id,
                 "questions": state["questions"],
-                "answers": payload.answers,
+                "fields": state.get("question_fields", {}),
+                "answers": {q["id"]: payload.answers[q["id"]] for q in state["questions"]},
             }],
             "resume_payload": None,
         }
@@ -548,7 +641,7 @@ def _india_catalog(text: str) -> ModelResult:
             return ModelResult({"questions": [_INDIA_RETRY]})
         remaining = pattern.sub(" ", remaining)
     remaining = re.sub(
-        r"\b(?:pan india|india wide|all of india|all india|india|in|for|only|the|past|last|currency|"
+        r"\b(?:pan india|india wide|all of india|all india|india|in|for|only|the|past|last|previous|currency|"
         r"salary|pay|report|level|fully|hire|hiring|a|an|of|over|with|days|jobs?|roles?|across|find|"
         r"show|me|please|search|looking|we|are|based)\b", " ", remaining,
     )
@@ -562,40 +655,70 @@ def _india_catalog(text: str) -> ModelResult:
     return ModelResult(Intake(scope=scope, questions=[]).model_dump(mode="json"))
 
 
+_ROLE_QUESTION = "Which role or engineering discipline are you hiring for?"
+_MARKET_QUESTION = "Which city or region should the search cover?"
+_MARKET_FORMAT = "Which city and US state or UK country should I use? Try Seattle, WA or London, UK."
+_QUESTION_FIELDS = {
+    _ROLE_QUESTION: "role", _INDIA_ROLE: "india_role",
+    _MARKET_QUESTION: "market", _MARKET_FORMAT: "market",
+    _INDIA_RETRY: "replace", _FIXTURE_RETRY: "replace",
+}
+
+
+def _purpose(turn: dict) -> str:
+    first = turn["questions"][0]
+    # Older checkpoints predate field IDs.
+    return turn.get("fields", {}).get(first.get("id")) or _QUESTION_FIELDS.get(first["text"], "other")
+
+
+def _complete_market(previous: str, reply: str) -> str:
+    """A city reply fills the missing locality. A new fully qualified market replaces the old one."""
+    if "," in reply or _country_qualifiers(reply):
+        return reply
+    fields = [normalized(p).strip(" .?!") for p in previous.split(",")]
+    region = next((US_REGIONS[f] for f in fields[1:] if f in US_REGIONS), None)
+    if normalized(reply) in {"anywhere", "any", "whatever", "unsure", "not sure"}:
+        return region or reply
+    if region and normalized(reply) in {"statewide", "whole state", "the whole state"}:
+        return f"{region} statewide"
+    if region and normalized(reply) not in US_REGIONS and not _SCOPE_CHANGE.search(reply):
+        return f"{reply}, {region.title()}"
+    if len(fields) == 2 and fields[1] not in US_REGIONS and normalized(reply) in US_REGIONS:
+        return f"{fields[1]}, {reply}"
+    return reply
+
+
 def catalog_intake(payload: dict) -> ModelResult:
     """Resolve supported role and location phrases without contacting a model."""
     parts = [payload["request"]]
     for exchange in payload["exchanges"]:
-        question = exchange["questions"][0]["text"]
-        if question in {_FIXTURE_RETRY, _INDIA_RETRY}:
-            parts.clear()
-        elif question == _ROLE_QUESTION:
-            answers = list(exchange["answers"].values())
+        field = _purpose(exchange)
+        answers = [exchange["answers"][q["id"]] for q in exchange["questions"]]
+        previous = " ".join(parts)
+        if field == "replace":
+            parts = answers
+        elif field == "role":
             discipline = normalized(answers[0])
             if discipline in {"mechanical", "civil", "software", "electrical"}:
                 answers[0] += " Engineer"
             if len(answers) == 1:
-                # Keep the original city when only the discipline needed clarification.
-                parts = [re.sub(r"\b(?:developer|engineer|analyst|manager)\b", "", part,
-                                flags=re.IGNORECASE) for part in parts]
-                parts.insert(0, answers[0])
+                remaining = re.sub(r"\b(?:developer|engineer|analyst|manager)\b", "", previous, flags=re.IGNORECASE)
+                parts = [answers[0], remaining]
             else:
-                parts = answers
-            continue
-        elif question.startswith("Which city and US state") or question == _MARKET_QUESTION:
-            parts = [part.split(",")[0] for part in parts]
-        elif question == _INDIA_ROLE:
+                parts = [answers[0], _complete_market(previous, answers[1])]
+        elif field == "market":
+            parts = [previous.split(",")[0], _complete_market(previous, answers[0])]
+        elif field == "india_role":
             parts = [re.sub(r"\b(?:developer|engineer|analyst|finance|product|manager|engineering)\b",
-                            "", part, flags=re.IGNORECASE) for part in parts]
-        parts.extend(exchange["answers"].values())
-    text = normalized(" ".join(parts))
+                            "", previous, flags=re.IGNORECASE), *answers]
+        else:
+            parts.extend(answers)
+    text = _filter_text(" ".join(parts))
     if CITY_PATTERN.search(text) or re.search(r"\bindia\b", text):
         return _india_catalog(text)
     return _international_catalog(text)
 
 
-_ROLE_QUESTION = "Which role or engineering discipline are you hiring for?"
-_MARKET_QUESTION = "Which city or region should the search cover?"
 _REGION_PATTERN = "|".join(map(re.escape, sorted(US_REGIONS, key=len, reverse=True)))
 _US_MARKET = re.compile(
     rf"^(?P<city>[a-z][a-z .'-]{{0,65}}?),\s*(?P<region>{_REGION_PATTERN})"
@@ -614,7 +737,7 @@ def _international_catalog(text: str) -> ModelResult:
         if len(set(pattern.findall(text))) > 1:
             return ModelResult({"questions": [_FIXTURE_RETRY]})
         text = pattern.sub(" ", text)
-    text = re.sub(r"\b(?:only|the|past|last|currency|salary|pay|report|level|fully|hire|hiring|over|with|days)\b",
+    text = re.sub(r"\b(?:only|the|past|last|previous|currency|salary|pay|report|level|fully|hire|hiring|over|with|days)\b",
                   " ", text)
     roles = {m[0] for m in ROLE_PATTERN.finditer(text)}
     roles.update(re.findall(r"\bregistered nurse\b", text))
@@ -627,7 +750,10 @@ def _international_catalog(text: str) -> ModelResult:
     text = re.sub(r"^\s*(?:in|for)\s+", "", text)
     market = " ".join(text.strip(" ,;.?!").split())
     country = location = None
-    if match := _US_MARKET.fullmatch(market):
+    if market.endswith(" statewide") and market.removesuffix(" statewide") in US_REGIONS:
+        city = ""
+        location, country = US_REGIONS[market.removesuffix(" statewide")].title(), "us"
+    elif match := _US_MARKET.fullmatch(market):
         city, region = match.groups()
         location, country = f"{city.title()}, {US_REGIONS[region].title()}", "us"
     elif match := _UK_MARKET.fullmatch(market):
@@ -640,7 +766,7 @@ def _international_catalog(text: str) -> ModelResult:
         questions.append(_ROLE_QUESTION)
     if not location:
         if role and market and market not in US_REGIONS:
-            questions.append("Which city and US state or UK country should I use? Try Seattle, WA or London, UK.")
+            questions.append(_MARKET_FORMAT)
         else:
             questions.append(_MARKET_QUESTION)
     if questions:
