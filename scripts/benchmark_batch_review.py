@@ -73,9 +73,11 @@ def main() -> None:
         }
     data = json.dumps(result, indent=2) + "\n"
     if args.output:
-        args.output.write_text(data, encoding="utf-8")
+        with args.output.open("x", encoding="utf-8") as stream:
+            stream.write(data)
     print(data, end="")
 
 
 if __name__ == "__main__":
-    main()
+    from offline_runner import run
+    run("batch_review")

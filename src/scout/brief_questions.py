@@ -28,14 +28,22 @@ _HIRING_DURATION = re.compile(
     re.IGNORECASE,
 )
 
-_RECENT = r"(?:how many (?:job )?postings (?:appeared|were posted) in (?:the )?)?last "
+_COUNT = r"(?:how many|count(?: the)?|number of)"
+_POSTINGS = r"(?:relevant |unique )?(?:job )?(?:postings|ads|listings)"
+_RECENT = rf"(?:{_COUNT} {_POSTINGS} (?:appeared|were posted) in (?:the )?)?last "
 _LOCAL_TOPICS = {
     r"(?:how much (?:demand|hiring activity) was observed|(?:observed )?demand)": ("observed_postings",),
-    r"(?:how many )?(?:relevant |unique )?(?:job )?postings(?: were (?:found|observed))?": ("observed_postings",),
+    rf"(?:{_COUNT} )?{_POSTINGS}(?: were (?:found|observed))?": ("observed_postings",),
+    r"(?:(?:show|list) )?(?:job|posting|ad|listing) (?:volume|count)": ("observed_postings",),
+    r"(?:annual )?(?:pay|salary) midpoint": ("pay_median",),
     r"(?:(?:typical|median|annual) )?(?:annual )?(?:advertised |comparable )?(?:pay|salary)": ("pay_median",),
     r"(?:pay|salary) disclosure": ("pay_disclosure",),
-    r"(?:how many|what (?:share|percentage) of) (?:job )?postings (?:disclosed|listed|included) (?:pay|salary)":
+    rf"(?:{_COUNT} {_POSTINGS}|what (?:share|percentage)(?: of {_POSTINGS})?) (?:disclosed|listed|included) (?:pay|salary)":
         ("pay_disclosure",),
+    r"कितनी (?:नौकरियां|नौकरियाँ|postings|ads)(?: हैं)?": ("observed_postings",),
+    r"(?:मध्य|median) (?:वेतन|सैलरी|salary|pay) (?:कितना|क्या) है": ("pay_median",),
+    r"(?:pay|salary) disclosure (?:कितना|क्या) है": ("pay_disclosure",),
+    r"कितने विज्ञापनों में (?:वेतन|सैलरी) बताया गया है": ("pay_disclosure",),
     r"(?:advertised )?(?:pay|salary) (?:range|band)": ("pay_q1", "pay_q3"),
     _RECENT + r"(?:7|seven) days|recent (?:postings|demand|activity)": ("recent_7d",),
     _RECENT + r"(?:30|thirty) days": ("recent_30d",),
@@ -60,7 +68,8 @@ class QuestionAnswer(Contract):
 
 def _saved_selection(brief: MarketBrief, question: str) -> list[str]:
     text = question.casefold().replace("’", "'").replace("what's", "what is")
-    text = " ".join(re.findall(r"\w+", text))
+    # Devanagari vowel signs and nasal marks are not part of Python's \w.
+    text = " ".join(re.findall(r"[\w\u0900-\u0963]+", text))
     text = re.sub(r" (?:in|for|from) (?:this|the) (?:saved )?(?:brief|report|sample|search|market)$", "", text)
     text = re.sub(r"^what (?:is|was|are|were) (?:the )?", "", text)
     selected = next((ids for pattern, ids in _LOCAL_TOPICS.items() if re.fullmatch(pattern, text)), ())

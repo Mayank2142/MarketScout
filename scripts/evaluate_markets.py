@@ -131,10 +131,16 @@ def summary(rows):
     }
 
 
-def evaluate(folder: Path | None, split: str):
+def evaluate(folder: Path | None, split: str, *, review_pack: Path | None = None):
     raw = (ROOT / "benchmarks/project-questions-v1.json").read_bytes().replace(b"\r\n", b"\n")
     assert hashlib.sha256(raw).hexdigest() == FROZEN
     suites = json.loads(raw)["sets"]
+    review = {"corpus_sha256": FROZEN, "split": split, "source": "Synthetic offline pytest",
+              "instructions": "Label each question using only the selected markets. "
+              "Choose answered, withheld, unavailable, blocked, clarify or unsupported. "
+              "Record evidence IDs as market letter followed by a colon and finding ID or skill. "
+              "Explain the scope, sample or policy rule behind your decision.",
+              "sets": []}
     methods = ["single", "lexical"]
     output = {"split": split, "corpus_sha256": FROZEN, "methods": {}}
     encoder = None
@@ -152,6 +158,20 @@ def evaluate(folder: Path | None, split: str):
             if suite["split"] != split:
                 continue
             group = corpus(service, suite["cities"])
+            if review_pack is not None:
+                review["sets"].append({
+                    "markets": {
+                        key: {
+                            "brief": sample.brief.model_dump(mode="json"),
+                            "snippets": {posting.posting_id: posting.description for posting, _ in sample.rows},
+                        } for key, sample in group.items()
+                    },
+                    "questions": [
+                        {"id": c["id"], "scope": c["scope"], "question": c["question"],
+                         "review_status": "", "evidence_ids": [], "rationale": ""}
+                        for c in suite["cases"]
+                    ],
+                })
             for case in suite["cases"]:
                 for method in methods:
                     if method == "single" and (len(case["scope"]) != 1 or case["difficulty"] != "direct"):
@@ -170,6 +190,9 @@ def evaluate(folder: Path | None, split: str):
                             retrieval[mode].append(rank)
             if encoder:
                 encoder.cache.clear()
+    if review_pack is not None:
+        with review_pack.open("x", encoding="utf8") as stream:
+            json.dump(review, stream, indent=2, ensure_ascii=False)
     for method, rows in results.items():
         report = output["methods"][method] = summary(rows)
         report["misses"] = [[r["id"], r["status"]] for r in rows if not r["ok"]]
@@ -192,13 +215,20 @@ def evaluate(folder: Path | None, split: str):
     return output
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--encoder", type=Path)
     parser.add_argument("--split", choices=["development", "holdout"], default="development")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--review-pack", type=Path, help="Separate evidence and unscored questions for reviewers.")
     args = parser.parse_args()
-    report = evaluate(args.encoder, args.split)
-    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
+    report = evaluate(args.encoder, args.split, review_pack=args.review_pack)
+    with args.output.open("x", encoding="utf8") as stream:
+        stream.write(json.dumps(report, indent=2) + "\n")
     for name, detail in report["methods"].items():
         print(name, detail["correct"], "/", detail["cases"], detail["recall_at_5"], detail["misses"][:12])
+
+
+if __name__ == "__main__":
+    from offline_runner import run
+    run("market_evaluation")
