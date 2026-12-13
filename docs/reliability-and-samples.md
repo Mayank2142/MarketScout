@@ -19,7 +19,7 @@ The wider test suite covers the 201-posting review, bounded calls, incomplete re
 
 The local rehearsal generated `output/phase6-fixtures/clear/` for **Data Analyst, Bangalore** and `output/phase6-fixtures/ambiguous/` for **Engineer, Texas**. Each directory holds `brief.json`, `brief.md`, and `conversation.md`. Each run accepted six synthetic postings and passed the audit for 13 findings. The ambiguous run paused with zero jobs calls, reopened at the same interrupt, and resumed on the original run ID.
 
-The packaging command reads the evidence database. It checks the original request against the saved fingerprint, verifies the clarification path and source mode, and recomputes market metrics using the committed postings. The verification compares figures, evidence references, recommendations, outlook, page receipts and usage with the saved brief.
+The packaging command reads the evidence database. It checks the request fingerprint and source mode, then recomputes the findings from committed postings. The transcript records clarification, scope revisions, and search-plan approval when present. New bundles include `evidence-index.json` with finding support, formula versions, posting references, observation times, and recorded source links. Use a fresh destination when adding this file to an earlier sample.
 
 ```powershell
 uv run --locked python -m scout.cli --fixture-search sample RUN_ID --request "Data Analyst, Bangalore" --journey clear --output-dir output/example-clear

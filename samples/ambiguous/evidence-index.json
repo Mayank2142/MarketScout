@@ -1,0 +1,562 @@
+{
+  "schema_version": "1",
+  "run_id": "485f70b1-03b9-47a0-a635-023160511590",
+  "provider": "Adzuna",
+  "as_of_utc": "2026-12-12T16:08:20+00:00",
+  "fixture": false,
+  "source_attribution": {
+    "label": "The Adzuna API",
+    "url": "https://www.adzuna.co.uk/"
+  },
+  "findings": {
+    "observed_postings": {
+      "support_count": 54,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5964299231",
+        "adzuna:us:5964302860",
+        "adzuna:us:5964399746",
+        "adzuna:us:5965393093",
+        "adzuna:us:5965555201",
+        "adzuna:us:5967582691",
+        "adzuna:us:5969285717",
+        "adzuna:us:5970373175",
+        "adzuna:us:5971314017",
+        "adzuna:us:5972188394",
+        "adzuna:us:5973205920",
+        "adzuna:us:5974797647",
+        "adzuna:us:5974834886",
+        "adzuna:us:5974989435",
+        "adzuna:us:5974990780",
+        "adzuna:us:5975042666",
+        "adzuna:us:5977982748",
+        "adzuna:us:5978482759",
+        "adzuna:us:5979497520",
+        "adzuna:us:5979574805",
+        "adzuna:us:5979978362",
+        "adzuna:us:5985046493",
+        "adzuna:us:5985047201",
+        "adzuna:us:5985047218",
+        "adzuna:us:5985047232",
+        "adzuna:us:5985047248",
+        "adzuna:us:5986379550",
+        "adzuna:us:5986401748",
+        "adzuna:us:5986751182",
+        "adzuna:us:5987485892",
+        "adzuna:us:5987567008",
+        "adzuna:us:5987673747",
+        "adzuna:us:5990464048",
+        "adzuna:us:5990773886",
+        "adzuna:us:5990879636",
+        "adzuna:us:5991018541",
+        "adzuna:us:5991080420",
+        "adzuna:us:5991850541",
+        "adzuna:us:5992121415",
+        "adzuna:us:5992845670",
+        "adzuna:us:5993215750",
+        "adzuna:us:5994906222",
+        "adzuna:us:5995393791",
+        "adzuna:us:5995393810",
+        "adzuna:us:5995407067",
+        "adzuna:us:5995738521",
+        "adzuna:us:5997863363",
+        "adzuna:us:5998267239",
+        "adzuna:us:5998267300",
+        "adzuna:us:5998477879",
+        "adzuna:us:5999293159",
+        "adzuna:us:5999313590",
+        "adzuna:us:6000249488",
+        "adzuna:us:6000564918"
+      ]
+    },
+    "recent_7d": {
+      "support_count": 17,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5991850541",
+        "adzuna:us:5992121415",
+        "adzuna:us:5992845670",
+        "adzuna:us:5993215750",
+        "adzuna:us:5994906222",
+        "adzuna:us:5995393791",
+        "adzuna:us:5995393810",
+        "adzuna:us:5995407067",
+        "adzuna:us:5995738521",
+        "adzuna:us:5997863363",
+        "adzuna:us:5998267239",
+        "adzuna:us:5998267300",
+        "adzuna:us:5998477879",
+        "adzuna:us:5999293159",
+        "adzuna:us:5999313590",
+        "adzuna:us:6000249488",
+        "adzuna:us:6000564918"
+      ]
+    },
+    "recent_30d": {
+      "support_count": 54,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5964299231",
+        "adzuna:us:5964302860",
+        "adzuna:us:5964399746",
+        "adzuna:us:5965393093",
+        "adzuna:us:5965555201",
+        "adzuna:us:5967582691",
+        "adzuna:us:5969285717",
+        "adzuna:us:5970373175",
+        "adzuna:us:5971314017",
+        "adzuna:us:5972188394",
+        "adzuna:us:5973205920",
+        "adzuna:us:5974797647",
+        "adzuna:us:5974834886",
+        "adzuna:us:5974989435",
+        "adzuna:us:5974990780",
+        "adzuna:us:5975042666",
+        "adzuna:us:5977982748",
+        "adzuna:us:5978482759",
+        "adzuna:us:5979497520",
+        "adzuna:us:5979574805",
+        "adzuna:us:5979978362",
+        "adzuna:us:5985046493",
+        "adzuna:us:5985047201",
+        "adzuna:us:5985047218",
+        "adzuna:us:5985047232",
+        "adzuna:us:5985047248",
+        "adzuna:us:5986379550",
+        "adzuna:us:5986401748",
+        "adzuna:us:5986751182",
+        "adzuna:us:5987485892",
+        "adzuna:us:5987567008",
+        "adzuna:us:5987673747",
+        "adzuna:us:5990464048",
+        "adzuna:us:5990773886",
+        "adzuna:us:5990879636",
+        "adzuna:us:5991018541",
+        "adzuna:us:5991080420",
+        "adzuna:us:5991850541",
+        "adzuna:us:5992121415",
+        "adzuna:us:5992845670",
+        "adzuna:us:5993215750",
+        "adzuna:us:5994906222",
+        "adzuna:us:5995393791",
+        "adzuna:us:5995393810",
+        "adzuna:us:5995407067",
+        "adzuna:us:5995738521",
+        "adzuna:us:5997863363",
+        "adzuna:us:5998267239",
+        "adzuna:us:5998267300",
+        "adzuna:us:5998477879",
+        "adzuna:us:5999293159",
+        "adzuna:us:5999313590",
+        "adzuna:us:6000249488",
+        "adzuna:us:6000564918"
+      ]
+    },
+    "employer_1": {
+      "support_count": 5,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5974990780",
+        "adzuna:us:5986379550",
+        "adzuna:us:5986401748",
+        "adzuna:us:5990773886",
+        "adzuna:us:5993215750"
+      ]
+    },
+    "employer_2": {
+      "support_count": 5,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5985046493",
+        "adzuna:us:5985047201",
+        "adzuna:us:5985047218",
+        "adzuna:us:5985047232",
+        "adzuna:us:5985047248"
+      ]
+    },
+    "employer_3": {
+      "support_count": 4,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5972188394",
+        "adzuna:us:5986751182",
+        "adzuna:us:5998477879",
+        "adzuna:us:6000249488"
+      ]
+    },
+    "employer_4": {
+      "support_count": 3,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5974989435",
+        "adzuna:us:5975042666",
+        "adzuna:us:5991080420"
+      ]
+    },
+    "employer_5": {
+      "support_count": 2,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5998267239",
+        "adzuna:us:5998267300"
+      ]
+    },
+    "pay_disclosure": {
+      "support_count": 20,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5967582691",
+        "adzuna:us:5969285717",
+        "adzuna:us:5971314017",
+        "adzuna:us:5974834886",
+        "adzuna:us:5974990780",
+        "adzuna:us:5978482759",
+        "adzuna:us:5986379550",
+        "adzuna:us:5986401748",
+        "adzuna:us:5987485892",
+        "adzuna:us:5987567008",
+        "adzuna:us:5990773886",
+        "adzuna:us:5990879636",
+        "adzuna:us:5991018541",
+        "adzuna:us:5992121415",
+        "adzuna:us:5993215750",
+        "adzuna:us:5995393791",
+        "adzuna:us:5995393810",
+        "adzuna:us:5995407067",
+        "adzuna:us:5999313590",
+        "adzuna:us:6000564918"
+      ]
+    },
+    "pay_q1": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5967582691"
+      ]
+    },
+    "pay_median": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5967582691"
+      ]
+    },
+    "pay_q3": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5967582691"
+      ]
+    },
+    "skill_1": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5974990780"
+      ]
+    },
+    "skill_2": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5998267300"
+      ]
+    },
+    "skill_3": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5995393791"
+      ]
+    },
+    "skill_4": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5986379550"
+      ]
+    },
+    "skill_5": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5998267300"
+      ]
+    },
+    "skill_6": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5995407067"
+      ]
+    },
+    "skill_7": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5967582691"
+      ]
+    },
+    "skill_8": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:6000564918"
+      ]
+    },
+    "skill_9": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5992121415"
+      ]
+    },
+    "skill_10": {
+      "support_count": 1,
+      "denominator": 54,
+      "formula_version": "v1",
+      "posting_ids": [
+        "adzuna:us:5986379550"
+      ]
+    }
+  },
+  "postings": {
+    "adzuna:us:5964299231": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": "https://www.adzuna.com/details/5964299231"
+    },
+    "adzuna:us:5964302860": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5964302860"
+    },
+    "adzuna:us:5964399746": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5964399746"
+    },
+    "adzuna:us:5965393093": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": "https://www.adzuna.com/details/5965393093"
+    },
+    "adzuna:us:5965555201": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5965555201"
+    },
+    "adzuna:us:5967582691": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": null
+    },
+    "adzuna:us:5969285717": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": "https://www.adzuna.com/details/5969285717"
+    },
+    "adzuna:us:5970373175": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5970373175"
+    },
+    "adzuna:us:5971314017": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5971314017"
+    },
+    "adzuna:us:5972188394": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5972188394"
+    },
+    "adzuna:us:5973205920": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": "https://www.adzuna.com/details/5973205920"
+    },
+    "adzuna:us:5974797647": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": "https://www.adzuna.com/details/5974797647"
+    },
+    "adzuna:us:5974834886": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5974834886"
+    },
+    "adzuna:us:5974989435": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": null
+    },
+    "adzuna:us:5974990780": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": null
+    },
+    "adzuna:us:5975042666": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": null
+    },
+    "adzuna:us:5977982748": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5977982748"
+    },
+    "adzuna:us:5978482759": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": "https://www.adzuna.com/details/5978482759"
+    },
+    "adzuna:us:5979497520": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5979497520"
+    },
+    "adzuna:us:5979574805": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5979574805"
+    },
+    "adzuna:us:5979978362": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": "https://www.adzuna.com/details/5979978362"
+    },
+    "adzuna:us:5985046493": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": "https://www.adzuna.com/details/5985046493"
+    },
+    "adzuna:us:5985047201": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": "https://www.adzuna.com/details/5985047201"
+    },
+    "adzuna:us:5985047218": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": "https://www.adzuna.com/details/5985047218"
+    },
+    "adzuna:us:5985047232": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": "https://www.adzuna.com/details/5985047232"
+    },
+    "adzuna:us:5985047248": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": "https://www.adzuna.com/details/5985047248"
+    },
+    "adzuna:us:5986379550": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": null
+    },
+    "adzuna:us:5986401748": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": null
+    },
+    "adzuna:us:5986751182": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5986751182"
+    },
+    "adzuna:us:5987485892": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5987485892"
+    },
+    "adzuna:us:5987567008": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": "https://www.adzuna.com/details/5987567008"
+    },
+    "adzuna:us:5987673747": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": "https://www.adzuna.com/details/5987673747"
+    },
+    "adzuna:us:5990464048": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5990464048"
+    },
+    "adzuna:us:5990773886": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": null
+    },
+    "adzuna:us:5990879636": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": "https://www.adzuna.com/details/5990879636"
+    },
+    "adzuna:us:5991018541": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": "https://www.adzuna.com/details/5991018541"
+    },
+    "adzuna:us:5991080420": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": null
+    },
+    "adzuna:us:5991850541": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": null
+    },
+    "adzuna:us:5992121415": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5992121415"
+    },
+    "adzuna:us:5992845670": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": null
+    },
+    "adzuna:us:5993215750": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": null
+    },
+    "adzuna:us:5994906222": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5994906222"
+    },
+    "adzuna:us:5995393791": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5995393791"
+    },
+    "adzuna:us:5995393810": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": "https://www.adzuna.com/details/5995393810"
+    },
+    "adzuna:us:5995407067": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": "https://www.adzuna.com/details/5995407067"
+    },
+    "adzuna:us:5995738521": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5995738521"
+    },
+    "adzuna:us:5997863363": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5997863363"
+    },
+    "adzuna:us:5998267239": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5998267239"
+    },
+    "adzuna:us:5998267300": {
+      "observed_at_utc": "2026-12-12T16:09:12+00:00",
+      "url": "https://www.adzuna.com/details/5998267300"
+    },
+    "adzuna:us:5998477879": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5998477879"
+    },
+    "adzuna:us:5999293159": {
+      "observed_at_utc": "2026-12-12T16:08:54+00:00",
+      "url": "https://www.adzuna.com/details/5999293159"
+    },
+    "adzuna:us:5999313590": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/5999313590"
+    },
+    "adzuna:us:6000249488": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/6000249488"
+    },
+    "adzuna:us:6000564918": {
+      "observed_at_utc": "2026-12-12T16:08:28+00:00",
+      "url": "https://www.adzuna.com/details/6000564918"
+    }
+  }
+}

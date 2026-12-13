@@ -2,30 +2,34 @@
 
 ## Architecture
 
-The React workspace and CLI share a typed LangGraph run service. SQLite checkpoints retain the scope, pauses and search cursors. A separate evidence database stores postings, reviews, receipts and the final Pydantic brief. This keeps checkpoints small and lets reviewers reopen evidence and exports offline. [State reference](graph-state.md)
+React and the CLI share one typed LangGraph workflow. SQLite checkpoints retain scope, pauses, and cursors. A separate evidence database holds postings, receipts, and the Pydantic brief. The split keeps checkpoints small and lets a reviewer audit a saved run offline. [State reference](graph-state.md)
 
 ```mermaid
 flowchart LR
     A[Interpret hiring request] --> B{Scope resolved?}
-    B -->|Ask questions| C[Save clarification pause]
+    B -->|Ambiguous| C[Clarification pause]
     C -->|Resume on same run| A
-    B -->|Proceed| D[Select approved jobs query]
-    D --> E[Fetch and verify postings]
-    E --> F{Enough verified evidence?}
-    F -->|Approved expansion remains| D
-    F -->|Finish| G[Calculate and save brief]
+    B -->|Resolved| D{Review enabled?}
+    D -->|Yes| E[Plan approval pause]
+    E -->|Edit scope| A
+    D -->|Direct search| F[Select query and fetch]
+    E -->|Approve| F
+    F --> G[Filter postings and merge reviews]
+    G --> H{Enough verified evidence?}
+    H -->|Eligible expansion| F
+    H -->|Finish| I[Calculate and save brief]
 ```
 
-The model proposes scope, selects approved job-search arguments and reviews bounded batches. Python checks the arguments and quotes, computes findings and records supporting posting IDs. One presentation rule serves the browser, Markdown and JSON. [Method and thresholds](quality-validation.md)
+The model proposes scope, selects approved tool arguments, and reviews postings. Python verifies scope and evidence. LangGraph `Send` runs up to two batches concurrently. The merge commits validated records in stable posting order before deciding whether to fetch again. Python computes the figures and links them to saved posting references. [Method and thresholds](quality-validation.md)
 
 ## Human-in-the-loop
 
-Unresolved role or geography triggers an interrupt before jobs retrieval. The same thread resumes with answers for the active question IDs. The service rejects stale answers. A durable HTTP journal lets the browser recover an accepted action after restart, even before the first checkpoint.
+Ambiguous requests pause for clarification. Reviewers can also opt into pre-fetch plan approval. A role or location edit keeps the other filters and creates a fresh approval. Both pauses resume on the same thread. The SQLite-backed LangGraph Store supplies an optional account currency, fixed for that run after applying any explicit request. The action journal lets the browser recover a submission after restart.
 
 ## Failure modes
 
-Public ads describe an observed sample. Missing dates or snippets reduce what can be inferred, so thin outlooks are provisional. Both live samples had just one comparable annual pay observation, so both withhold a salary benchmark. The supported-pay fixture makes the positive path reproducible. [Live samples](../samples/) · [Pay fixture](pay-evidence-fixture.md)
+A malformed intake gets one bounded repair. Work-mode filters require explicit evidence, and Run Notes count exclusions. Thin samples and sparse disclosures limit what the agent can report. Both live briefs had one comparable annual pay observation and withheld the benchmark. [Live samples](../samples/) · [Pay fixture](pay-evidence-fixture.md)
 
 ## What comes next
 
-The shared pilot implements account ownership, quotas, HTTPS and database restore. Its synchronized test returned 15 busy responses across 20 requests. Measure expected team traffic before rollout and add bounded queuing if the bursts are representative. [Pilot measurements](shared-pilot-results.md)
+The shared pilot verified HTTPS and restore. Fifteen of 20 synchronized synthetic submissions received busy responses. Verify capacity on an external reviewer host and add bounded queuing if expected traffic warrants it. [Pilot measurements](shared-pilot-results.md)

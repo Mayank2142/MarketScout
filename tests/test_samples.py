@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from scout.adzuna import safe_source_url
 from scout.cli import main
 from scout.contracts import PublishedBrief
 from scout.evidence import EvidenceStore
@@ -54,10 +55,16 @@ def test_terminal_packages_audited_exports_and_actual_clarification(tmp_path, ca
     assert code == 0
     assert receipt["fixture"] and receipt["accepted_ads"] == 6
     assert receipt["findings_verified"] > 0
-    assert {path.name for path in dest.iterdir()} == {"brief.json", "brief.md", "conversation.md"}
+    assert {path.name for path in dest.iterdir()} == {
+        "brief.json", "brief.md", "conversation.md", "evidence-index.json",
+    }
     brief = store.brief(ident)
     assert brief is not None
     assert json.loads((dest / "brief.json").read_bytes()) == publish_brief(brief).model_dump(mode="json")
+    evidence = json.loads((dest / "evidence-index.json").read_bytes())
+    assert evidence["fixture"] and evidence["run_id"] == ident
+    assert set(evidence["postings"]) == {posting.posting_id for posting, _ in store.accepted(ident)}
+    assert all(item["url"] is None for item in evidence["postings"].values())
     exported = tmp_path / "market.md"
     assert cli(capsys, root, "export", ident, "--format", "md", "--output", str(exported))[0] == 0
     assert (dest / "brief.md").read_bytes() == exported.read_bytes()
@@ -73,6 +80,42 @@ def test_terminal_packages_audited_exports_and_actual_clarification(tmp_path, ca
 
     assert sample(capsys, root, ident, dest, request=request, journey=journey) == (0, receipt)
     assert store.usage(ident) == usage
+
+
+@pytest.mark.parametrize("journey", ["clear", "ambiguous"])
+def test_sample_records_plan_approval_and_revisions(tmp_path, capsys, journey):
+    root = tmp_path / "runs"
+    request = CLEAR if journey == "clear" else AMBIGUOUS
+    code, run = cli(capsys, root, "run", "--request", request, "--review-search-plan")
+    assert code == 0 and run["progress_counts"]["jobs_calls"] == 0
+    run_id = run["run_id"]
+    if journey == "ambiguous":
+        role, place = run["pending_questions"]
+        code, run = cli(
+            capsys, root, "resume", run_id, "--interrupt", run["interrupt_id"],
+            "--answer", f"{role['id']}=Data Analyst", "--answer", f"{place['id']}=Austin, Texas",
+        )
+        assert code == 0 and run["pending_plan"]
+        code, run = cli(
+            capsys, root, "review-plan", run_id, "--interrupt", run["interrupt_id"],
+            "--location", "Denver, Colorado",
+        )
+        assert code == 0 and run["progress_counts"]["jobs_calls"] == 0
+    code, run = cli(capsys, root, "review-plan", run_id, "--interrupt", run["interrupt_id"], "--target", "5")
+    assert code == 0 and run["status"] == "complete"
+    dest = tmp_path / "bundle"
+    assert sample(capsys, root, run_id, dest, request=request, journey=journey)[0] == 0
+    transcript = (dest / "conversation.md").read_text(encoding="utf-8")
+    report = PublishedBrief.model_validate_json((dest / "brief.json").read_bytes())
+    place = report.scope.location
+    assert "The agent proceeded directly to search." not in transcript
+    assert f"Approved 5 relevant postings · {place} (US) · 30 days initially" in transcript
+    assert "## Search-plan approval" in transcript
+    if journey == "ambiguous":
+        assert "Clarification round 1" in transcript
+        assert "Scope changed from Data Analyst in Austin, Texas to Data Analyst in Denver, Colorado." in transcript
+        assert transcript.index("Clarification round 1") < transcript.index("Scope changed from")
+        assert report.run_notes.scope_revisions[0].after == report.scope
 
 
 def test_supported_pay_fixture_packages_requested_skills_and_title_evidence(tmp_path, capsys):
@@ -110,6 +153,24 @@ def test_public_sample_coverage_and_evidence_reference(journey, country, listing
     assert brief.run_notes.search_coverage.target_ads == 50
     assert brief.run_notes.search_coverage.expansion_rounds == 0
     assert brief.pay_benchmark.observations == 1 and brief.recommendations.salary_band is None
+    index = json.loads((bundle / "evidence-index.json").read_bytes())
+    assert index["run_id"] == brief.run_id
+    assert index["as_of_utc"] == brief.run_notes.as_of_utc
+    assert index["source_attribution"] == brief.run_notes.source_attribution.model_dump(mode="json")
+    assert index["postings"][f"adzuna:{country}:{listing_id}"]["url"].endswith(f"/{listing_id}")
+    assert set(index["postings"]) == set(observed.posting_ids)
+    assert set(index["findings"]) == {finding.id for finding in brief.insights}
+    for finding in brief.insights:
+        reference = index["findings"][finding.id]
+        assert reference == {
+            "support_count": finding.support_count, "denominator": finding.denominator,
+            "formula_version": finding.formula_version, "posting_ids": finding.posting_ids,
+        }
+        assert len(set(reference["posting_ids"])) == reference["support_count"]
+        assert set(reference["posting_ids"]).issubset(index["postings"])
+    for posting in index["postings"].values():
+        assert set(posting) == {"observed_at_utc", "url"}
+        assert posting["url"] == safe_source_url(posting["url"])
 
 
 def test_sample_rejects_mislabelling_and_preserves_existing_files(tmp_path, capsys):

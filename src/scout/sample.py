@@ -1,15 +1,20 @@
 """Verify and package a saved run without contacting its providers."""
 
+import json
+from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
 
-from .contracts import MarketBrief
+from .adzuna import safe_source_url
+from .contracts import Extraction, MarketBrief, Posting
 from .evidence import EvidenceStore, fingerprint
 from .grounding import parse_date
 from .metrics import analyse_market
 from .render import (
     ReportUnavailable,
+    describe_scope_revision,
+    describe_search_plan,
     escape_markdown,
     publish_brief,
     render_markdown,
@@ -20,7 +25,44 @@ from .report import brief_summary, search_coverage, search_receipts
 Journey = Literal["clear", "ambiguous"]
 
 
-def _audit(store: EvidenceStore, brief: MarketBrief) -> None:
+def _evidence_index(brief: MarketBrief, rows: list[tuple[Posting, Extraction]], pages: list[dict]) -> dict:
+    first_seen = {}
+    for page in pages:
+        for posting_id in page["posting_ids"]:
+            first_seen.setdefault(posting_id, page["retrieved_utc"])
+    notes = brief.run_notes
+    attribution = notes.source_attribution
+    postings = {}
+    for posting, _ in rows:
+        if posting.posting_id not in first_seen:
+            raise ReportUnavailable("sample_integrity_failed")
+        postings[posting.posting_id] = {
+            "observed_at_utc": first_seen[posting.posting_id],
+            "url": safe_source_url(posting.url) if attribution and not notes.fixture else None,
+        }
+    findings = {}
+    for finding in brief.insights:
+        posting_ids = set(finding.posting_ids)
+        if (
+            finding.id in findings
+            or finding.support_count != len(posting_ids)
+            or len(finding.posting_ids) != len(posting_ids)
+            or not posting_ids.issubset(postings)
+        ):
+            raise ReportUnavailable("sample_integrity_failed")
+        findings[finding.id] = {
+            "support_count": finding.support_count, "denominator": finding.denominator,
+            "formula_version": finding.formula_version, "posting_ids": finding.posting_ids,
+        }
+    return {
+        "schema_version": "1", "run_id": brief.run_id, "provider": notes.provider,
+        "as_of_utc": notes.as_of_utc, "fixture": notes.fixture,
+        "source_attribution": attribution.model_dump(mode="json") if attribution else None,
+        "findings": findings, "postings": postings,
+    }
+
+
+def _audit(store: EvidenceStore, brief: MarketBrief) -> dict:
     run_id = brief.run_id
     notes = brief.run_notes
     cutoff = parse_date(notes.as_of_utc)
@@ -57,6 +99,11 @@ def _audit(store: EvidenceStore, brief: MarketBrief) -> None:
         if (expected.model_dump(exclude={"expansion_rounds"}) != actual.model_dump(exclude={"expansion_rounds"})
                 or (expected.expansion_rounds is not None and expected.expansion_rounds != actual.expansion_rounds)):
             raise ReportUnavailable("sample_integrity_failed")
+    if notes.search_plan is not None and notes.search_plan.approved.scope != brief.scope:
+        raise ReportUnavailable("sample_integrity_failed")
+    if any(revision.after_clarifications > len(notes.exchanges) for revision in notes.scope_revisions):
+        raise ReportUnavailable("sample_integrity_failed")
+    return _evidence_index(brief, rows, pages)
 
 
 def _conversation(brief: MarketBrief, request: str, journey: Journey) -> str:
@@ -73,19 +120,32 @@ def _conversation(brief: MarketBrief, request: str, journey: Journey) -> str:
         "",
         escape_markdown(request),
         "",
-        "## Clarification",
+        "## Run journey" if notes.search_plan else "## Clarification",
         "",
     ]
     if not notes.exchanges:
-        lines.extend(["The agent proceeded directly to search.", ""])
+        lines.extend([
+            "The agent paused for search-plan approval." if notes.search_plan
+            else "The agent proceeded directly to search.", "",
+        ])
+    revisions = defaultdict(list)
+    for revision in notes.scope_revisions:
+        revisions[revision.after_clarifications].append(describe_scope_revision(revision))
+    for revision_text in revisions[0]:
+        lines.extend([revision_text, ""])
     for number, exchange in enumerate(notes.exchanges, 1):
-        lines.extend([f"### Round {number}", ""])
+        heading = "Clarification round" if notes.search_plan else "Round"
+        lines.extend([f"### {heading} {number}", ""])
         for question, answer in zip(exchange.questions, exchange.answers, strict=True):
             lines.extend([
                 f"- **Agent** {escape_markdown(question)}",
                 f"  **User** {escape_markdown(answer)}",
             ])
         lines.append("")
+        for revision_text in revisions[number]:
+            lines.extend([revision_text, ""])
+    if review := notes.search_plan:
+        lines.extend(["## Search-plan approval", "", f"Approved {describe_search_plan(review.approved)}.", ""])
     lines.extend([
         "## Resolved scope",
         "",
@@ -94,7 +154,7 @@ def _conversation(brief: MarketBrief, request: str, journey: Journey) -> str:
         "",
         f"The run saved a {brief.status} brief from {notes.accepted_ads} relevant postings.",
         "",
-        "[Read the brief](brief.md) · [View JSON](brief.json)",
+        "[Read the brief](brief.md) · [View JSON](brief.json) · [Evidence index](evidence-index.json)",
     ])
     return "\n".join(lines) + "\n"
 
@@ -142,11 +202,12 @@ def write_sample(
     if any(not item.questions or len(item.questions) != len(item.answers) for item in exchanges):
         raise ReportUnavailable("sample_integrity_failed")
 
-    _audit(store, brief)
+    evidence = _audit(store, brief)
     _publish(directory, {
         "brief.json": (publish_brief(brief, manifest=manifest).model_dump_json(indent=2) + "\n").encode("utf-8"),
         "brief.md": render_markdown(brief, manifest=manifest).encode("utf-8"),
         "conversation.md": _conversation(brief, request, journey).encode("utf-8"),
+        "evidence-index.json": (json.dumps(evidence, indent=2) + "\n").encode("utf-8"),
     })
     return {
         "run_id": brief.run_id,

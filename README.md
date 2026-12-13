@@ -9,7 +9,7 @@ Talent Market Scout turns a hiring request into a saved market brief backed by j
 ## What you can do
 
 - **Start, clarify, and resume a market search.** An ambiguous request pauses before retrieval. Open it from **Saved briefs → Needs input** and continue on the same run ID. Recover an accepted browser action from its run page after a server restart.
-- **Review the search plan before retrieval.** Opt in when starting a search to inspect the role, geography, allowed titles, posting target and time window. Approve an edited plan, revise the hiring request, or cancel. Approved limits apply to every expansion and appear in Run Notes.
+- **Review the search plan before retrieval.** Inspect the proposed titles, geography, filters, posting target, and time window. A role or location edit keeps the other saved filters and creates a fresh approval. Approved limits apply to every expansion and appear in Run Notes.
 - **Inspect and export a brief.** Follow findings back to postings, sample sizes, confidence and caveats. The dashboard and both export formats withhold unsupported median and quartile figures. Posting-level pay remains available in the evidence view.
 - **Find and compare earlier research.** Search completed and partial briefs by role, location or run ID. See why each search stopped and which figures support a direct comparison.
 - **Remember a default report currency.** Save or clear it under **Settings**. Each account’s setting persists across runs. An explicit currency in a hiring request takes precedence for that run.
@@ -49,7 +49,7 @@ uv run --locked python -m scout.cli --fixture-search run --request "Data Analyst
 uv run --locked python -m scout.cli --fixture-search export RUN_ID --format md
 ```
 
-Use `run --review-search-plan` to pause before retrieval and `review-plan RUN_ID --interrupt INTERRUPT_ID` to approve it. `review-plan --help` lists the supported edits.
+Use `run --review-search-plan` to pause before retrieval and `review-plan RUN_ID --interrupt INTERRUPT_ID` to approve it. Add `--role` or `--location` to revise that part of the plan while retaining the other filters.
 
 ### Configuration and data
 
@@ -175,6 +175,13 @@ MarketScout/
 └── uv.lock                       Locked Python dependencies
 ```
 
+## Known limitations
+
+- One jobs provider supplies an observed sample within search and provider limits. Snippet length, missing dates, and unclear work arrangements can reduce usable coverage.
+- A requested work arrangement requires explicit evidence. Run Notes report excluded arrangements and unclear eligibility. The outlook estimates demand pressure from postings and employer activity.
+- Pay benchmarks require comparable annual base-pay in the same currency. A thin sample can still support demand or skill findings while withholding pay estimates.
+- A single shared process admits one active action per source. Simultaneous reviewer submissions may receive a busy response. [Shared pilot results](docs/shared-pilot-results.md)
+
 ## Verification
 
 The locked Python and frontend suites, production build and Chromium workflows run for pushes to `main` and pull requests. The quality report records the published-sample regression, the separate held-out OpenAI evaluation, and what the live market samples support. [GitHub Actions checks](https://github.com/Mayank2142/MarketScout/actions/workflows/checks.yml) · [Quality report](docs/quality-validation.md)
@@ -197,8 +204,8 @@ Run `uv run --locked python scripts/benchmark_batch_review.py` to compare the se
 
 | Assessment run | Evidence |
 | --- | --- |
-| Data Analyst in Bengaluru · direct request | [Brief](samples/clear/brief.md) · [JSON](samples/clear/brief.json) · [Conversation](samples/clear/conversation.md) |
-| Mechanical Engineer in Austin · clarification and resume | [Brief](samples/ambiguous/brief.md) · [JSON](samples/ambiguous/brief.json) · [Conversation](samples/ambiguous/conversation.md) |
+| Data Analyst in Bengaluru · direct request | [Brief](samples/clear/brief.md) · [JSON](samples/clear/brief.json) · [Conversation](samples/clear/conversation.md) · [Evidence index](samples/clear/evidence-index.json) |
+| Mechanical Engineer in Austin · clarification and resume | [Brief](samples/ambiguous/brief.md) · [JSON](samples/ambiguous/brief.json) · [Conversation](samples/ambiguous/conversation.md) · [Evidence index](samples/ambiguous/evidence-index.json) |
 
 Use the CLI `sample` command to audit and package an existing run. [Sample commands and reliability checks](docs/reliability-and-samples.md)
 
