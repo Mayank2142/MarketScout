@@ -3,7 +3,14 @@ from typing import Annotated, Literal, TypedDict
 
 from pydantic import Field
 
-from .contracts import Contract, CurrencySource, EditPlanScope, HiringRequest, SearchPlan
+from .contracts import (
+    ConstraintStatus,
+    Contract,
+    CurrencySource,
+    EditPlanScope,
+    HiringRequest,
+    SearchPlan,
+)
 
 RunStatus = Literal[
     "running", "waiting_input", "needs_input", "cancelled", "ready_to_search",
@@ -85,7 +92,10 @@ class ScoutState(TypedDict, total=False):
     clarification_round: int
     question_candidates: list[str]
     question_fields: dict[str, str]
+    market_boundary: dict[str, str | None] | None
     filter_sources: dict[str, str]
+    constraint_status: dict[str, ConstraintStatus]
+    filter_adjustments: dict[str, str]
     filter_evidence: dict[str, str]
     questions: list[dict[str, str]]
     resume_payload: dict | None

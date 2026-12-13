@@ -7,6 +7,7 @@ class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+ConstraintStatus = Literal["absent", "resolved", "ambiguous", "conflicting", "unsupported"]
 WorkMode = Literal["remote", "onsite", "hybrid"]
 
 
@@ -305,6 +306,8 @@ class RunNotes(Contract):
     scope_revisions: list[ScopeRevision] = Field(default_factory=list)
     currency_source: CurrencySource | None = None
     filter_sources: dict[str, str] = Field(default_factory=dict)
+    constraint_status: dict[str, ConstraintStatus] = Field(default_factory=dict, exclude_if=lambda v: not v)
+    filter_adjustments: dict[str, str] = Field(default_factory=dict, exclude_if=lambda v: not v)
     filter_evidence: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
 
 

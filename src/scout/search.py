@@ -12,6 +12,7 @@ from .contracts import HiringRequest, SearchPlan, SearchQuery, ToolProposal
 from .evidence import EvidenceStore, fingerprint
 from .grounding import SKILL_ALIASES, exclude_reason, normalized, parse_date
 from .india import CITIES, CITY_NAMES, METROS, ROLES, alternatives_for
+from .intent import market_boundary
 from .models import ModelError, ModelResult, search_jobs
 from .ports import JobProvider, ProviderError
 from .state import ScoutState
@@ -35,7 +36,7 @@ CATALOG_VERSION = fingerprint({
     "india": {alias: (role.title, role.variants, role.skills) for alias, role in ROLES.items()},
 })
 NORMALIZATION_VERSION = fingerprint({
-    "rules": "v7-pay-claims-market-intent-and-applicant-context", "skills": SKILL_ALIASES, "cities": CITY_NAMES,
+    "rules": "v8-eligibility-paid-weeks-current-skills", "skills": SKILL_ALIASES, "cities": CITY_NAMES,
 })
 
 
@@ -49,7 +50,7 @@ class SearchAdapters:
 def approved_queries(scope: HiringRequest, round_number: int) -> list[SearchQuery]:
     alternatives = (
         alternatives_for(scope.role) if scope.country == "in"
-        else _TITLE_VARIANTS.get(normalized(scope.role), ())
+        else _TITLE_VARIANTS.get(normalized(scope.role), alternatives_for(scope.role))
     )
     if round_number == 0:
         titles = (scope.role,)
@@ -311,6 +312,9 @@ class SearchWorkflow:
         plan = state.get("approved_plan")
         arguments = query.model_dump(mode="json")
         current = state["search_round"]
+        boundary = state.get("market_boundary")
+        if (boundary and market_boundary(query.location, query.country) != boundary):
+            return self._stop(state, "unapproved_tool_arguments", failure=True)
         if (not 0 <= current <= MAX_EXPANSIONS or arguments not in state["search_approved"]
                 or (plan and (current >= len(plan["rounds"]) or arguments not in plan["rounds"][current]))
                 or query not in approved_queries(scope, current)):

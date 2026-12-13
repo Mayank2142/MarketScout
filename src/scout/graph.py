@@ -28,7 +28,9 @@ from .intent import (
     _filter_text,
     _unsupported_constraint,
     filter_evidence,
+    market_boundary,
     market_text,
+    statewide_reply,
 )
 from .models import ModelCallable, ModelError, ModelResult
 from .ports import ProviderError
@@ -114,7 +116,8 @@ def _country_qualifiers(message: str) -> set[str]:
 
 def _explicit_us_state(message: str) -> str | None:
     """Recognize both 'role, city, state' and 'role in city, state'."""
-    fields = [normalized(p).strip(" .?!") for p in re.split(r"[,;]", market_text(message))]
+    fields = [normalized(p).strip(" .?!").removesuffix(" statewide")
+              for p in re.split(r"[,;]", market_text(message))]
     if len(fields) >= 3 and fields[2] in US_REGIONS:
         return US_REGIONS[fields[2]]
     if (len(fields) >= 2 and fields[1] in US_REGIONS
@@ -151,7 +154,11 @@ _SHORT_CITY = {
 
 
 def _confirmed_market(reply: str, region: str | None) -> bool:
+    if statewide_reply(reply, region):
+        return True
     answer = normalized(market_text(reply)).strip(" .?!")
+    # A single clarification can give both the role and the missing city.
+    answer = re.sub(r"^(?:in|near|around)\s+", "", ROLE_PATTERN.sub("", title_key(answer)).strip(" ,"))
     if _vague_market(answer):
         return False
     if _country_qualifiers(reply) or (not region and answer in US_REGIONS):
@@ -244,8 +251,12 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
         if not any(contains(text, alias) for alias in aliases):
             questions.append("Which city, state or region should the search cover?")
             break
+    statewide = next((statewide_reply(a, _explicit_us_state(request)) for a in reversed(answers)
+                      if statewide_reply(a, _explicit_us_state(request))), statewide_reply(request, None))
+    if statewide and (len(places) != 1 or regions.get(places[0]) != statewide):
+        questions.append(_MARKET_QUESTION)
     if len(places) == 1 and places[0] in regions and not (
-        _SCOPE_CHANGE.search(text) or any(normalized(a) in regions for a in answers)
+        statewide or _SCOPE_CHANGE.search(text) or any(normalized(a) in regions for a in answers)
     ):
         questions.append("Which city should I use, or should I search statewide?")
     # Check country qualifiers in context so "in" and "us" in ordinary prose are harmless.
@@ -330,6 +341,26 @@ def _ground_filters(scope: HiringRequest, payload: dict) -> tuple[HiringRequest,
     return scope.model_copy(update=filters), sources, evidence
 
 
+_FILTER_NAMES = ("days", "seniority", "currency", "work_mode")
+
+
+def _constraint_status(scope, questions, messages):
+    status = {key: "resolved" if scope and getattr(scope, key) is not None else "absent"
+              for key in ("role", "location", "country", *_FILTER_NAMES)}
+    if not scope:
+        status["role"] = status["location"] = status["country"] = "ambiguous"
+        for key, pattern, retry in zip(_FILTER_NAMES, (_DAYS, _SENIORITY, _CURRENCY, _MODE),
+                                       (_DAY_RETRY, _LEVEL_RETRY, _MONEY_RETRY, _MODE_RETRY), strict=True):
+            hits = [set(pattern.findall(_filter_text(m))) for m in messages]
+            if any(len(group) > 1 for group in hits):
+                status[key] = "conflicting"
+            elif retry in questions:
+                status[key] = "unsupported"
+            elif any(hits):
+                status[key] = "ambiguous"
+    return status
+
+
 def build_graph(
     store: EvidenceStore,
     intake_adapter: IntakeAdapter,
@@ -398,6 +429,8 @@ def build_graph(
             if plan.scope.country not in countries or plan != propose_search(plan.scope, limits.target):
                 return {"stage": "intake", "status": "failed", "error_code": "invalid_search_plan"}
             return {"stage": "intake", "scope": plan.scope.model_dump(mode="json"),
+                    "market_boundary": market_boundary(plan.scope.location, plan.scope.country),
+                    "constraint_status": _constraint_status(plan.scope, [], []),
                     "filter_sources": {k: "approved plan" for k in ("work_mode", "days", "seniority", "currency")
                                        if getattr(plan.scope, k) is not None},
                     "currency_source": "request", "question_candidates": [], "status": "running"}
@@ -412,6 +445,7 @@ def build_graph(
             return {"stage": "intake", "status": "failed", "error_code": "intake_unavailable"}
 
         scope = _place(decision.scope) if decision.scope else None
+        proposed = scope
         pending = state.get("pending_scope_revision")
         before = HiringRequest.model_validate(pending["before"]) if pending else None
         edit = pending["edit"] if pending else None
@@ -460,11 +494,23 @@ def build_graph(
                 currency_source = "preference"
                 scope = scope.model_copy(update={"currency": preferred})
                 origins["currency"] = "preference"
+        adjustments = dict(state.get("filter_adjustments", {})) if edit else {}
+        if proposed and scope and not local_analysis and not local_intake and paid_intake:
+            for name in _FILTER_NAMES:
+                if getattr(proposed, name) != getattr(scope, name):
+                    adjustments[name] = ("Retained verified value over model proposal"
+                                         if getattr(scope, name) is not None else
+                                         "Ignored model suggestion without user support")
         updates = {
             "status": "running",
             "stage": "intake",
+            "constraint_status": _constraint_status(scope, questions, [
+                payload["request"], *(a for turn in payload["exchanges"] for a in turn["answers"].values())
+            ]),
+            "filter_adjustments": adjustments,
             "scope": scope.model_dump(mode="json") if scope else None,
             "currency_source": currency_source,
+            "market_boundary": market_boundary(scope.location, scope.country) if scope else None,
             "filter_sources": origins, "filter_evidence": spans,
             "question_candidates": questions or ([] if scope else [
                 "Which role and location should the search cover?"
@@ -729,6 +775,8 @@ def _purpose(turn: dict) -> str:
 
 def _complete_market(previous: str, reply: str) -> str:
     """A city reply fills the missing locality. A new fully qualified market replaces the old one."""
+    if statewide := statewide_reply(reply, _explicit_us_state(previous)):
+        return f"{statewide} statewide"
     reply = market_text(reply)
     if "," in reply or _country_qualifiers(reply):
         return reply
@@ -736,8 +784,6 @@ def _complete_market(previous: str, reply: str) -> str:
     region = next((US_REGIONS[f] for f in fields[1:] if f in US_REGIONS), None)
     if _vague_market(reply):
         return region or reply
-    if region and re.fullmatch(r"(?:search )?(?:statewide|(?:the )?whole state)(?: instead)?[.!]?", normalized(reply)):
-        return f"{region} statewide"
     if region and normalized(reply) not in US_REGIONS and not _SCOPE_CHANGE.search(reply):
         return f"{reply}, {region.title()}"
     if len(fields) == 2 and fields[1] not in US_REGIONS and normalized(reply) in US_REGIONS:
@@ -808,6 +854,7 @@ def _international_catalog(text: str) -> ModelResult:
     text = re.sub(r"^\s*(?:engineer|developer|manager|analyst)\b", "", text)
     text = re.sub(r"^\s*(?:in|for)\s+", "", text)
     market = " ".join(text.strip(" ,;.?!").split())
+    market = re.sub(r",\s*,+", ",", market).strip(" ,")
     country = location = None
     if market.endswith(" statewide") and market.removesuffix(" statewide") in US_REGIONS:
         city = ""

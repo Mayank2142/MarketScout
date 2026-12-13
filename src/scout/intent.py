@@ -12,9 +12,9 @@ _MODE = re.compile(r"\b(remote|hybrid|on[ -]?site)\b")
 _CODES = "|".join(sorted(set(CURRENCIES.values())))
 _CURRENCY = re.compile(rf"(?:^|[,;]\s*)({_CODES})(?=\s*(?:[,;.!]|$))", re.IGNORECASE)
 _FILTER_PHRASES = {
-    "remote": r"(?:work(?:ing)? from home|wfh|fully distributed|remote work)",
-    "onsite": r"(?:office[ -]based|work(?:ing)? (?:from|in) (?:the )?office|in[ -]office)",
-    "junior": r"(?:entry[ -]level|fresh graduate|new graduate|graduate level)",
+    "remote": r"(?:100% work from home|work(?:ing)? from home|wfh|fully distributed|remote work)",
+    "onsite": r"(?:in[ -]person|office[ -]based|(?:must )?work(?:ing)? (?:from|in|at) (?:the )?office|in[ -]office)",
+    "junior": r"(?:entry[ -]level|fresh graduates?|new grad(?:uate)?s?|(?:for )?freshers?|graduate level)",
     "mid": r"(?:mid[ -]level|intermediate level)",
 }
 _MONEY_NAMES = {
@@ -31,8 +31,8 @@ _MONEY_NAMES = {
 }
 _MONEY_CUE = (
     r"\b(?:(?:(?:please )?(?:report|show|display|quote|give|use|convert|express)(?: all)? )?"
-    r"(?:salar(?:y|ies)|compensation|pay|wages?|amounts?|currency|figures?)"
-    r"(?: (?:in|as|to|of|is|denominated in|reported in|shown in))?|"
+    r"(?:salar(?:y|ies)|compensation|pay|wages?|amounts?|currency|figures?|results?)"
+    r"(?: (?:in|as|to|of|is|denominated in|reported in|shown in|expressed in|should be in|must be in))?|"
     r"(?:please )?(?:use|report in|convert to|show in|display in|quote in))"
     r"(?:\s*[:=]\s*|\s+)"
 )
@@ -55,7 +55,7 @@ _NUMBERS = {
     "twelve": 12,
 }
 _DURATION = re.compile(
-    r"\b(\d{1,5}|" + "|".join(_NUMBERS) + r")[ -]*(days?|weeks?|wks?)\b", re.IGNORECASE
+    r"\b(\d{1,5}|" + "|".join(_NUMBERS) + r")[ -]*(?:calendar )?(days?|d|weeks?|wks?)\b", re.IGNORECASE
 )
 
 
@@ -73,6 +73,7 @@ def _filter_text(message: str) -> str:
         lambda m: f"{int(m[1]) // 24} days" if int(m[1]) % 24 == 0 else m[0],
         text,
     )
+    text = re.sub(r"\b(?:posted|postings) (?:in |within )?(?:the )?(?=(?:past|previous|last) )", "", text)
     text = re.sub(r"\bposted within (?:the )?(?=(?:last |past )?\d+ days\b)", "", text)
     for value, pattern in _FILTER_PHRASES.items():
         text = re.sub(r"\b" + pattern + r"\b", value, text)
@@ -84,6 +85,7 @@ def _filter_text(message: str) -> str:
         return ", " + code + ","
 
     text = _MONEY.sub(money, text)
+    text = re.sub(r"\bi want (?:the )?(?=,)", "", text)
     text = re.sub(r"\b(?:past|last|previous) week\b", "7 days", text)
     text = re.sub(r"\b(?:past|last|previous) month\b", "30 days", text)
     text = re.sub(r"\b(?:salary|report|pay)\s+in\s*,", ",", text)
@@ -118,7 +120,8 @@ def _unsupported_constraint(text: str) -> str | None:
     if _MODE_EXCLUSION.search(text):
         return _MODE_RETRY
     if _PARTIAL_DAY.search(text) or re.search(
-        r"\b(?:today|yesterday|this (?:week|month)|(?:since|after|before|on) \d{1,4}|"
+        r"\b(?:today|yesterday|this (?:week|month)|(?:since|after|before|on) (?:last )?(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)|"
+        r"(?:since|after|before|on) (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(?:since|after|before|on) \d{1,4}|"
         r"(?:last|past|previous) (?:[\w.]+ )?(?:months?|years?|weeks?|wks?))\b"
         r"|\b\d+\.\d+\s*days?\b",
         text,
@@ -187,7 +190,7 @@ _SUFFIX = re.compile(
     r"(?<=[a-z.])\s+("
     + "|".join(map(re.escape, sorted(US_REGIONS, key=len, reverse=True)))
     + r"|uk|gb|us|england|scotland|wales|northern ireland|united kingdom)"
-    r"(?=\s*(?:[,;.!?]|$|\b(?:past|last|previous|remote|hybrid|onsite|salary|compensation|report|please)\b))",
+    r"(?=\s*(?:[,;.!?]|$|\b(?:usa|united states|only|past|last|previous|remote|hybrid|onsite|salary|compensation|report|please)\b))",
     re.IGNORECASE,
 )
 
@@ -197,6 +200,11 @@ def market_text(message: str) -> str:
     text = re.sub(r"\bu\.s\.(?:a\.)?", "USA", text, flags=re.IGNORECASE)
     text = re.sub(r"\s*[\[(]([^\[\]()]+)[\])]", r", \1,", text)
     text = re.sub(r",\s*,", ",", text).strip(" ,")
+    # Separate trailing national modifiers without treating the word "us" as a country.
+    text = re.sub(r"(?<=\w)\s+(?=USA\b|US\b|United States\b)", ", ", text)
+    text = re.sub(r"(?i)\b(" + "|".join(US_REGIONS) + r"|uk|gb|usa|us)\s+only(?=\s*(?:[,;.!?]|$))", r"\1", text)
+    text = re.sub(r"(?i)\b(?:all of|across|throughout|the (?:entire|whole) state of) (?:the )?"
+                  r"(" + "|".join(US_REGIONS) + r")(?=\s*(?:[,;.!?]|$))", r"\1 statewide", text)
 
     def separate(match: re.Match) -> str:
         left = normalized(re.split(r"[,;]", text[: match.start()])[-1])
@@ -208,3 +216,25 @@ def market_text(message: str) -> str:
         return ", " + match[1] + suffix
 
     return _SUFFIX.sub(separate, text)
+
+
+def statewide_reply(value: str, inherited: str | None) -> str | None:
+    """A confirmed statewide market is never a city named 'All Of'."""
+    text = normalized(market_text(value)).strip(" .!?")
+    if text.endswith(" statewide"):
+        return US_REGIONS.get(text.removesuffix(" statewide").split(",")[-1].strip())
+    if re.fullmatch(
+        r"(?:(?:i want|please|search|cover|use|include|across|in) )*"
+        r"(?:statewide|(?:the )?(?:whole|entire) state)(?: instead| please)?", text
+    ):
+        return inherited
+    return None
+
+
+def market_boundary(location: str, country: str) -> dict[str, str | None]:
+    """Freeze the verified jurisdiction independently of the mutable query cursor."""
+    parts = [normalized(p) for p in location.split(",") if p.strip()]
+    regions = US_REGIONS if country == "us" else {}
+    state = next((regions[p] for p in reversed(parts) if p in regions), None)
+    city = parts[0] if parts and not (len(parts) == 1 and state) else None
+    return {"country": country, "state": state, "city": city}

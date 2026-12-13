@@ -157,6 +157,16 @@ class ReportWorkflow:
                 if state.get("approved_plan") else None)
         approved = plan.approved if plan else propose_search(scope, manifest["limits"]["target"])
         coverage_counts = query_counts(approved, pages)
+        if len(rows) < approved.target_ads:
+            if not approved.alternate_titles:
+                if plan and plan.proposed.alternate_titles:
+                    limitations.append("Title expansion was removed during plan approval.")
+                else:
+                    limitations.append("No verified alternative title was available for this occupation.")
+            if scope.days:
+                limitations.append(f"The requested {scope.days}-day limit prevented date expansion.")
+            elif not any(q.days > initial for group in approved.rounds for q in group):
+                limitations.append("The approved search plan did not permit a wider date window.")
         geography_counts = {
             reason: counts.get(f"reason:{reason}", 0)
             for reason in ("location_unverified", "location_mismatch")
@@ -226,6 +236,8 @@ class ReportWorkflow:
                 scope_revisions=state.get("scope_revisions", []),
                 currency_source=state.get("currency_source"),
                 filter_sources=state.get("filter_sources", {}),
+                constraint_status=state.get("constraint_status", {}),
+                filter_adjustments=state.get("filter_adjustments", {}),
                 filter_evidence=state.get("filter_evidence", {}),
                 search_stop_reason=state.get("search_stop_reason"),
                 source_attribution=(

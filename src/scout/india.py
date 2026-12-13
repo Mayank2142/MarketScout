@@ -77,7 +77,7 @@ GROUPS = {
         Role("Azure Engineer", ("Microsoft Azure", "Terraform", "PowerShell"), ("Azure Cloud Engineer",)),
         Role("GCP Engineer", ("Google Cloud", "Terraform", "Kubernetes"), ("Google Cloud Engineer",)),
         Role("Cloud Architect", ("Cloud Architecture", "Networking", "Terraform")),
-        Role("Network Engineer", ("Networking", "Routing", "Switching")),
+        Role("Network Engineer", ("Networking", "Routing", "Switching"), ("Network Infrastructure Engineer",)),
         Role("Systems Administrator", ("Linux", "PowerShell", "Networking"), ("System Administrator",)),
         Role("Cybersecurity Analyst", ("SIEM", "Incident Response", "Risk Assessment"), ("Cyber Security Analyst",)),
         Role("Security Engineer", ("Identity Management", "Cloud Security", "Incident Response")),
@@ -133,7 +133,7 @@ GROUPS = {
     "Product & delivery": (
         Role("Growth Product Manager", ("Product Analytics", "A/B Testing", "Roadmapping")),
         Role("Digital Product Manager", ("Product Strategy", "Prioritization", "User Research")),
-        Role("Product Manager", ("Product Strategy", "Roadmapping", "User Research")),
+        Role("Product Manager", ("Product Strategy", "Roadmapping", "User Research"), ("Product Mgr",)),
         Role("Associate Product Manager", ("Product Analytics", "User Research", "Prioritization"), ("APM",)),
         Role("Technical Product Manager", ("Product Strategy", "REST APIs", "Roadmapping")),
         Role("Product Owner", ("Backlog Management", "Scrum", "User Stories")),
@@ -177,7 +177,7 @@ GROUPS = {
     "Healthcare & education": (
         Role("Physiotherapist", ("Rehabilitation", "Patient Care", "Clinical Documentation")),
         Role("Clinical Research Associate", ("Clinical Trials", "Clinical Documentation", "Good Clinical Practice")),
-        Role("Registered Nurse", ("Patient Care", "Clinical Documentation", "Care Coordination")),
+        Role("Registered Nurse", ("Patient Care", "Clinical Documentation", "Care Coordination"), ("Registered Staff Nurse",)),
         Role("Pharmacist", ("Pharmacy", "Inventory Management", "Patient Counseling")),
         Role("Medical Coder", ("Medical Coding", "ICD-10", "Clinical Documentation")),
         Role("Teacher", ("Lesson Planning", "Classroom Management", "Assessment")),

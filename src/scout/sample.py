@@ -8,7 +8,7 @@ from typing import Literal
 
 from .adzuna import safe_source_url
 from .analysis import ground_review
-from .contracts import Extraction, MarketBrief, Posting, ReportRevision
+from .contracts import Extraction, MarketBrief, Posting, ReportRevision, SearchPlan
 from .evidence import EvidenceStore, fingerprint, utc_now
 from .grounding import parse_date
 from .metrics import analyse_market
@@ -174,8 +174,17 @@ def _audit(store: EvidenceStore, brief: MarketBrief, *,
     if notes.search_plan is not None and notes.search_plan.approved.scope != brief.scope:
         raise ReportUnavailable("sample_integrity_failed")
     if store.manifest(run_id).get("formula_version") == "v2":
-        approved = (notes.search_plan.approved if notes.search_plan else
-                    propose_search(brief.scope, store.manifest(run_id)["limits"]["target"]))
+        # Catalog aliases can change after publication. Audit against the actual frozen queries.
+        manifest = store.manifest(run_id)
+        if frozen := manifest.get("approved_plan"):
+            approved = SearchPlan.model_validate(frozen)
+            if (approved.scope != brief.scope or notes.search_plan and notes.search_plan.approved != approved
+                    or any(page["query"] not in [q.model_dump() for group in approved.rounds for q in group]
+                           for page in pages)):
+                raise ReportUnavailable("sample_integrity_failed")
+        else:
+            approved = (notes.search_plan.approved if notes.search_plan else
+                        propose_search(brief.scope, manifest["limits"]["target"]))
         counts = query_counts(approved, pages)
         if any(notes.counts.get(key) != value for key, value in counts.items()):
             raise ReportUnavailable("sample_integrity_failed")
