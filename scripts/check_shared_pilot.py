@@ -111,11 +111,11 @@ def _phase(path, env, caddy, config, origin, authority):
     return running()
 
 
-def _accept(client, source, request, headers):
+def _accept(client, source, request, headers, **options):
     ident = str(uuid4())
     path = f"{API}/{source}/runs"
     start = monotonic()
-    response = client.post(path, headers=headers, json={"run_id": ident, "request": request})
+    response = client.post(path, headers=headers, json={"run_id": ident, "request": request, **options})
     elapsed = round((monotonic() - start) * 1000, 1)
     if response.status_code != 202:
         return response.json()["error"]["code"], elapsed, None
@@ -182,10 +182,13 @@ def _exercise(origin, verify, accounts, upstream_port, quota):
         assert sum(results.values()) == results["run_in_progress"] + results["complete"]
 
         first = clients[0]
+        assert first.post(API + "/settings/preferences", headers=headers, json={
+            "preferred_currency": "GBP",
+        }).status_code == 200
         report, _, began = _accept(first, "fixture", CLEAR, headers)
         assert began is not None and _settled(first, report)["status"] == "complete"
         before = first.get(report + "/export/json").content
-        pause, _, began = _accept(first, "fixture", "Engineer, Texas", headers)
+        pause, _, began = _accept(first, "fixture", "Engineer, Texas", headers, review_search_plan=True)
         assert began is not None and _settled(first, pause)["status"] == "waiting_input"
         for _ in range(quota.jobs_calls_per_day - results["complete"]):
             assert accounts.reserve_provider_call("jobs", quota)
@@ -258,6 +261,7 @@ def main():
         with httpx.Client(base_url=origin, verify=verify, timeout=8, trust_env=False) as client:
             client.cookies.set(SESSION_COOKIE, token)
             assert client.get(API + "/session").json()["user"] == "pilot-0"
+            assert client.get(API + "/settings/preferences").json()["preferred_currency"] == "GBP"
             assert client.get(report + "/export/json").content == before
             view = _settled(client, pause)
             answers = dict(zip((item["id"] for item in view["pending_questions"]),
@@ -265,11 +269,19 @@ def main():
             resumed = client.post(pause + "/resume", headers=headers, json={
                 "interrupt_id": view["interrupt_id"], "answers": answers,
             })
-            assert resumed.status_code == 202 and _settled(client, pause)["status"] == "complete"
+            assert resumed.status_code == 202
+            approval = _settled(client, pause)
+            assert approval["pending_plan"]["scope"]["currency"] == "GBP"
+            assert approval["progress_counts"]["jobs_calls"] == 0
+            approved = client.post(pause + "/plan", headers=headers, json={
+                "interrupt_id": approval["interrupt_id"], "plan": {"action": "approve"},
+            })
+            assert approved.status_code == 202 and _settled(client, pause)["status"] == "complete"
             exhausted, _, began = _accept(client, "live", CLEAR, headers)
             assert began is not None and _settled(client, exhausted)["search_stop_reason"] == "jobs_budget_exhausted"
 
     result.update(restored_export_identical=True, restored_pause_resumed=True, restored_quota_enforced=True)
+    result.update(restored_preferences_verified=True, restored_plan_approved=True)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
