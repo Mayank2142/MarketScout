@@ -28,7 +28,9 @@ Ambiguous requests pause for clarification. Reviewers can also opt into pre-fetc
 
 ## Failure modes
 
-A malformed intake gets one repair. Unsupported role and location choices trigger clarification. Country conflicts pause retrieval. A city answer keeps the state. Ranged or conflicting weekly hours cannot create an annual benchmark. Both review paths check the full clause for negation and requirements belonging to another role. An offline recheck appends an audited revision without replacing the original. Short snippets can omit qualifications or the salary period. Run Notes count approved, retrieved and exhausted queries. Both historical public briefs withheld pay benchmarks because each had one comparable annual observation. [Live samples](../samples/) · [Pay fixture](pay-evidence-fixture.md)
+A compact `30 h/wk` schedule once triggered the 40-hour fallback. A vague answer also became a city, and SQL required for another team appeared in recommendations. Current checks validate the approved query again before dispatch, handle compact schedules and check adjacent role denials. Unrecognized phrasing and truncated snippets can still hide exclusions. Unclear location or work-mode constraints require clarification. A malformed intake gets one repair. [Regression tests](../tests/test_scope_and_evidence.py)
+
+Historical public samples have one comparable annual pay observation each, below the five needed for a band. Reverification appends a revision and preserves the original. A wrong market needs a new search. [Archived samples](../samples/) · [Pay fixture](pay-evidence-fixture.md)
 
 ## What comes next
 

@@ -39,7 +39,7 @@ See the [release audit](docs/release-audit.md) for the phase-by-phase checks, ro
 
 ## Quick start
 
-**Reviewing the Joveo assessment?** Follow the [Gemini and Adzuna setup](docs/assessment-run.md). Default searches use live Adzuna data with local rules. Assessment mode requires explicit model-transfer clearance and Gemini credentials. The [public sample briefs](samples/README.md) are historical examples. Current private provider evidence stays outside Git.
+**Reviewing the Joveo assessment?** Follow the [Gemini and Adzuna setup](docs/assessment-run.md). Default searches use live Adzuna data with local rules. Assessment mode requires explicit model-transfer clearance and Gemini credentials. The [public samples](samples/README.md) document earlier OpenAI runs. The [assessment guide](docs/assessment-run.md#verify-what-ran) explains how to check Gemini receipts and reproduce the pay and skill tests offline. Current private provider evidence stays outside Git.
 
 
 Use Python **3.11–3.14**, [uv](https://docs.astral.sh/uv/getting-started/installation/), and Node.js **22.13+**. Run these commands from a terminal. On Windows, use `npm.cmd` if PowerShell blocks `npm.ps1`.
@@ -254,17 +254,25 @@ See the [decision room and recovery guide](docs/team-review.md) for membership r
 ## Known limitations
 
 - One jobs provider supplies an observed sample within search and provider limits. Snippet length, missing dates, and unclear work arrangements can reduce usable coverage.
-- The agent asks for clarification when the proposed role or market lacks support in the request and answers. A city match requires locality evidence. Mandatory office attendance and temporary remote arrangements can disqualify an otherwise remote-looking listing.
+- Market checking uses request text and supported aliases. There is no global city registry. Review the proposed market when a name could refer to more than one jurisdiction. A city match requires locality evidence. Mandatory office attendance and temporary remote arrangements can disqualify an otherwise remote-looking listing.
 - Run Notes distinguish approved queries, those with retrieved pages and those with verified exhaustion. Early target stops and incomplete coverage limit numeric comparisons. Historical briefs without these counts can still be inspected side by side.
 - Pay benchmarks require comparable annual base-pay in the same currency. A thin sample can still support demand or skill findings while withholding pay estimates.
 - One host executes one action per source. Up to ten actions can wait across the workspace, three per account. A full queue returns HTTP 429 before charging admission. [Shared pilot results](docs/shared-pilot-results.md)
 
 ## Report accuracy and revisions
 
-- **Location and scope.** A city-only answer keeps the previously specified state. Country conflicts pause before retrieval. The parser recognizes requests such as “working from home only”, “entry-level”, “salary in US dollars” and “past two weeks”. Run Notes record the source of each supported filter.
-- **Pay.** A full-time listing at USD 50/hour with a stated 30-hour week gives USD 78,000 over 52 weeks. A 20–30 hour range stays a disclosure and contributes no annual midpoint. Only full-time listings without a stated schedule can use the labeled 2,080-hour assumption. A benchmark needs five comparable observations.
+- **Location and scope.** A city-only answer can complete a previously specified state. “I don't know” leaves the location unresolved. Check the country, city and region in the approval screen before a search. “Past fortnight” sets 14 days and “last 48 hours” sets two. Exclusions such as “non-remote” and fractional days require clarification. Run Notes record each supported filter’s source.
+- **Pay.** A full-time listing at USD 50/hour with a stated 30-hour week gives USD 78,000 over 52 weeks. The same calculation applies to `30 h/wk`. Ranges, alternatives, minimums and variable schedules stay disclosures without an annual midpoint. Only full-time listings without a stated schedule can use the labeled 2,080-hour assumption. A benchmark needs five comparable observations.
 - **Skills.** The agent checks duration requirements, preferences, negation and who a request applies to against the source clause. It counts one verified request per skill per posting. A single supporting posting still means low confidence.
 - **Saved reports.** [Recheck an older report offline](docs/assessment-run.md#recheck-a-saved-report-offline). The default report, assistant, comparison, evidence and exports use the latest verified revision. Revision zero preserves the original. Rechecking leaves all provider records intact.
+
+### Check the assessment edge cases
+
+```sh
+uv run --locked python -m pytest -q tests/test_scope_and_evidence.py tests/test_assessment_edges.py tests/test_report_revisions.py
+```
+
+These offline checks exercise the graph, provider boundary, saved assistant, comparison and exports. [What to inspect and why](docs/assessment-run.md#verify-what-ran) · [Test cases](tests/test_scope_and_evidence.py)
 
 ## Verification
 

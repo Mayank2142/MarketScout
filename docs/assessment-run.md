@@ -12,6 +12,18 @@ Use the [locked local setup](../README.md#quick-start). The public Cloudflare wo
 
 For model-assisted searches, set `GEMINI_API_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_COUNTRIES=us,gb,in` and an available `GEMINI_MODEL` privately. Enable `SCOUT_ADZUNA_MODEL_TRANSFER=1` only with applicable clearance. Scope environment overrides to the authorized process. Restart a running server after changes. Configuration checks do not prove upstream connectivity or available quota. Attempts may cost money.
 
+## Verify what ran
+
+For the browser, set `SCOUT_ASSESSMENT_MODE=1` in the private research environment alongside the authorized transfer flag and credentials. Restart the server. In the CLI use `--live --assessment` for the search and resume commands. If required settings are missing, resolve them before starting a run.
+
+1. In the saved JSON check `run_notes.versions.execution_mode` is `gemini`. Record the model, cutoff and revision. A recheck updates verification rules while the original search time stays fixed.
+2. For a run with accepted ads, confirm positive `run_notes.counts.model_selections` and `model_review_calls_ok`. Check the title, country, location and days on each saved search. Use the sample command below to reconcile the actual receipts. Attempt counts by themselves are insufficient.
+3. Check the conversation, stop reason and coverage. Verify the support count of a finding against the distinct posting IDs in its evidence index. A partial brief can reach the posting target.
+4. For a paid hourly role, check disclosure separately from annual comparability. A stated 30 h/wk at USD 50/hour yields USD 78,000 over 52 weeks. A minimum, conflicting hours or a range cannot justify one annual observation. Four comparable postings out of six stay below the minimum of five. A separate, stricter threshold applies to numeric comparisons.
+5. Inspect the recommended skills separately from mentions. An unrelated team's requirement may appear in mentions. A requirement attached only to another role must stay out of the recommendation.
+
+The public examples retain the execution history of the older OpenAI implementation. They show the two user journeys and thin-pay behavior. The [supported-pay example](pay-evidence-fixture.md) and [offline regressions](../tests/test_scope_and_evidence.py) exercise current logic without new provider transfers. No real listing redistribution is implied by permission to process it privately.
+
 ## Run both paths privately
 
 Leave plan review off for the direct run. Use the same data directory, model and permission settings through resume. These example commands create new live runs.
@@ -64,7 +76,9 @@ The [hosted review service](cloudflare-reviewer.md) accepts review work only. Li
 ## Offline checks
 
 ```sh
-uv run --locked python -m pytest -q tests/test_assessment_edges.py tests/test_report_revisions.py tests/test_assessment.py tests/test_samples.py tests/test_workflow.py tests/test_gemini.py
+uv run --locked python -m pytest -q tests/test_scope_and_evidence.py tests/test_assessment_edges.py tests/test_report_revisions.py tests/test_assessment.py tests/test_samples.py tests/test_workflow.py tests/test_gemini.py
 ```
 
 The tests exercise the new mode guard, clear market routing, invented model filters, aliases, mixed and negated requirements, evidence links, supported pay, restart and resume. Synthetic jobs stay inside offline pytest.
+
+The regression suite includes 75 scope and evidence challenges and nine follow-up cases that take the failures through retrieval or export. Additional cases cover edited plans, partial-day requests, abbreviated schedules, sparse pay and short model quotes. These tests deliberately exercise known failures. They do not measure real-market accuracy or Gemini's live error rate.

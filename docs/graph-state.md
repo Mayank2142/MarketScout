@@ -8,7 +8,7 @@
 | --- | --- |
 | `run_id` | The service sets the stable UUID at start and uses it as the checkpoint thread and evidence key. |
 | `raw_request` | The service records the submitted hiring request. A scope revision replaces the current text and starts intake again. |
-| `scope` | Intake verifies the proposed role, market and explicit filters against the request and answers before planning. Unresolved scope routes to clarification on the same thread. |
+| `scope` | Intake verifies the proposed role, market and explicit filters against the request and answers before planning. Unresolved scope routes to clarification on the same thread. A city answer can complete a saved region. Vague replies do not authorize a city or statewide search. The dispatcher checks each page against the resolved scope, the selected round and any approved plan. |
 | `clarification_round` | The service initializes the counter. The merge node increments it after applying a clarification, up to two rounds. |
 | `filter_sources` | Intake maps normalized filters to the request, answer ID, approved plan or saved preference. Run Notes expose this mapping. |
 | `question_fields` | The question node records the purpose of each local clarification by question ID. Resume orders submitted answers by those IDs. Older checkpoints retain wording-based compatibility. |
