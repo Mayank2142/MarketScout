@@ -10,6 +10,7 @@ Talent Market Scout turns a hiring request into a saved market brief backed by j
 
 - **Organize research in [private projects](docs/projects.md).** Open **Projects** on the research desk or use **Ctrl/⌘ K**. Pin markets and citations from saved briefs, inspect postings and compare two or three markets. **Load example project** creates two synthetic India briefs without provider credits.
 - **[Ask my markets](docs/ask-my-markets.md).** Select up to three briefs on a project board. Ask “How many ads require both SQL and Python?” or “Show Python requirements.” Open the cited posting or pin its source finding. Questions use saved evidence locally and consume no provider credits.
+- **[Review a job description](docs/job-description-studio.md).** Open the studio on a project, paste the role or use the example, then confirm skill requirements. Test one change against an attached market and prepare an editable role brief, intake questions and manager memo. Only **Save private copy** stores the draft on the server.
 - **Explore the [evidence and decision board](docs/decision-board.md).** Filter individual postings, inspect employer concentration and skill overlap, and open **Why this figure?** for calculation details. Export a decision memo in Markdown or JSON, or print it with human notes kept separate.
 - **Shortlist Indian cities.** Choose up to three cities, then fill one search at a time with role aliases, seniority, work mode, date window and optional INR. The picker asks before replacing an edited request.
 
@@ -137,6 +138,8 @@ Open the [OpenAPI contract](http://127.0.0.1:8765/api/openapi.json) after starti
 | Markets and citations | `POST /projects/{id}/runs`, `DELETE /projects/{id}/runs/{run_id}`, `POST /projects/{id}/pins` |
 | Translation preview | `POST /projects/{id}/translate` with `question` (live projects only) |
 | [Ask my markets](docs/ask-my-markets.md) | `POST /projects/{id}/questions` with `question` and 1–3 distinct `run_ids` |
+| [Job description studio](docs/job-description-studio.md) | `GET /studio/vocabulary`, `GET /projects/{id}/studio/markets/{run}` |
+| Private working copy | `GET` or `POST /projects/{id}/studio`, `DELETE /projects/{id}/studio/{version}` |
 | Session and capabilities | `GET /session`, `POST /session`, `POST /session/end`, `GET /settings` |
 | Currency preference | `GET /settings/preferences`, `POST /settings/preferences` |
 | Start and follow a run | `POST /{source}/runs` with optional `review_search_plan`, `GET /{source}/runs/{run_id}` |
