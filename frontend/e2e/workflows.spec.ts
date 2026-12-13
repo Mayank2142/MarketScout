@@ -39,6 +39,13 @@ test("browses Indian roles on mobile and opens a finance brief", async ({ page }
   const report = await response.json();
   expect(report.recommendations.salary_band.currency).toBe("INR");
   expect(report.recommendations.skills).toContain("Financial Modeling");
+  expect(report.run_notes.versions.data_policy).toBe("fixture-v1");
+  expect(report.insights[0].reference).toMatchObject({
+    source: "fixture", run_id: run, finding_id: report.insights[0].id,
+  });
+  await page.getByRole("tab", { name: "Run notes" }).click();
+  await page.getByText("Evidence versions", { exact: true }).click();
+  await expect(page.getByText("fixture-v1", { exact: true })).toBeVisible();
 });
 
 test("applies seniority, remote-only and an explicit window to fixture evidence", async ({ page }) => {
@@ -344,7 +351,7 @@ test("keeps fixture mode usable when live providers need configuration", async (
   await expect(page).toHaveURL(/source=live$/);
   if (!configured) {
     await expect(page.getByRole("button", { name: "Start search" })).toBeDisabled();
-    await expect(page.getByText(/Live providers require server-side/)).toBeVisible();
+    await expect(page.getByText(/Live reports need server credentials and permission to send evidence/)).toBeVisible();
   }
   await page.getByRole("radio", { name: "Synthetic fixture" }).focus();
   await page.keyboard.press("Space");
