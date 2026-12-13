@@ -76,5 +76,6 @@ def test_adzuna_only_blocks_other_sources_and_charges_real_adapter_only(tmp_path
     with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as web:
         path = f"/api/v1/live/runs/{run.run_id}/duplicates"
         review = web.get(path).json()
+        assert "snippet" not in review["items"][0]["first"]
         assert {"ID with changed pay", "Shared URL with conflicting pay"} == {r["reason"] for r in review["items"]}
         assert web.get(path + "?offset=-1").status_code == 422

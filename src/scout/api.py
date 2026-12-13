@@ -58,6 +58,7 @@ from .shared import (
     SharedError,
     single_web_worker,
 )
+from .signals import Verdict, decisions, review_items, signals
 from .state import RunSnapshot
 from .studio import Cohort, Drafts, SavedDocument, SaveDocument, cohort
 from .watches import AddCapture, Controls, Review, Schedule, Watches
@@ -599,6 +600,25 @@ def create_app(
 
     def saved_brief(web: WebRuntime, source: Source, run_id: UUID) -> MarketBrief:
         return read_report(web.store(source), str(run_id), "read", source=source)
+
+    def signal_view(http: Request, source: Source, run_id: UUID, verdict: Verdict | None = None):
+        web = authorized_run(http, source, run_id)
+        store = web.store(source)
+        owner = authenticated(http)[1] or "@local"
+        report = read_report(store, str(run_id), "evidence", source=source)
+        info = signals(store, report)
+        items = review_items(store, report)
+        authorized_run(http, source, run_id)
+        info["review"] = decisions(web.journal, owner, source, str(run_id), items, verdict)
+        return info
+
+    @app.get(API + "/{source}/runs/{run_id}/signals")
+    def signal_report(http: Request, source: Source, run_id: UUID):
+        return signal_view(http, source, run_id)
+
+    @app.post(API + "/{source}/runs/{run_id}/signals/review")
+    def signal_review(http: Request, source: Source, run_id: UUID, body: Verdict):
+        return signal_view(http, source, run_id, body)
 
     @app.get(API + "/live/runs/{run_id}/duplicates")
     def duplicates(http: Request, run_id: UUID, offset: int = Query(default=0, ge=0, le=100000)):

@@ -134,10 +134,12 @@ def test_shared_accounts_isolate_runs_and_disable_live_access_by_default(tmp_pat
         comparison = f"/api/v1/compare?left_source=fixture&left_id={run_id}&right_source=fixture&right_id={run_id}"
         assert alice.get(comparison).status_code == 200
         assert bob.get(comparison).status_code == 404
-        for suffix in ("", "/brief", "/export/json", "/evidence/pay_median"):
+        assert alice.get(own_path + "/signals").status_code == 200
+        for suffix in ("", "/brief", "/export/json", "/evidence/pay_median", "/signals"):
             assert bob.get(own_path + suffix).status_code == 404
         for suffix, payload in (
             ("/recover", {}), ("/questions", {"question": "pay"}),
+            ("/signals/review", {"key": "0" * 64, "choice": "clear"}),
             ("/cancel", {"interrupt_id": "pause"}), ("/resume", {"interrupt_id": "pause", "answers": {"a": "b"}}),
         ):
             assert bob.post(own_path + suffix, json=payload, headers=HEADERS).status_code == 404
@@ -172,7 +174,7 @@ def test_revoke_during_answer_blocks_delivery_and_every_subsequent_read(tmp_path
         assert response.status_code == 401 and "finding_ids" not in response.text
         compare = f"/api/v1/compare?left_source=fixture&left_id={ident}&right_source=fixture&right_id={ident}"
         for url in (LIBRARY, LIBRARY + "?view=needs_input", compare, path, path + "/brief",
-                    path + "/export/md", path + "/export/json", path + "/evidence/pay_median"):
+                    path + "/export/md", path + "/export/json", path + "/evidence/pay_median", path + "/signals"):
             assert web.get(url).status_code == 401
 
 

@@ -18,7 +18,7 @@ def _pay(ad):
 
 def _summary(ad):
     return {"id": ad.posting_id, "title": ad.title, "employer": ad.employer,
-            "location": ad.location_display, "posted": ad.posted_at, "snippet": ad.description,
+            "location": ad.location_display, "posted": ad.posted_at,
             "url": safe_source_url(ad.url), "low": ad.salary_min, "high": ad.salary_max,
             "currency": ad.salary_currency, "period": ad.salary_period, "predicted": ad.salary_predicted}
 

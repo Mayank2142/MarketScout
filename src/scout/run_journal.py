@@ -47,6 +47,9 @@ class Claim:
 
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS signal_reviews (
+    owner TEXT, source TEXT, run_id TEXT, token TEXT, choice TEXT NOT NULL,
+    PRIMARY KEY(owner,source,run_id,token));
 CREATE TABLE IF NOT EXISTS pending_actions (
     source TEXT NOT NULL, run_id TEXT NOT NULL, operation TEXT NOT NULL, payload_json TEXT NOT NULL,
     PRIMARY KEY(source,run_id));

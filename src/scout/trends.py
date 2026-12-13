@@ -3,6 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from statistics import median
 
 from .adzuna import CURRENCIES
 from .contracts import MarketBrief, SearchPlan, SearchQuery
@@ -11,6 +12,7 @@ from .grounding import normalized, parse_date
 from .policy import ReportUnavailable
 from .salary import MIN_COMPARISON_OBSERVATIONS, pay_benchmark
 from .search import propose_search
+from .signals import deviation
 
 
 def _query(q: SearchQuery):
@@ -103,6 +105,33 @@ def capture(report: MarketBrief, plan: SearchPlan, rows) -> Capture:
                    postings, size, bench.observations, median, dict(skills), snippets)
 
 
+def weekly_checks(history):
+    """Screen only consecutive weekly observations of the same watch."""
+    weeks = []
+    for point in history:
+        if point["reason"] == "Already captured this UTC day":
+            continue
+        if point["reason"] or not point.get("size") or point.get("pay") is None:
+            weeks.clear()
+            continue
+        day = datetime.fromisoformat(point["at"]).date()
+        if weeks and (day - weeks[-1][0]).days != 7:
+            weeks.clear()
+        size, coverage, salary = point["size"], point["pay"] / point["size"], point["median"]
+        baseline = weeks[-8:]
+        if len(baseline) >= 5:
+            counts = [w[1] for w in baseline]
+            if deviation(size, counts, max(5, .25 * median(counts))):
+                point.setdefault("checks", []).append("Unusual posting count. Check retrieval and reposts.")
+            if deviation(coverage, [w[2] for w in baseline], .2):
+                point.setdefault("checks", []).append("Unusual change in comparable pay coverage.")
+            salaries = [w[3] for w in baseline]
+            if salary and all(salaries) and deviation(salary, salaries, .25 * median(salaries)):
+                point.setdefault("checks", []).append("Unusual median. Verify period, currency and base pay.")
+        weeks.append((day, size, coverage, salary))
+    return len(weeks)
+
+
 def timeline(captures: list[Capture], threshold: int | None, now: datetime) -> dict:
     """Recompute from authorized evidence. Every chart point is a real observation."""
     history, alerts = [], []
@@ -158,4 +187,4 @@ def timeline(captures: list[Capture], threshold: int | None, now: datetime) -> d
         previous = item
     if previous and now - previous.time >= timedelta(days=14):
         alert("stale", previous, "No qualifying capture in the last 14 days.")
-    return {"points": history, "qualifying": valid, "alerts": alerts[::-1]}
+    return {"points": history, "qualifying": valid, "alerts": alerts[::-1], "weekly": weekly_checks(history)}
