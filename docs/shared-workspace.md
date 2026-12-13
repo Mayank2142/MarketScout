@@ -49,6 +49,7 @@ The HTTP worker stores each accepted start, resume, cancel or recovery action in
 
 ## Operations
 
-- Back up the entire shared directory as a consistent set, including the account database with its action journal, evidence and checkpoints. Test restoring it on an isolated host. Set retention and deletion procedures before onboarding users.
+- Back up the entire shared directory as a consistent set, including the account database with its action journal, `projects.db`, evidence and checkpoints. Test restoring it on an isolated host. Set retention and deletion procedures before onboarding users.
+- [Projects](projects.md) are private to an account. Anyone with the same reviewer key shares its saved notes and boards. Use distinct accounts for separate users.
 - Configure proxy rate limits and session auditing for the deployment. Track storage growth, provider usage and service availability with the safe outcome codes and counters.
 - Validate the target host, its certificates and team workload before opening access. The local Caddy run verified HTTPS sign-in, account isolation, restore and synthetic burst behavior. [Pilot evidence](shared-pilot-results.md)
