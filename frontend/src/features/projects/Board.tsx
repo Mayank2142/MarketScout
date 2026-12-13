@@ -110,7 +110,7 @@ export function Board({ item, change, busy }: Controls) {
       <div>
         <span className="project-kicker">Evidence explorer</span>
         <h2>{report.scope.location}</h2>
-        <p>Choose a city or skill to see its supporting postings below.</p>
+        <p>Choose a city or skill on the market card to see its supporting postings below.</p>
         <div className="board-actions lens-actions" aria-label="Evidence shortcuts" role="group">
           <Button onClick={() => choose(id, "observed_postings")}>{report.scope.location}</Button>
           {report.recommendations.skills.slice(0, 3).map((skill, i) => {
