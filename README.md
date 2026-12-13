@@ -8,6 +8,8 @@ Talent Market Scout turns a hiring request into a saved market brief backed by j
 
 ## What you can do
 
+- **[Search multiple cities](docs/multi-market.md).** Preview a role across up to three Indian cities. Approve the plans together, follow each city in the queue, stop individual searches and compare available briefs. The cities share one attempt budget.
+
 - **Organize research in [private projects](docs/projects.md).** Open **Projects** on the research desk or use **Ctrl/⌘ K**. Pin markets and citations from saved briefs, inspect postings and compare two or three markets. **Load example project** creates two synthetic India briefs without provider credits.
 - **[Ask my markets](docs/ask-my-markets.md).** Select up to three briefs on a project board. Ask “How many ads require both SQL and Python?” or “Show Python requirements.” Open the cited posting or pin its source finding. Questions use saved evidence locally and consume no provider credits.
 - **[Review a job description](docs/job-description-studio.md).** Open the studio on a project, paste the role or use the example, then confirm skill requirements. Test one change against an attached market and prepare an editable role brief, intake questions and manager memo. Only **Save private copy** stores the draft on the server.
@@ -99,7 +101,7 @@ Run one server process per data directory. Keep the action journal, evidence and
 flowchart TD
     Browser["React workspace"] -->|"Same-origin /api/v1"| API["FastAPI boundary"]
     API -->|"Commit action before HTTP 202"| Journal[("SQLite action journal")]
-    Journal -->|"Dispatch or recover"| Worker["Background worker<br/>One active action per source"]
+    Journal -->|"Claim or recover"| Worker["Fair queue with leases<br/>One active action per source"]
     API -->|"Library, findings, evidence and exports"| Evidence[("SQLite evidence and briefs")]
     API -->|"Reauthorize selected reports"| Decision["Decision memo and pairwise comparisons"]
     Decision -->|"Read published figures"| Evidence
@@ -143,7 +145,9 @@ Open the [OpenAPI contract](http://127.0.0.1:8765/api/openapi.json) after starti
 | Session and capabilities | `GET /session`, `POST /session`, `POST /session/end`, `GET /settings` |
 | Currency preference | `GET /settings/preferences`, `POST /settings/preferences` |
 | Start and follow a run | `POST /{source}/runs` with optional `review_search_plan`, `GET /{source}/runs/{run_id}` |
-| Continue or stop a run | `POST /{source}/runs/{run_id}/resume`, `/plan`, `/cancel`, `/recover` |
+| Preview and approve city plans | `POST /{source}/batches/preview`, `POST /{source}/batches` |
+| Inspect the account queue | `GET /{source}/queue` |
+| Continue or stop a run | `POST /{source}/runs/{run_id}/resume`, `/plan`, `/cancel`, `/recover`, `/stop` |
 | Find reports or paused runs | `GET /{source}/library` with optional `q`, `before` cursor and `view=briefs` or `view=needs_input` |
 | Read a brief or ask a question | `GET /{source}/runs/{run_id}/brief`, `POST /{source}/runs/{run_id}/questions` |
 | Compare two saved briefs | `GET /compare` with left and right sources and run IDs |
@@ -184,7 +188,8 @@ These captures use synthetic fixture data.
 MarketScout/
 ├── src/scout/
 │   ├── api.py, web_runtime.py     HTTP API and background actions
-│   ├── run_journal.py             Durable browser action admission and recovery
+│   ├── batches.py                 City plans, attempt budgets and queue view
+│   ├── run_journal.py             Durable admission, fair dispatch and recovery
 │   ├── cli.py                    Terminal workflows and exports
 │   ├── graph.py, service.py      Agent graph, checkpoints and run lifecycle
 │   ├── search.py, adzuna.py      Approved queries, retrieval and provider adapter
@@ -220,7 +225,7 @@ MarketScout/
 - The agent asks for clarification when the proposed role or market lacks support in the request and answers. A city match requires locality evidence. Mandatory office attendance and temporary remote arrangements can disqualify an otherwise remote-looking listing.
 - Run Notes distinguish approved queries, those with retrieved pages and those with verified exhaustion. Early target stops and incomplete coverage limit numeric comparisons. Historical briefs without these counts can still be inspected side by side.
 - Pay benchmarks require comparable annual base-pay in the same currency. A thin sample can still support demand or skill findings while withholding pay estimates.
-- A single shared process admits one active action per source. Simultaneous reviewer submissions may receive a busy response. [Shared pilot results](docs/shared-pilot-results.md)
+- One host executes one action per source. Up to ten actions can wait across the workspace, three per account. A full queue returns HTTP 429 before charging admission. [Shared pilot results](docs/shared-pilot-results.md)
 
 ## Verification
 

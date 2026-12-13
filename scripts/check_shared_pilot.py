@@ -85,7 +85,7 @@ def _process(argv, env, log: Path):
                     process.wait(timeout=5)
 
 
-def _wait_for(check, limit=20):
+def _wait_for(check, limit=75):
     start = monotonic()
     while monotonic() - start < limit:
         try:
@@ -178,8 +178,25 @@ def _exercise(origin, verify, accounts, upstream_port, quota):
                     if view["status"] == "complete":
                         terminal_ms.append((monotonic() - began) * 1000)
                     assert clients[(clients.index(web) + 1) % USERS].get(target).status_code == 404
-        assert results["run_in_progress"] > 0 and results["complete"] >= BURSTS
-        assert sum(results.values()) == results["run_in_progress"] + results["complete"]
+        expected = USERS * BURSTS
+        with accounts.connect() as db:
+            timings = db.execute(
+                "SELECT enqueued,started,finished,jobs,model FROM dispatch WHERE source='live' ORDER BY enqueued"
+            ).fetchall()
+            quotas = dict(db.execute("SELECT service,sum(used) FROM workspace_provider_usage GROUP BY service"))
+            admissions = dict(db.execute("SELECT category,sum(used) FROM daily_usage GROUP BY category"))
+        waiting = [(start-enqueue)*1000 for enqueue, start, *_ in timings]
+        queued = sum(any(prev[2] > row[0] for prev in timings[:i]) for i, row in enumerate(timings))
+        throughput = {
+            "accepted": len(timings), "queued_behind_another": queued,
+            "rejected_by_policy": sum(results.values())-len(timings),
+            "completed": results["complete"], "lost": len(timings)-sum(bool(r[2]) for r in timings),
+            "duplicate_jobs_calls": sum(max(0, r[3]-1) for r in timings),
+            "queue_ms": _distribution(waiting), "provider_usage": quotas, "admission_usage": admissions,
+        }
+        assert len(timings) == results["complete"] == expected, (results, throughput)
+        assert throughput["lost"] == throughput["duplicate_jobs_calls"] == 0
+        assert quotas["jobs"] == admissions["live_run"] == expected
 
         first = clients[0]
         assert first.post(API + "/settings/preferences", headers=headers, json={
@@ -197,6 +214,7 @@ def _exercise(origin, verify, accounts, upstream_port, quota):
         exhausted = _settled(first, jobs_exhausted)
         assert exhausted["status"] == "failed" and exhausted["search_stop_reason"] == "jobs_budget_exhausted"
         return {
+            "dispatch": throughput, "synthetic_delay_ms": 650,
             "traffic": {"accounts": USERS, "bursts": BURSTS, "submissions": len(submissions), "outcomes": dict(results)},
             "submit_ms": _distribution(submissions), "time_to_brief_ms": _distribution(terminal_ms),
             "jobs_allowance_exhausted": True, "tls_certificate_verified": True, "cross_account_denied": True,

@@ -1,0 +1,58 @@
+{
+  "dispatch": {
+    "accepted": 20,
+    "queued_behind_another": 16,
+    "rejected_by_policy": 0,
+    "completed": 20,
+    "lost": 0,
+    "duplicate_jobs_calls": 0,
+    "queue_ms": {
+      "count": 20,
+      "median": 1404.2,
+      "p95": 4871.9
+    },
+    "provider_usage": {
+      "jobs": 20,
+      "model": 60
+    },
+    "admission_usage": {
+      "live_run": 20,
+      "run": 20
+    }
+  },
+  "synthetic_delay_ms": 650,
+  "traffic": {
+    "accounts": 5,
+    "bursts": 4,
+    "submissions": 20,
+    "outcomes": {
+      "complete": 20
+    }
+  },
+  "submit_ms": {
+    "count": 20,
+    "median": 156.0,
+    "p95": 2109.8
+  },
+  "time_to_brief_ms": {
+    "count": 20,
+    "median": 7914.0,
+    "p95": 12238.5
+  },
+  "jobs_allowance_exhausted": true,
+  "tls_certificate_verified": true,
+  "cross_account_denied": true,
+  "restored_databases": [
+    "shared/accounts.db",
+    "shared/checkpoints.db",
+    "shared/evidence.db",
+    "shared/projects.db",
+    "shared/search-fixtures/checkpoints.db",
+    "shared/search-fixtures/evidence.db"
+  ],
+  "restored_export_identical": true,
+  "restored_pause_resumed": true,
+  "restored_quota_enforced": true,
+  "restored_preferences_verified": true,
+  "restored_plan_approved": true
+}

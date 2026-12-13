@@ -24,7 +24,7 @@ uv run --locked python -m scout.shared --data-dir data --create researcher
 
 Creation prints a generated access key once. Deliver it through an approved channel. Run the same command with `--rotate researcher` to issue a replacement key, or with `--revoke researcher` to disable the account. The account database stores digests of access keys and session tokens. Browser sessions use Secure, HttpOnly, SameSite cookies and expire after 12 hours. Rotation and revocation invalidate existing sessions. A revoked account retains its run ownership, and rotation can restore access.
 
-An authenticated account can list, inspect, resume, export, and compare only runs it owns. An unknown or foreign run returns 404. Session changes create a fresh query cache for the next account. The worker continues a run already admitted before revocation.
+An authenticated account can list, inspect, resume, export, and compare only runs it owns. An unknown or foreign run returns 404. Session changes create a fresh query cache for the next account. Revocation blocks new live search call reservations. Already dispatched calls and synthetic work can finish.
 
 ## Limit provider work
 
@@ -43,7 +43,7 @@ Live mode is disabled by default. Confirm actual provider limits and terms befor
 
 ## Recover an accepted action
 
-The HTTP worker stores each accepted start, resume, cancel or recovery action in `accounts.db` alongside shared ownership and admission quotas. Open the run's URL after a restart and choose **Recover run**. An accepted start can be recovered even before its first graph checkpoint. Recovery reuses the same run ID and the saved provider receipts. Settling an action removes its payload from the pending journal. The **Needs input** library returns clarification and search-plan approval pauses for the signed-in account.
+The worker stores accepted actions in `accounts.db` alongside ownership and admission quotas. On restart, queued and interrupted actions resume automatically, even before the first graph checkpoint. For a parked failure, correct its cause and choose **Recover run** when available. Unconfirmed provider attempts stay charged and require reconciliation. Use **Needs input** for clarification and plan approval. See [queue limits, cancellation and the live stop switch](multi-market.md).
 
 **Settings** stores each account’s optional report currency in the SQLite-backed LangGraph Store in `accounts.db`. Admission captures the preference with the start action. Editing the preference affects future runs. The brief records whether its currency came from the request or the saved account preference.
 
