@@ -10,6 +10,8 @@
 | `raw_request` | The service records the submitted hiring request. A scope revision replaces the current text and starts intake again. |
 | `scope` | Intake verifies the proposed role, market and explicit filters against the request and answers before planning. Unresolved scope routes to clarification on the same thread. |
 | `clarification_round` | The service initializes the counter. The merge node increments it after applying a clarification, up to two rounds. |
+| `filter_sources` | Intake maps normalized filters to the request, answer ID, approved plan or saved preference. Run Notes expose this mapping. |
+| `question_fields` | The question node records the purpose of each local clarification by question ID. Resume orders submitted answers by those IDs. Older checkpoints retain wording-based compatibility. |
 | `question_candidates` | Intake stores the unresolved questions for the next pause or the final unresolved response. |
 | `questions` | The question node assigns IDs to the current questions. The pause exposes them to the browser and CLI. |
 | `resume_payload` | The interrupt node receives validated clarification answers, a plan decision or cancellation through `Command(resume=...)`. The next node consumes it. |

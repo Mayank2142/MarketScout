@@ -8,7 +8,7 @@ Talent Market Scout turns a hiring request into a saved market brief backed by j
 
 ![Market Scout workspace with the interactive Demand, Pay and Skills layers](docs/screenshots/workspace.png)
 
-[Quick start](#quick-start) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Screenshots](#screenshots) · [Repository structure](#repository-structure) · [Verification](#verification) · [India and Adzuna](docs/india-depth.md)
+[Quick start](#quick-start) · [Assessment setup](docs/assessment-run.md) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Screenshots](#screenshots) · [Repository structure](#repository-structure) · [Verification](#verification) · [India and Adzuna](docs/india-depth.md)
 
 ## What you can do
 
@@ -38,6 +38,9 @@ See the [release audit](docs/release-audit.md) for the phase-by-phase checks, ro
 - **Choose a workspace.** Run locally for private research or use an authorized single-host workspace with accounts, run ownership and daily allowances.
 
 ## Quick start
+
+**Reviewing the Joveo assessment?** Follow the [Gemini and Adzuna setup](docs/assessment-run.md). Default searches use live Adzuna data with local rules. Assessment mode requires explicit model-transfer clearance and Gemini credentials. The [public sample briefs](samples/README.md) are historical examples. Current private provider evidence stays outside Git.
+
 
 Use Python **3.11–3.14**, [uv](https://docs.astral.sh/uv/getting-started/installation/), and Node.js **22.13+**. Run these commands from a terminal. On Windows, use `npm.cmd` if PowerShell blocks `npm.ps1`.
 
@@ -255,6 +258,13 @@ See the [decision room and recovery guide](docs/team-review.md) for membership r
 - Run Notes distinguish approved queries, those with retrieved pages and those with verified exhaustion. Early target stops and incomplete coverage limit numeric comparisons. Historical briefs without these counts can still be inspected side by side.
 - Pay benchmarks require comparable annual base-pay in the same currency. A thin sample can still support demand or skill findings while withholding pay estimates.
 - One host executes one action per source. Up to ten actions can wait across the workspace, three per account. A full queue returns HTTP 429 before charging admission. [Shared pilot results](docs/shared-pilot-results.md)
+
+## Report accuracy and revisions
+
+- **Location and scope.** A city-only answer keeps the previously specified state. Country conflicts pause before retrieval. The parser recognizes requests such as “working from home only”, “entry-level”, “salary in US dollars” and “past two weeks”. Run Notes record the source of each supported filter.
+- **Pay.** A full-time listing at USD 50/hour with a stated 30-hour week gives USD 78,000 over 52 weeks. A 20–30 hour range stays a disclosure and contributes no annual midpoint. Only full-time listings without a stated schedule can use the labeled 2,080-hour assumption. A benchmark needs five comparable observations.
+- **Skills.** The agent checks duration requirements, preferences, negation and who a request applies to against the source clause. It counts one verified request per skill per posting. A single supporting posting still means low confidence.
+- **Saved reports.** [Recheck an older report offline](docs/assessment-run.md#recheck-a-saved-report-offline). The default report, assistant, comparison, evidence and exports use the latest verified revision. Revision zero preserves the original. Rechecking leaves all provider records intact.
 
 ## Verification
 

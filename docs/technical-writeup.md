@@ -28,7 +28,7 @@ Ambiguous requests pause for clarification. Reviewers can also opt into pre-fetc
 
 ## Failure modes
 
-A malformed intake gets one repair. Unsupported role and location choices trigger clarification. The agent checks locality and work schedules, rejects invented optional filters and requires direct evidence for requested skills. Short snippets can omit qualifications or the salary period. Run Notes count approved, retrieved and exhausted queries. Both historical public briefs withheld pay benchmarks because each had one comparable annual observation. [Live samples](../samples/) · [Pay fixture](pay-evidence-fixture.md)
+A malformed intake gets one repair. Unsupported role and location choices trigger clarification. Country conflicts pause retrieval. A city answer keeps the state. Ranged or conflicting weekly hours cannot create an annual benchmark. Both review paths check the full clause for negation and requirements belonging to another role. An offline recheck appends an audited revision without replacing the original. Short snippets can omit qualifications or the salary period. Run Notes count approved, retrieved and exhausted queries. Both historical public briefs withheld pay benchmarks because each had one comparable annual observation. [Live samples](../samples/) · [Pay fixture](pay-evidence-fixture.md)
 
 ## What comes next
 

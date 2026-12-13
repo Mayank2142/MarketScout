@@ -41,12 +41,30 @@ uv run --locked python -m scout.cli --live sample AMBIGUOUS_ID --request "Engine
 
 Each bundle contains `brief.json`, `brief.md`, `conversation.md` and `evidence-index.json`. The verifier compares findings against saved rows, queries and usage. For new Gemini bundles it also checks that selected tool arguments match every fetched page and that accepted IDs occur in successful review receipts. No fresh inference is needed. A verified zero-result search cannot demonstrate actual posting review.
 
-Use `--recheck-skills` with a new output path to reapply current request-verification rules to the saved extractions in a v2 brief. This records a rule fingerprint in the derived bundle and leaves the original database unchanged. Other metric discrepancies still block packaging. Keep all live outputs private unless separately cleared for redistribution. The [historical samples](../samples/README.md) retain their original provider and model provenance.
+## Recheck a saved report offline
+
+Stop writers and back up the complete workspace before upgrading. Use the same data directory as the original run. Replace `RUN_ID` and `PRIVATE_DIR` in these commands. No provider keys are needed for offline rechecking.
+
+```sh
+uv run --locked python -m scout.cli --live --data-dir PRIVATE_DIR reverify RUN_ID
+uv run --locked python -m scout.cli --live --data-dir PRIVATE_DIR export RUN_ID --format json
+uv run --locked python -m scout.cli --live --data-dir PRIVATE_DIR export RUN_ID --format md --revision 0
+```
+
+The live flag identifies the stored source. Reverification reads the original accepted postings, checks receipts, recalculates pay and skill evidence and appends a revision only when the rules changed. A repeat under the same rules verifies the current result. A stale concurrent writer must reopen the latest revision. Failed validation leaves the previous brief in place. A recheck cannot fix an incorrectly scoped search or missing postings. Start a new authorized run for those cases.
+
+Revision zero identifies the original. A numbered revision identifies its parent, source run, verification time and rules fingerprint. Reopen the run after a recheck. A historical export carries a warning when superseded. The Markdown link uses the research workspace origin. From a downloaded file, reopen the run by ID in that workspace. Keep historical downloads separately. New JSON, Markdown, evidence indexes and the saved assistant use the current revision by default. Legacy v1 reports retain their mention-only recommendation policy.
+
+The compatibility flag `sample --recheck-skills` now runs the same persistent recheck before writing a bundle. Always choose a new output directory. Keep provider results private unless separately cleared for redistribution. [Archived examples](../samples/README.md) retain their original model and provider provenance.
+
+## Reviewer hosting gate
+
+The [hosted review service](cloudflare-reviewer.md) accepts review work only. Live hosting needs a separately authorized, persistent HTTPS research host with enforceable free-only limits for storage, compute and provider usage. Application quotas alone cannot guarantee zero charges. Keep live access disabled until these conditions are confirmed. Follow the [shared workspace procedure](shared-workspace.md) with separate reviewer accounts. Verify a clear search, a paused search across a restart, same-run resume, both exports, cross-account denial, quota exhaustion and recovery before sharing a research URL.
 
 ## Offline checks
 
 ```sh
-uv run --locked python -m pytest -q tests/test_assessment.py tests/test_samples.py tests/test_workflow.py tests/test_gemini.py
+uv run --locked python -m pytest -q tests/test_assessment_edges.py tests/test_report_revisions.py tests/test_assessment.py tests/test_samples.py tests/test_workflow.py tests/test_gemini.py
 ```
 
 The tests exercise the new mode guard, clear market routing, invented model filters, aliases, mixed and negated requirements, evidence links, supported pay, restart and resume. Synthetic jobs stay inside offline pytest.
