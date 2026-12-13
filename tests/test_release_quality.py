@@ -495,6 +495,16 @@ def test_no_alias_under_hard_window_explains_stop(tmp_path, monkeypatch):
         assert "No verified alternative title" in body and "9-day limit" in body
 
 
+@pytest.mark.parametrize("market", ["in all of Texas", "across Texas", "in Texas, statewide"])
+def test_explicit_statewide_before_filters(tmp_path, monkeypatch, market):
+    calls = mock(monkeypatch, scope)
+    monkeypatch.setenv("SCOUT_ADZUNA_MODEL_TRANSFER", "0")
+    with open_runtime(tmp_path, live=True, search=True) as app:
+        result = app.start(f"Data Analyst {market}, last 7d")
+        assert result.status == "complete"
+        assert set(calls) == {("Texas", "us", 7)}
+
+
 def test_plans():
     titles = {r.title for r in ROLES.values()}
     for country, location in [("in", "Pune"), ("us", "Austin, Texas")]:

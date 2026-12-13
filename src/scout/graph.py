@@ -251,8 +251,9 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
         if not any(contains(text, alias) for alias in aliases):
             questions.append("Which city, state or region should the search cover?")
             break
-    statewide = next((statewide_reply(a, _explicit_us_state(request)) for a in reversed(answers)
-                      if statewide_reply(a, _explicit_us_state(request))), statewide_reply(request, None))
+    region = _explicit_us_state(request)
+    statewide = next((state for a in reversed(answers) if (state := statewide_reply(a, region))),
+                     statewide_reply(request, None))
     if statewide and (len(places) != 1 or regions.get(places[0]) != statewide):
         questions.append(_MARKET_QUESTION)
     if len(places) == 1 and places[0] in regions and not (

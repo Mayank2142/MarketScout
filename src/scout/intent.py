@@ -206,6 +206,8 @@ def market_text(message: str) -> str:
     text = re.sub(r"(?i)\b(?:all of|across|throughout|the (?:entire|whole) state of) (?:the )?"
                   r"(" + "|".join(US_REGIONS) + r")(?=\s*(?:[,;.!?]|$))", r"\1 statewide", text)
 
+    text = re.sub(r"(?i)\b(" + "|".join(US_REGIONS) + r"),\s*statewide\b", r"\1 statewide", text)
+
     def separate(match: re.Match) -> str:
         left = normalized(re.split(r"[,;]", text[: match.start()])[-1])
         if normalized(match[1]) in {"in", "or", "me", "us"} and not match[1].isupper():
@@ -221,8 +223,11 @@ def market_text(message: str) -> str:
 def statewide_reply(value: str, inherited: str | None) -> str | None:
     """A confirmed statewide market is never a city named 'All Of'."""
     text = normalized(market_text(value)).strip(" .!?")
-    if text.endswith(" statewide"):
-        return US_REGIONS.get(text.removesuffix(" statewide").split(",")[-1].strip())
+    # A confirmation can be embedded in the initial request, before other filters.
+    match = re.search(r"\b(" + "|".join(sorted(US_REGIONS, key=len, reverse=True))
+                      + r")\s+statewide(?=\s*(?:[,;.!?]|$))", text)
+    if match:
+        return US_REGIONS[match[1]]
     if re.fullmatch(
         r"(?:(?:i want|please|search|cover|use|include|across|in) )*"
         r"(?:statewide|(?:the )?(?:whole|entire) state)(?: instead| please)?", text
