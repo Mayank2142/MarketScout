@@ -11,7 +11,7 @@ from .config import Limits
 from .contracts import HiringRequest, SearchPlan, SearchQuery, ToolProposal
 from .evidence import EvidenceStore, fingerprint
 from .grounding import SKILL_ALIASES, exclude_reason, normalized, parse_date
-from .india import CITY_NAMES, ROLES, alternatives_for
+from .india import CITIES, CITY_NAMES, METROS, ROLES, alternatives_for
 from .models import ModelError, ModelResult, search_jobs
 from .ports import JobProvider, ProviderError
 from .state import ScoutState
@@ -30,15 +30,16 @@ _TITLE_VARIANTS = {
 
 
 CATALOG_VERSION = fingerprint({
+    "india_states": CITIES, "metros": METROS, "places": CITY_NAMES, "skills": SKILL_ALIASES,
     "general": _TITLE_VARIANTS,
     "india": {alias: (role.title, role.variants, role.skills) for alias, role in ROLES.items()},
 })
-NORMALIZATION_VERSION = fingerprint({"rules": "v1", "skills": SKILL_ALIASES, "cities": CITY_NAMES})
+NORMALIZATION_VERSION = fingerprint({"rules": "v2-india", "skills": SKILL_ALIASES, "cities": CITY_NAMES})
 
 
 @dataclass(frozen=True)
 class SearchAdapters:
-    selector: SelectAdapter
+    selector: SelectAdapter | None
     provider: JobProvider
     pause: Callable[[float], None] = time.sleep
 
@@ -155,6 +156,8 @@ class SearchWorkflow:
         return selected
 
     def _select(self, state: ScoutState, payload: dict) -> list[dict]:
+        if self.adapters.selector is None:
+            return state["search_approved"][:2]
         run_id = state["run_id"]
         operation = f"model:search:{fingerprint(payload)}"
         attempts = self.store.calls(run_id, operation)

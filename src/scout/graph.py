@@ -51,7 +51,7 @@ _INDIA_RETRY = (
 )
 _INDIA_ROLE = "Which specific role should I search for? Try Software Engineer, Financial Analyst or Product Manager."
 _FIXTURE_RETRY = (
-    "This fixture supports one role and market, one work arrangement, seniority, currency and 1–90 days. "
+    "The local parser supports one role and market, one work arrangement, seniority, currency and 1–90 days. "
     "Which supported request should replace it? Try Senior Data Analyst, Austin, Texas, remote only, past 14 days."
 )
 
@@ -130,8 +130,10 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
     countries = COUNTRIES.get(scope.country, {scope.country})
     parts = [normalized(p) for p in scope.location.split(",") if p.strip()]
     places = [p for p in parts if p not in countries]
-    if scope.country == "in" and not places and CITY_PATTERN.search(text):
-        questions.append("Which Indian city should I use, or should I search all of India?")
+    if scope.country == "in":
+        named = {CITY_NAMES[m[0]] for m in CITY_PATTERN.finditer(text.replace("delhi-ncr", "delhi ncr"))}
+        if named and (not places or named != {CITY_NAMES.get(places[0])}):
+            questions.append("Which Indian city or named metro should I use, or should I search all of India?")
     regions = US_REGIONS if scope.country == "us" else {}
     for part in places or parts:
         aliases = location_aliases(part)
@@ -183,11 +185,14 @@ def build_graph(
     fetch_page: SearchBoundary | None = None,
     search_adapters: SearchAdapters | None = None,
     analysis_adapter: ModelCallable | None = None,
+    local_analysis: bool = False,
     limits: Limits | None = None,
 ):
     limits = limits or Limits()
 
     def call_intake(state: ScoutState, payload: dict) -> Intake:
+        if local_analysis:
+            return Intake.model_validate(intake_adapter(payload).payload)
         run_id = state["run_id"]
         operation = f"model:intake:{state.get('clarification_round', 0)}:{fingerprint(payload)}"
         attempts = store.calls(run_id, operation) if paid_intake else []
@@ -444,7 +449,7 @@ def build_graph(
     })
     if search_adapters is not None:
         search = SearchWorkflow(
-            store, search_adapters, limits, review_enabled=analysis_adapter is not None,
+            store, search_adapters, limits, review_enabled=analysis_adapter is not None or local_analysis,
         )
         builder.add_node("prepare_search", search.prepare)
         builder.add_node("select_search", search.select)
@@ -456,7 +461,7 @@ def build_graph(
             "broaden": "broaden_search", "end": END,
         }
         routed = ["prepare_search", "select_search", "fetch_page", "broaden_search"]
-        if analysis_adapter is not None:
+        if analysis_adapter is not None or local_analysis:
             review = AnalysisWorkflow(store, analysis_adapter, limits)
             report = ReportWorkflow(store, fixture=not paid_intake)
             builder.add_node("review_postings", review.prepare_wave)
@@ -479,7 +484,7 @@ def build_graph(
 
         def route_search(state: ScoutState) -> str:
             if (
-                state["search_route"] == "end" and analysis_adapter is not None
+                state["search_route"] == "end" and (analysis_adapter is not None or local_analysis)
                 and state["status"] == "ready_for_analysis"
             ):
                 return "compose"
@@ -505,7 +510,7 @@ def build_graph(
     return builder.compile(checkpointer=checkpointer)
 
 
-def _india_fixture(text: str) -> ModelResult:
+def _india_catalog(text: str) -> ModelResult:
     text = title_key(text)
     cities = {CITY_NAMES[m[0]] for m in CITY_PATTERN.finditer(text)}
     roles = {ROLES[m[0]] for m in ROLE_PATTERN.finditer(text)}
@@ -513,7 +518,7 @@ def _india_fixture(text: str) -> ModelResult:
         return ModelResult({"questions": [_INDIA_RETRY]})
     city = next(iter(cities), None)
     remaining = CITY_PATTERN.sub(" ", ROLE_PATTERN.sub(" ", text))
-    if city:
+    if city in CITIES:
         remaining = re.sub(r"\b" + re.escape(CITIES[city].casefold()) + r"\b", " ", remaining)
     filters = _explicit_filters(remaining)
     for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY):
@@ -535,8 +540,8 @@ def _india_fixture(text: str) -> ModelResult:
     return ModelResult(Intake(scope=scope, questions=[]).model_dump(mode="json"))
 
 
-def fixture_intake(payload: dict) -> ModelResult:
-    """Deterministic, offline example adapter. It only recognizes fixture scopes."""
+def catalog_intake(payload: dict) -> ModelResult:
+    """Resolve supported role and location phrases without contacting a model."""
     parts = [payload["request"]]
     for exchange in payload["exchanges"]:
         question = exchange["questions"][0]["text"]
@@ -548,7 +553,7 @@ def fixture_intake(payload: dict) -> ModelResult:
         parts.extend(exchange["answers"].values())
     text = normalized(" ".join(parts))
     if CITY_PATTERN.search(text) or re.search(r"\bindia\b", text):
-        return _india_fixture(text)
+        return _india_catalog(text)
     scope = None
     if "data analyst" in text:
         if "austin" in text and "texas" in text:
@@ -581,3 +586,6 @@ def fixture_intake(payload: dict) -> ModelResult:
         "Which city or region should the search cover?",
     ]
     return ModelResult(Intake(scope=scope, questions=questions).model_dump(mode="json"))
+
+
+fixture_intake = catalog_intake  # Compatibility for the offline test harness.

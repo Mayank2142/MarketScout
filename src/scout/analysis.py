@@ -9,7 +9,8 @@ from langgraph.types import Overwrite, Send
 from .config import Limits
 from .contracts import Extraction, HiringRequest, Posting
 from .evidence import EvidenceStore, fingerprint
-from .grounding import SKILL_STRENGTH, ground, pre_extract_skills
+from .grounding import SKILL_STRENGTH, contains, ground, normalized, pre_extract_skills
+from .india import ROLES, title_key
 from .models import ModelCallable, ModelError
 from .salary import explicit_pay
 from .state import ScoutState
@@ -123,8 +124,16 @@ def ground_review(record: Extraction, posting: Posting, country: str) -> Extract
     )
 
 
+def local_review(scope: HiringRequest, ad: Posting) -> Extraction:
+    role = ROLES.get(title_key(scope.role))
+    titles = (scope.role, *role.variants) if role else (scope.role,)
+    observed = title_key(normalized(ad.title))
+    relevant = any(contains(observed, title_key(title)) for title in titles)
+    return ground_review(Extraction(posting_id=ad.posting_id, relevant=relevant), ad, scope.country)
+
+
 class AnalysisWorkflow:
-    def __init__(self, store: EvidenceStore, adapter: ModelCallable, limits: Limits):
+    def __init__(self, store: EvidenceStore, adapter: ModelCallable | None, limits: Limits):
         self.store = store
         self.adapter = adapter
         self.limits = limits
@@ -132,6 +141,8 @@ class AnalysisWorkflow:
     def _request(
         self, run_id: str, scope: HiringRequest, items: list[ReviewItem], *, repair: bool,
     ) -> dict[str, Extraction]:
+        if self.adapter is None:
+            return {item.posting.posting_id: local_review(scope, item.posting) for item in items}
         payload = _payload(scope, items, repair=repair)
         operation = f"model:review:{fingerprint(payload)}"
         attempts = self.store.calls(run_id, operation)

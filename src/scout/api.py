@@ -18,10 +18,12 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from . import policy
 from .adzuna import CURRENCIES
 from .batches import Approval, BatchRequest, allowance, list_queue, preview
 from .brief_questions import QuestionAnswer
 from .compare import Comparison, compare_briefs
+from .config import ModelSettings
 from .contracts import (
     ClaimReference,
     Contract,
@@ -32,9 +34,11 @@ from .contracts import (
     Translation,
 )
 from .decision import DecisionRequest, decide, decision_markdown
+from .discovery import draft as discovery_draft
+from .duplicates import review_page
 from .evidence import InvalidSavedBrief, fingerprint
 from .grounding import SKILL_ALIASES
-from .india import CITIES, CITY_NAMES, GROUPS, ROLES
+from .india import CITIES, CITY_NAMES, GROUPS, METROS, ROLES
 from .library import LibraryPage, list_briefs, list_needs_input
 from .models import ModelError
 from .policy import check_origin, check_report
@@ -44,6 +48,7 @@ from .retrieval.answer import Answer, Question, answer
 from .retrieval.search import Sample
 from .run_journal import RunAction, Source
 from .runtime import ProviderSetupError
+from .search import CATALOG_VERSION
 from .service import ServiceError
 from .shared import (
     SESSION_COOKIE,
@@ -216,6 +221,10 @@ def _check_mutation(request: Request, *, shared: bool = False) -> JSONResponse |
     return None
 
 
+class Discovery(Translation):
+    use_gemini: StrictBool = False
+
+
 class WebBoundary:
     """Apply the local HTTP boundary without buffering disconnected requests."""
 
@@ -243,6 +252,9 @@ class WebBoundary:
             await send(message)
 
         http = Request(scope)
+        if not policy.OFFLINE_TESTS and path.startswith(API + "/fixture/"):
+            await _error("source_policy_denied", 403)(scope, receive, send_headers)
+            return
         if self.shared is not None and f"{http.url.scheme}://{http.url.netloc}" != self.shared.origin:
             await _error("workspace_origin_required", 403)(scope, receive, send_headers)
             return
@@ -274,7 +286,10 @@ def create_app(
             )
             try:
                 app.state.watches = Watches(app.state.scout, accounts)
-                with app.state.watches.scheduler():
+                if policy.OFFLINE_TESTS:
+                    with app.state.watches.scheduler():
+                        yield
+                else:
                     yield
             finally:
                 app.state.scout.close()
@@ -392,8 +407,19 @@ def create_app(
         return {
             "groups": {name: [role.title for role in roles] for name, roles in GROUPS.items()},
             "titles": {name: role.title for name, role in ROLES.items()},
-            "locations": [*CITIES, "India"],
+            "locations": [*CITIES, *METROS, "India"],
+            "states": CITIES, "metros": METROS, "version": CATALOG_VERSION,
+            "skills": {r.title: r.skills for group in GROUPS.values() for r in group},
         }
+
+    @app.get(API + "/discovery")
+    def discovery_settings(http: Request):
+        authenticated(http)
+        try:
+            available = live_allowed() and bool(ModelSettings.from_env().api_key)
+        except ValueError:
+            available = False
+        return {"gemini": available, "model_review": available and policy.model_transfer_allowed(policy.ADZUNA)}
 
     @app.get(API + "/settings/preferences")
     def preferences(http: Request) -> PreferencesView:
@@ -574,6 +600,14 @@ def create_app(
     def saved_brief(web: WebRuntime, source: Source, run_id: UUID) -> MarketBrief:
         return read_report(web.store(source), str(run_id), "read", source=source)
 
+    @app.get(API + "/live/runs/{run_id}/duplicates")
+    def duplicates(http: Request, run_id: UUID, offset: int = Query(default=0, ge=0, le=100000)):
+        store = authorized_run(http, "live", run_id).store("live")
+        read_report(store, str(run_id), "evidence", source="live")
+        result = review_page(store, str(run_id), offset)
+        authorized_run(http, "live", run_id)
+        return result
+
     @app.get(API + "/{source}/runs/{run_id}/brief")
     def brief(http: Request, source: Source, run_id: UUID) -> PublishedBrief:
         web = authorized_run(http, source, run_id)
@@ -699,6 +733,25 @@ def create_app(
         return lambda: accounts.reserve_question(
             user, shared.ai_questions_per_day, workspace_model_cap=shared.model_calls_per_day,
         )
+
+    @app.post(API + "/{source}/discovery")
+    def discover(http: Request, source: Source, body: Discovery):
+        owner = authenticated(http)[1]
+        if "@" in body.question or "://" in body.question:
+            raise SharedError("discovery_unclear", 422)
+        if not body.use_gemini:
+            return discovery_draft(body.question)
+        if source != "live" or not live_allowed():
+            raise SharedError("translation_disabled", 403)
+        try:
+            translated = runtime(http).assistant.translate(body.question, language_budget(http))
+        except (ModelError, ValueError) as error:
+            if str(error) in {"busy", "limit"}:
+                raise SharedError("translation_limit", 429) from None
+            raise SharedError("translation_unavailable", 503) from None
+        if authenticated(http)[1] != owner:
+            raise SharedError("signin_required", 401)
+        return discovery_draft(body.question, translated)
 
     @app.post(API + "/projects/{ident}/translate")
     def translate_question(http: Request, ident: UUID, body: Translation) -> Translation:
@@ -873,6 +926,9 @@ def create_app(
         index = build / "index.html"
         if not index.is_file():
             return Response("Build the frontend or open the Vite dev server.", status_code=503)
+        if policy.OFFLINE_TESTS:
+            page = index.read_text("utf-8").replace("<head>", '<head><meta name="offline-test">', 1)
+            return Response(page, media_type="text/html", headers={"Cache-Control": "no-store"})
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
     return app

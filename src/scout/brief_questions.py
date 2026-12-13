@@ -85,8 +85,7 @@ def _model_catalogue(brief: MarketBrief) -> list[dict]:
 
 
 class BriefAssistant:
-    def __init__(self, *, evaluate_synthetic: bool = False):
-        self._evaluate_synthetic = evaluate_synthetic
+    def __init__(self):
         self._model: ChatModels | None = None
         self._slot = Lock()
         self._attempts: deque[float] = deque()
@@ -127,12 +126,9 @@ class BriefAssistant:
             return QuestionAnswer(finding_ids=[], guard="market")
         policy = check_report(brief, "answer")
         saved = QuestionAnswer(finding_ids=_saved_selection(brief, market.unqualified_question(question)))
-        benchmark_only = (
-            self._evaluate_synthetic and brief.run_notes.fixture and brief.run_notes.provider == "Synthetic holdout"
-        )
-        if not use_ai or (brief.run_notes.fixture and not benchmark_only):
+        if not use_ai or brief.run_notes.fixture:
             return saved
-        if not benchmark_only and not model_transfer_allowed(policy):
+        if not model_transfer_allowed(policy):
             saved.fallback = "unavailable"
             return saved
         catalogue = _model_catalogue(brief)

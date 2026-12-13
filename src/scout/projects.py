@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, StrictBool, StringConstraints
 
+from . import policy
 from .contracts import Contract, PublishedBrief
 from .run_journal import Source
 from .shared import SharedError
@@ -87,6 +88,8 @@ class Projects:
                 touched INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(owner,id))""")
 
     def create(self, owner: str, body: NewProject) -> Project:
+        if not policy.OFFLINE_TESTS and body.source != "live":
+            raise SharedError("source_policy_denied", 403)
         item = Project(**body.model_dump(), id=uuid4(), revision=1)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -102,7 +105,8 @@ class Projects:
     def list_all(self, owner: str) -> list[Project]:
         with closing(sqlite3.connect(self.path)) as db:
             rows = db.execute("SELECT data FROM projects WHERE owner=? ORDER BY touched DESC", (owner,))
-            return [Project.model_validate_json(row[0]) for row in rows]
+            items = [Project.model_validate_json(row[0]) for row in rows]
+            return [item for item in items if policy.OFFLINE_TESTS or item.source == "live"]
 
     def get(self, owner: str, ident: UUID, revision: int | None = None) -> Project:
         with closing(sqlite3.connect(self.path)) as db:
@@ -110,6 +114,8 @@ class Projects:
         if row is None:
             raise SharedError("project_not_found", 404)
         item = Project.model_validate_json(row[0])
+        if not policy.OFFLINE_TESTS and item.source != "live":
+            raise SharedError("project_not_found", 404)
         if revision is not None and item.revision != revision:
             raise SharedError("project_changed", 409)
         return item

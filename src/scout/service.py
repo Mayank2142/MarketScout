@@ -62,6 +62,7 @@ class RunService:
         fetch_page: SearchBoundary | None = None,
         search_adapters: SearchAdapters | None = None,
         analysis_adapter: ModelCallable | None = None,
+        local_analysis: bool = False,
         reserve_outbound: Callable[[str], bool] | None = None,
         review_workers: int = 2,
     ):
@@ -91,7 +92,7 @@ class RunService:
                 self.store, intake, countries, SqliteSaver(self._checkpoint),
                 model_budget=limits.model_calls, paid_intake=paid_intake,
                 fetch_page=fetch_page, search_adapters=search_adapters, limits=limits,
-                analysis_adapter=analysis_adapter,
+                analysis_adapter=analysis_adapter, local_analysis=local_analysis,
             )
         except sqlite3.DatabaseError:
             self._checkpoint.close()
@@ -114,7 +115,11 @@ class RunService:
         }
         if search_adapters is not None:
             self._configuration["search_version"] = "v1"
-        if analysis_adapter is not None:
+        if local_analysis:
+            self._configuration.update(model_config={"adapter": "catalog-v1"},
+                                       prompt_versions={"adapter": "catalog-v1"},
+                                       analysis_version="local-title-v1")
+        elif analysis_adapter is not None:
             self._configuration["analysis_version"] = "v1"
 
     def __enter__(self):

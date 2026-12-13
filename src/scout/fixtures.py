@@ -1,9 +1,10 @@
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
+from . import policy
 from .contracts import Posting, ProviderPage, SearchQuery
 from .grounding import normalized
-from .india import CITIES, CITY_NAMES, ROLES, title_key
+from .india import CITIES, CITY_NAMES, METROS, ROLES, title_key
 from .models import ModelResult
 
 
@@ -17,10 +18,14 @@ def _india_page(query: SearchQuery) -> ProviderPage:
     levels = ("Junior", "Mid", "Senior", "Lead", "Staff", "Principal")
     modes = ("Fully remote role.", "Hybrid schedule.", "On-site role.")
     cities = [city] * (len(levels) * len(modes)) if city else list(CITIES)
+    if city in METROS:
+        cities = list(METROS[city]) * 3
     today = datetime.now(UTC).date()
     postings = []
     for i, place in enumerate(cities):
         slot = i % (len(levels) * len(modes))
+        if city in METROS:
+            slot = i // len(METROS[city])
         level, mode = divmod(slot, len(modes))
         identity = sha256(f"{role.title}:{place}:{slot}".encode()).hexdigest()[:20]
         amount = 500_000 + slot * 75_000
@@ -32,12 +37,13 @@ def _india_page(query: SearchQuery) -> ProviderPage:
         salary = "" if missing else f"Salary: INR {amount:,} per year. "
         skills = role.skills if slot % 3 != 1 else role.skills[:2]
         required = ", ".join(skills[:-1]) + " and " + skills[-1]
+        eligibility = " Work from anywhere in India." if mode == 0 and not city else ""
         postings.append(Posting(
             posting_id=f"fixture:in:{identity}", source_id=f"fixture-{identity}",
             title=f"{levels[level]} {role.title}", locations=[place, CITIES[place], "India"],
             employer=f"Fixture Employer {slot % 5 + 1}",
             posted_at=(today - timedelta(days=slot % 14)).isoformat() + "T00:00:00Z",
-            description=(f"{modes[mode]} {salary}"
+            description=(f"{modes[mode]}{eligibility} {salary}"
                          f"Experience with {required} is required."),
             salary_min=None if missing else amount, salary_max=None if missing else amount, salary_currency="INR",
             salary_period="annual", salary_predicted=False,
@@ -46,12 +52,13 @@ def _india_page(query: SearchQuery) -> ProviderPage:
 
 
 class FixtureJobs:
-    """Small synthetic jobs source for smoke runs without provider credentials."""
+    """Small synthetic jobs source for offline pytest only."""
 
     name = "FixtureJobs"
     countries = frozenset({"us", "in"})
 
     def fetch_page(self, query: SearchQuery, page: int) -> ProviderPage:
+        policy.source_policy("fixture", self.name)
         if page != 1:
             return ProviderPage(postings=[], returned_rows=0, exhausted=True)
         if query.country == "in":
@@ -94,6 +101,7 @@ class FixtureJobs:
 
 
 def fixture_review(payload: dict) -> ModelResult:
+    policy.source_policy("fixture", FixtureJobs.name)
     role = normalized(payload["scope"]["role"])
     records = []
     for row in payload["postings"]:

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from scout import brief_questions
 from scout.api import create_app
 from scout.cli import main as cli_main
-from scout.config import ModelSettings, Settings
+from scout.config import JobSettings, ModelSettings, Settings
 from scout.contracts import AdzunaAttribution, ProviderPage
 from scout.evidence import EvidenceStore
 from scout.fixtures import FixtureJobs
@@ -598,6 +598,7 @@ def test_read_live_report_when_providers_unconfigured(tmp_path, monkeypatch):
         raise ValueError("local settings missing")
 
     monkeypatch.setattr(Settings, "from_env", unavailable)
+    monkeypatch.setattr(JobSettings, "from_env", unavailable)
     result, before = _saved_live_report(tmp_path)
     with client(tmp_path) as web:
         assert web.get("/api/v1/settings").json() == {"live_configured": False}

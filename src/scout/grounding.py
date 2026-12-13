@@ -4,11 +4,11 @@ from datetime import UTC, datetime, timedelta
 
 from .contracts import Extraction, HiringRequest, Posting, SkillMention, WorkMode
 from .geography import COUNTRIES, US_REGIONS
-from .india import CITIES, CITY_NAMES, GROUPS
+from .india import CITIES, CITY_NAMES, GROUPS, METROS
 
 CITY_ALIASES = {
     city.casefold(): tuple(name for name, canonical in CITY_NAMES.items() if canonical == city)
-    for city in CITIES
+    for city in (*CITIES, *METROS)
 }
 
 SKILL_ALIASES = {
@@ -178,6 +178,23 @@ def _location_rejection(request: HiringRequest, posting: Posting) -> str | None:
         return "location_mismatch"
     if not required:
         return None if fields & countries else "location_unverified"
+    if request.country == "in" and (target := CITY_NAMES.get(required[0])):
+        allowed = set(METROS.get(target, (target,)))
+        # The first display component or narrowest provider area is the city.
+        # A later state called Delhi cannot establish Delhi city.
+        ordered = area[::-1] if area else [
+            normalized(part) for loc in posting.locations for part in loc.split(",")
+        ]
+        city = next((CITY_NAMES[p] for p in ordered if p in CITY_NAMES), None)
+        if not city:
+            return "location_unverified"
+        if city not in allowed or (area and area[-1] not in CITY_NAMES):
+            return "location_mismatch"
+        state = normalized(CITIES[city])
+        named_states = fields & {normalized(s) for s in CITIES.values()}
+        if named_states - {state} or any(part != state for part in required[1:]):
+            return "location_mismatch"
+        return None
     regions = US_REGIONS if request.country == "us" else {}
     qualifiers = {regions.get(field, field) for field in fields}
     if len(required) == 1 and required[0] in regions:
@@ -274,6 +291,12 @@ def _work_mode_rejection(posting: Posting, scope: HiringRequest, mode: WorkMode)
         return "work_mode_unverified"
     if mode == "remote":
         geography = COUNTRIES.get(scope.country, {scope.country})
+        if scope.country == "in" and normalized(scope.location) == "india":
+            wide = re.search(r"\b(?:pan[- ]india|india[- ]wide|anywhere (?:in|across) india|"
+                             r"across (?:all of )?india|all over india)\b", title + ". " + description)
+            if not wide or re.search(r"\b(?:not|except|excluding|residents? only|must (?:live|reside|be based))\b",
+                                     title + ". " + description):
+                return "work_mode_region_unverified"
         restrictions = _REMOTE_REGION_ONLY.findall(title) + _REMOTE_REGION_ONLY.findall(description)
         if any(not contains(scope.location, place) and place not in geography for place in restrictions):
             return "work_mode_region_unverified"

@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import policy
 from .brief_questions import BriefAssistant, QuestionAnswer
 from .contracts import Contract, MarketBrief
 
@@ -62,7 +63,7 @@ def score_case(case: Case, answer: QuestionAnswer, *, live: bool) -> str:
 
 
 def _evaluate(cases: list[Case] | tuple[Case, ...], reports: dict[str, MarketBrief], *, live: bool) -> dict:
-    assistant = BriefAssistant(evaluate_synthetic=live)
+    assistant = BriefAssistant()
     model_calls = 0
 
     def count_call() -> bool:
@@ -103,6 +104,8 @@ def evaluate(samples: Path, *, live: bool = False) -> dict:
 
 
 def evaluate_holdout(path: Path, *, live: bool = False) -> dict:
+    if live or not policy.OFFLINE_TESTS:
+        raise ValueError("Synthetic holdouts are restricted to offline pytest.")
     suite = Holdout.model_validate_json(path.read_bytes())
     if not all(brief.run_notes.fixture for brief in suite.briefs.values()):
         raise ValueError("Holdout briefs must be synthetic fixture data.")
@@ -115,11 +118,9 @@ def evaluate_holdout(path: Path, *, live: bool = False) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", type=Path, default=Path("samples"))
-    parser.add_argument("--suite", choices=("regression", "holdout"), default="regression")
-    parser.add_argument("--holdout", type=Path, default=Path("benchmarks/brief-questions.json"))
-    parser.add_argument("--live", action="store_true", help="Run up to ten Google Gemini calls on public or synthetic briefs.")
+    parser.add_argument("--live", action="store_true", help="Run Gemini on authorized Adzuna briefs.")
     args = parser.parse_args(argv)
-    report = evaluate_holdout(args.holdout, live=args.live) if args.suite == "holdout" else evaluate(args.samples, live=args.live)
+    report = evaluate(args.samples, live=args.live)
     print(json.dumps(report, indent=2))
     return int(report["passed"] != report["total"])
 

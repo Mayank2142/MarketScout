@@ -5,10 +5,11 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import policy
 from .adzuna import Adzuna
-from .config import Limits, Settings
+from .config import JobSettings, Limits, Settings
 from .fixtures import FixtureJobs, fixture_review
-from .graph import fixture_intake
+from .graph import catalog_intake, fixture_intake
 from .models import ChatModels
 from .policy import ADZUNA, model_transfer_allowed
 from .search import SearchAdapters, fixture_select
@@ -42,19 +43,26 @@ def open_runtime(
     limits: Limits | None = None, reserve_outbound: Callable[[str], bool] | None = None,
 ) -> Runtime:
     limits = limits or Limits()
+    if not live and not policy.OFFLINE_TESTS:
+        raise ProviderSetupError("source_policy_denied", "Use --live for Adzuna. Fixtures are test-only.")
     search_adapters = None
     review = None
+    local_analysis = live and search and not model_transfer_allowed(ADZUNA)
     with ExitStack() as resources:
-        if live:
+        if local_analysis:
+            try:
+                jobs = JobSettings.from_env()
+            except ValueError as error:
+                raise ProviderSetupError("configuration_required", str(error)) from None
+            intake, countries, model = catalog_intake, jobs.countries, "local-title-v1"
+            provider = Adzuna(jobs.app_id, jobs.app_key, countries, limits.page_size)
+            resources.callback(provider.close)
+            search_adapters = SearchAdapters(None, provider)
+        elif live:
             try:
                 settings = Settings.from_env()
             except ValueError as error:
                 raise ProviderSetupError("configuration_required", str(error)) from None
-            if search and report and not model_transfer_allowed(ADZUNA):
-                raise ProviderSetupError(
-                    "model_transfer_not_permitted",
-                    "Full live reports require clearance for sending provider evidence to the model.",
-                )
             try:
                 chat = ChatModels(settings)
             except (TypeError, ValueError):
@@ -75,6 +83,7 @@ def open_runtime(
             directory, intake, countries=countries, model_version=model, limits=limits,
             paid_intake=live, search_adapters=search_adapters,
             analysis_adapter=review if report else None,
+            local_analysis=local_analysis and report,
             reserve_outbound=reserve_outbound if live else None,
         )
         resources.callback(service.close)

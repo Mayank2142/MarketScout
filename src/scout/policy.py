@@ -7,6 +7,9 @@ from dotenv import load_dotenv
 
 from .contracts import MarketBrief
 
+# The application has no setting or HTTP switch to enable test sources.
+OFFLINE_TESTS = False
+
 
 class ReportUnavailable(ValueError):
     """A safe export, source or evidence error."""
@@ -53,6 +56,8 @@ _RULES = {
 
 
 def source_policy(source: str, provider: str) -> SourcePolicy:
+    if not OFFLINE_TESTS and (source, provider) != ("live", "Adzuna"):
+        raise ReportUnavailable("source_policy_denied")
     if not isinstance(provider, str):
         raise ReportUnavailable("source_policy_denied")
     policy = _RULES.get((source, provider))

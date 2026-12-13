@@ -8,6 +8,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from . import policy
 from .contracts import ApprovePlan, EditPlanScope, RevisePlanScope
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
 from .render import ReportUnavailable, finding_evidence, read_report, render_export, write_export
@@ -74,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
         "--live-intake", action="store_true",
         help="Use Google Gemini for intake. The workflow stops before jobs retrieval.",
     )
-    modes.add_argument("--live", action="store_true", help="Use Google Gemini and real jobs search.")
+    modes.add_argument("--live", action="store_true", help="Search Adzuna with local rules or authorized Gemini.")
     modes.add_argument(
         "--fixture-search", action="store_true", help="Exercise search with synthetic postings.",
     )
@@ -122,6 +123,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     paid = args.live or args.live_intake
+    if not paid and not policy.OFFLINE_TESTS:
+        parser.error("Use --live for Adzuna. Synthetic sources are restricted to offline tests.")
     fixture_path = "data/search-fixtures" if args.fixture_search else "data/fixtures"
     directory = args.data_dir or Path("data" if paid else fixture_path)
     if args.command in {"export", "evidence", "sample", "revoke-report"}:

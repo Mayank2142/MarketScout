@@ -53,7 +53,7 @@ _SYMBOLS = {
 }
 _CURRENCY = rf"(?:us\$|ca\$|au\$|nz\$|sg\$|c\$|a\$|[$£€₹]|{_CODES})"
 _AMOUNT = r"(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?"
-_MAGNITUDE = r"(?:k|lakhs?)"
+_MAGNITUDE = r"(?:k|lakhs?|crores?)"
 _PERIOD = (
     r"(?:lpa|per\s+(?:year|annum|month|hour)|/\s*(?:year|yr|annum|month|mo|hour|hr|h)"
     r"|annually|yearly|monthly|hourly|a\s+(?:year|month|hour))"
@@ -141,6 +141,8 @@ def _scaled(raw: str, magnitude: str | None) -> float:
     numeric = float(raw.replace(",", ""))
     if magnitude == "k":
         return numeric * 1000
+    if magnitude in ("crore", "crores"):
+        return numeric * 10_000_000
     if magnitude:
         return numeric * 100_000
     return numeric
@@ -174,8 +176,19 @@ def _match_pay(match: re.Match[str], snippet: str, country: str) -> tuple[PayEvi
     if "$" in labels and currency and currency not in _DOLLAR_CURRENCIES:
         return None
     low_mag, high_mag = match["low_magnitude"], match["high_magnitude"]
+    for amount in (match["low"], match["high"]):
+        if amount and "," in amount:
+            digits = amount.split(".")[0]
+            if not re.fullmatch(r"\d{1,3}(?:,\d{3})+", digits) and not (
+                country == "in" and re.fullmatch(r"\d{1,2}(?:,\d{2})+,\d{3}", digits)
+            ):
+                return None
+    if any(mag and mag != "k" for mag in (low_mag, high_mag)):
+        if currency not in (None, "INR") or country != "in":
+            return None
+        currency = "INR"
     if period_token == "lpa":
-        if low_mag == "k" or high_mag == "k" or currency not in (None, "INR"):
+        if low_mag or high_mag or currency not in (None, "INR"):
             return None
         currency = currency or ("INR" if country == "in" else None)
         low_mag = high_mag = "lakh"
@@ -196,7 +209,7 @@ def _match_pay(match: re.Match[str], snippet: str, country: str) -> tuple[PayEvi
     if cue and "hourly rate" in cue.group(0) and period is None:
         period = "hourly"
     # A bare duration or quantity is insufficient without a salary cue or a currency-like unit.
-    if not cue and not base_suffix and not (labels or period_token == "lpa"):
+    if not cue and not base_suffix and not (labels or period_token == "lpa" or low_mag and currency == "INR"):
         return None
     if not high_raw:
         if match["bound"] in {"up to", "maximum"}:

@@ -13,6 +13,9 @@ class Role:
 
 GROUPS = {
     "Software development": (
+        Role("ServiceNow Developer", ("ServiceNow", "JavaScript", "REST APIs")),
+        Role("Power Platform Developer", ("Power Apps", "Power Automate", "Dataverse")),
+        Role("Snowflake Developer", ("Snowflake", "SQL", "Python")),
         Role("Software Engineer", ("Git", "Python", "SQL"), ("Software Developer", "Software Development Engineer")),
         Role("Frontend Developer", ("React", "TypeScript", "CSS"), ("Front End Developer", "Frontend Engineer")),
         Role("Backend Developer", ("Java", "SQL", "REST APIs"), ("Back End Developer", "Backend Engineer")),
@@ -104,6 +107,9 @@ GROUPS = {
         Role("Production Engineer", ("Production Planning", "Quality Control", "Lean Manufacturing")),
     ),
     "Finance, banking & accounting": (
+        Role("Cost Accountant", ("Cost Accounting", "Budgeting", "Microsoft Excel")),
+        Role("GST Consultant", ("GST", "Taxation", "Reconciliation")),
+        Role("Fraud Analyst", ("Fraud Detection", "SQL", "Risk Assessment")),
         Role("Financial Analyst", ("Financial Modeling", "Microsoft Excel", "Forecasting"), ("Finance Analyst",)),
         Role("Financial Planning and Analysis Analyst", ("Budgeting", "Forecasting", "Financial Modeling"), ("FP&A Analyst",)),
         Role("Finance Manager", ("Budgeting", "Financial Reporting", "Forecasting"), ("Financial Manager",)),
@@ -125,6 +131,8 @@ GROUPS = {
         Role("Actuarial Analyst", ("Statistics", "Insurance", "Microsoft Excel")),
     ),
     "Product & delivery": (
+        Role("Growth Product Manager", ("Product Analytics", "A/B Testing", "Roadmapping")),
+        Role("Digital Product Manager", ("Product Strategy", "Prioritization", "User Research")),
         Role("Product Manager", ("Product Strategy", "Roadmapping", "User Research")),
         Role("Associate Product Manager", ("Product Analytics", "User Research", "Prioritization"), ("APM",)),
         Role("Technical Product Manager", ("Product Strategy", "REST APIs", "Roadmapping")),
@@ -167,6 +175,8 @@ GROUPS = {
         Role("Customer Support Executive", ("Customer Support", "Troubleshooting", "CRM")),
     ),
     "Healthcare & education": (
+        Role("Physiotherapist", ("Rehabilitation", "Patient Care", "Clinical Documentation")),
+        Role("Clinical Research Associate", ("Clinical Trials", "Clinical Documentation", "Good Clinical Practice")),
         Role("Registered Nurse", ("Patient Care", "Clinical Documentation", "Care Coordination")),
         Role("Pharmacist", ("Pharmacy", "Inventory Management", "Patient Counseling")),
         Role("Medical Coder", ("Medical Coding", "ICD-10", "Clinical Documentation")),
@@ -176,6 +186,8 @@ GROUPS = {
 }
 
 CITIES = {
+    "Faridabad": "Haryana", "Ghaziabad": "Uttar Pradesh", "Greater Noida": "Uttar Pradesh",
+    "Nashik": "Maharashtra", "Rajkot": "Gujarat", "Madurai": "Tamil Nadu",
     "Bengaluru": "Karnataka", "Mumbai": "Maharashtra", "Hyderabad": "Telangana",
     "Pune": "Maharashtra", "Delhi": "Delhi", "New Delhi": "Delhi", "Gurugram": "Haryana",
     "Noida": "Uttar Pradesh", "Chennai": "Tamil Nadu", "Kolkata": "West Bengal",
@@ -187,8 +199,11 @@ CITIES = {
     "Guwahati": "Assam", "Mohali": "Punjab", "Kanpur": "Uttar Pradesh", "Mangaluru": "Karnataka",
 }
 
-CITY_NAMES = {city.casefold(): city for city in CITIES}
+# Product search boundaries, not an administrative definition of the entire region.
+METROS = {"Delhi NCR": ("Delhi", "New Delhi", "Gurugram", "Noida", "Greater Noida", "Faridabad", "Ghaziabad")}
+CITY_NAMES = {city.casefold(): city for city in (*CITIES, *METROS)}
 CITY_NAMES.update({
+    "delhi-ncr": "Delhi NCR", "delhi ncr": "Delhi NCR", "nasik": "Nashik",
     "bangalore": "Bengaluru", "bombay": "Mumbai", "gurgaon": "Gurugram", "calcutta": "Kolkata",
     "madras": "Chennai", "mysore": "Mysuru", "cochin": "Kochi", "trivandrum": "Thiruvananthapuram",
     "vizag": "Visakhapatnam", "baroda": "Vadodara", "mangalore": "Mangaluru",

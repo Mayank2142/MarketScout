@@ -12,6 +12,7 @@ from .contracts import (
     SearchCoverage,
     SearchPlanReview,
 )
+from .duplicates import review_pairs
 from .evidence import EvidenceStore
 from .grounding import normalized, parse_date
 from .metrics import analyse_market
@@ -99,6 +100,8 @@ class ReportWorkflow:
         incomplete = state.get("search_incomplete", False) or bool(
             counts.get("analysis_incomplete") or counts.get("candidate") or counts.get("over_cap")
         )
+        flagged = sum(1 for _ in review_pairs(self.store.postings(run_id), pages)) if not self.fixture else 0
+        incomplete |= flagged > 0
         if incomplete and not rows:
             # The routing layer also enforces this invariant before entering composition.
             return {"status": "failed", "stage": "report_blocked", "error_code": "analysis_incomplete"}
@@ -118,7 +121,12 @@ class ReportWorkflow:
         if self.fixture:
             limitations.insert(0, "Synthetic fixture data is used for this run.")
         if incomplete:
-            limitations.append("Retrieval or review coverage was incomplete.")
+            if flagged:
+                limitations.append(f"{flagged} posting pairs require duplicate or pay review. "
+                                   "Distinct IDs with similar text remain separate. The first observation "
+                                   "is used for a repeated ID or verified URL. Treat figures as directional.")
+            if state.get("search_incomplete") or not flagged:
+                limitations.append("Retrieval or review coverage was incomplete.")
         if counts.get("analysis_incomplete"):
             limitations.append("Postings without validated review were excluded from the findings.")
         if counts.get("over_cap"):
@@ -158,6 +166,9 @@ class ReportWorkflow:
                 f"and {geography_counts['location_unverified']} with unverified locations."
             )
         provider = manifest.get("provider", "Jobs provider")
+        if manifest.get("analysis_version") == "local-title-v1":
+            limitations.append("Live Adzuna results. Local rules selected title variants and matched titles, "
+                               "skills and pay. No language model reviewed these postings.")
         status = "partial" if incomplete else "complete"
         brief = MarketBrief(
             run_id=run_id,
@@ -192,6 +203,7 @@ class ReportWorkflow:
                     "over_cap": counts.get("over_cap", 0),
                     "duplicate_url_ads": counts.get("duplicate", 0),
                     "duplicate_source_rows": sum(page["repeated_source_ids"] for page in pages),
+                    "pairs_for_review": flagged,
                     "invalid_provider_rows": sum(page["invalid_rows"] for page in pages),
                     **coverage_counts,
                     **geography_counts,

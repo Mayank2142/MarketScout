@@ -38,6 +38,23 @@ class Limits:
 
 
 @dataclass(frozen=True, repr=False)
+class JobSettings:
+    app_id: str
+    app_key: str
+    countries: frozenset[str]
+
+    @classmethod
+    def from_env(cls):
+        load_dotenv()
+        ident, key = (os.getenv(name, "").strip() for name in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY"))
+        countries = frozenset(code.strip().lower() for code in
+                              os.getenv("ADZUNA_COUNTRIES", "us,gb,in").split(",") if code.strip())
+        if not ident or not key or not countries:
+            raise ValueError("Set Adzuna credentials and allowed countries.")
+        return cls(ident, key, countries)
+
+
+@dataclass(frozen=True, repr=False)
 class ModelSettings:
     api_key: str
     model: str

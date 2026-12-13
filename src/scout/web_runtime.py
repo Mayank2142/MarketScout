@@ -12,8 +12,9 @@ from threading import Event, Lock, Thread
 from langgraph.store.sqlite import SqliteStore
 from pydantic import Field, TypeAdapter
 
+from . import policy
 from .brief_questions import BriefAssistant
-from .config import Settings
+from .config import JobSettings, Settings
 from .contracts import Contract, PlanDecision
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
 from .policy import ADZUNA, model_transfer_allowed
@@ -73,7 +74,8 @@ class WebRuntime:
         self._dispatching = set()
         with self._jobs_lock, self.journal.connect() as db:
             for row in db.execute("SELECT DISTINCT source FROM dispatch WHERE state='queued'"):
-                self._kick(row[0])
+                if row[0] == "live" or policy.OFFLINE_TESTS:
+                    self._kick(row[0])
 
     @staticmethod
     def _preference_namespace(account: str | None) -> tuple[str, ...]:
@@ -105,6 +107,8 @@ class WebRuntime:
             return self._runtimes[source].service
 
     def store_if_present(self, source: Source) -> EvidenceStore | None:
+        if source == "fixture" and not policy.OFFLINE_TESTS:
+            return None
         with self._resources_lock:
             if source in self._runtimes:
                 return self._runtimes[source].service.store
@@ -122,13 +126,14 @@ class WebRuntime:
         return store
 
     def live_configured(self) -> bool:
-        if not model_transfer_allowed(ADZUNA):
-            return False
         with self._resources_lock:
             if "live" in self._runtimes:
                 return True
             try:
-                Settings.from_env()
+                if model_transfer_allowed(ADZUNA):
+                    Settings.from_env()
+                else:
+                    JobSettings.from_env()
             except ValueError:
                 return False
             return True

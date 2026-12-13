@@ -226,6 +226,7 @@ class EvidenceStore:
             ).fetchone()
             if attempt is None or tuple(attempt) != ("jobs", None):
                 raise RuntimeError("A new jobs page requires an unfinished provider attempt.")
+            conflicts = []
             for posting in response.postings:
                 inserted = db.execute(
                     "INSERT INTO postings(run_id,posting_id,provider,source_id,posting_json,"
@@ -238,10 +239,16 @@ class EvidenceStore:
                 else:
                     repeats += 1
                     existing = db.execute(
-                        "SELECT posting_id FROM postings WHERE run_id=? AND provider=? AND source_id=?",
+                        "SELECT posting_id,posting_json FROM postings WHERE run_id=? AND provider=? AND source_id=?",
                         (run_id, provider, posting.source_id),
                     ).fetchone()
                     member_ids.append(existing[0])
+                    if provider == "Adzuna":
+                        prior = Posting.model_validate_json(existing[1])
+                        if any(getattr(prior, key) != getattr(posting, key) for key in (
+                            "salary_min", "salary_max", "salary_predicted", "salary_period", "salary_currency",
+                        )):
+                            conflicts.append(posting.model_dump(mode="json"))
             self._record_variant(db, run_id, "executed_variants", query)
             receipt = {
                 "query": query, "page": page, "posting_ids": sorted(set(member_ids)),
@@ -249,6 +256,8 @@ class EvidenceStore:
                 "provider_total": response.total, "exhausted": response.exhausted,
                 "returned_rows": response.returned_rows, "retrieved_utc": utc_now(),
             }
+            if conflicts:
+                receipt["pay_revisions"] = conflicts
             db.execute(
                 "INSERT INTO pages(run_id,provider,query_key,page,receipt_json) VALUES (?,?,?,?,?)",
                 (run_id, provider, query_key, page, serialize(receipt)),
