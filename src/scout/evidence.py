@@ -57,6 +57,15 @@ class EvidenceStore:
             expected = sqlite3.connect(":memory:")
             try:
                 expected.executescript(ddl)
+                layout = _layout(expected)
+                if version == 1:
+                    db.execute("BEGIN IMMEDIATE")
+                    existing = _layout(db)
+                    version = db.execute("PRAGMA user_version").fetchone()[0]
+                    if version == 1 and existing == {k: v for k, v in layout.items() if k != "report_revisions"}:
+                        db.execute(layout["report_revisions"])
+                        db.execute("PRAGMA user_version = 2")
+                        existing, version = _layout(db), 2
                 compatible = (
                     version == expected.execute("PRAGMA user_version").fetchone()[0]
                     and existing == _layout(expected)
@@ -338,16 +347,55 @@ class EvidenceStore:
                     if previous is None or tuple(previous) != (status, serialize(payload)):
                         raise RuntimeError("Missing or conflicting posting analysis.")
 
-    def accepted(self, run_id: str) -> list[tuple[Posting, Extraction]]:
+    @staticmethod
+    def _revision(db, run_id: str, number: int | None):
+        if number == 0:
+            return None
+        row = db.execute(
+            "SELECT * FROM report_revisions WHERE run_id=? AND (? IS NULL OR number=?) "
+            "ORDER BY number DESC LIMIT 1", (run_id, number, number),
+        ).fetchone()
+        if row is None and number is not None:
+            raise InvalidSavedBrief("revision_not_available")
+        return row
+
+    def accepted(self, run_id: str, *, revision: int | None = None) -> list[tuple[Posting, Extraction]]:
         with self.connect() as db:
-            return [
-                (Posting.model_validate_json(row[0]),
-                 Extraction.model_validate(json.loads(row[1])["result"]))
-                for row in db.execute(
-                    "SELECT posting_json,analysis_json FROM postings "
-                    "WHERE run_id=? AND disposition='accepted' ORDER BY posting_id", (run_id,)
-                )
-            ]
+            saved = self._revision(db, run_id, revision)
+            rows = db.execute(
+                "SELECT posting_json,analysis_json FROM postings "
+                "WHERE run_id=? AND disposition='accepted' ORDER BY posting_id", (run_id,)
+            ).fetchall()
+        reviews = json.loads(saved["reviews_json"]) if saved else {}
+        result = []
+        for row in rows:
+            posting = Posting.model_validate_json(row[0])
+            record = reviews.pop(posting.posting_id, None) if saved else json.loads(row[1])["result"]
+            if not record or record.get("posting_id") != posting.posting_id:
+                raise InvalidSavedBrief("invalid_saved_brief")
+            result.append((posting, Extraction.model_validate(record)))
+        if reviews:
+            raise InvalidSavedBrief("invalid_saved_brief")
+        return result
+
+    def append_revision(self, brief: MarketBrief, rows: list[tuple[Posting, Extraction]]) -> None:
+        stamp = brief.run_notes.revision
+        if not stamp or stamp.run_id != brief.run_id or stamp.parent + 1 != stamp.number:
+            raise InvalidSavedBrief("invalid_saved_brief")
+        reviews = {p.posting_id: review.model_dump(mode="json") for p, review in rows}
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            latest = self._revision(db, brief.run_id, None)
+            if (latest["number"] if latest else 0) != stamp.parent:
+                raise InvalidSavedBrief("revision_conflict")
+            inserted = db.execute(
+                "INSERT INTO report_revisions(run_id,number,brief_json,reviews_json) "
+                "SELECT run_id,?,?,? FROM runs WHERE run_id=? AND brief_json IS NOT NULL "
+                "AND json_type(manifest_json,'$.revoked_utc') IS NULL",
+                (stamp.number, brief.model_dump_json(), serialize(reviews), brief.run_id),
+            )
+            if not inserted.rowcount:
+                raise InvalidSavedBrief("brief_not_available")
 
     def reviewed_count(self, run_id: str) -> int:
         with self.connect() as db:
@@ -383,18 +431,22 @@ class EvidenceStore:
                 (utc_now(), run_id),
             ).rowcount)
 
-    def brief(self, run_id: str) -> MarketBrief | None:
+    def brief(self, run_id: str, *, revision: int | None = None) -> MarketBrief | None:
         with self.connect() as db:
             row = db.execute(
                 "SELECT brief_json FROM runs WHERE run_id=? AND CASE WHEN json_valid(manifest_json) "
                 "THEN json_type(manifest_json,'$.revoked_utc') IS NULL END", (run_id,),
             ).fetchone()
-        if row is None or row[0] is None:
-            return None
+            if row is None or row[0] is None:
+                return None
+            saved = self._revision(db, run_id, revision)
         try:
-            brief = MarketBrief.model_validate_json(row[0])
+            brief = MarketBrief.model_validate_json(saved["brief_json"] if saved else row[0])
         except ValidationError:
             raise InvalidSavedBrief("invalid_saved_brief") from None
-        if brief.run_id != run_id:
+        stamp = brief.run_notes.revision
+        if (brief.run_id != run_id or bool(saved) != bool(stamp)
+                or (stamp and (stamp.run_id != run_id or stamp.number != saved["number"]
+                               or stamp.parent != stamp.number - 1))):
             raise InvalidSavedBrief("invalid_saved_brief")
         return brief

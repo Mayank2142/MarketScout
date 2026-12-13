@@ -7,8 +7,9 @@ from tempfile import TemporaryDirectory
 from typing import Literal
 
 from .adzuna import safe_source_url
-from .contracts import Extraction, MarketBrief, Posting
-from .evidence import EvidenceStore, fingerprint
+from .analysis import ground_review
+from .contracts import Extraction, MarketBrief, Posting, ReportRevision
+from .evidence import EvidenceStore, fingerprint, utc_now
 from .grounding import parse_date
 from .metrics import analyse_market
 from .policy import check_report
@@ -60,6 +61,7 @@ def _evidence_index(brief: MarketBrief, rows: list[tuple[Posting, Extraction]], 
         "schema_version": "1", "run_id": brief.run_id, "provider": notes.provider,
         "as_of_utc": notes.as_of_utc, "fixture": notes.fixture,
         "source_attribution": attribution.model_dump(mode="json") if attribution else None,
+        "revision": notes.revision.model_dump(mode="json") if notes.revision else None,
         "findings": findings, "postings": postings,
     }
 
@@ -81,13 +83,38 @@ def _verify_model_evidence(store: EvidenceStore, brief: MarketBrief, pages: list
         raise ReportUnavailable("sample_model_evidence_missing")
 
 
-def _audit(store: EvidenceStore, brief: MarketBrief, *, recheck_skills: bool = False) -> dict:
+def reverify(store: EvidenceStore, run_id: str, *, source: str) -> MarketBrief:
+    """Append an audited projection of the same accepted cohort. Never re-run retrieval."""
+    brief = store.brief(run_id)
+    if brief is None:
+        raise ReportUnavailable("brief_not_available")
+    manifest = store.manifest(run_id)
+    for action in ("export", "evidence"):
+        check_report(brief, action, source=source, manifest=manifest)
+    notes = brief.run_notes
+    previous = notes.revision
+    if (previous.rules_version if previous else notes.versions.normalization) == NORMALIZATION_VERSION:
+        _audit(store, brief)
+        return brief
+    parent = previous.number if previous else 0
+    rows = [(p, ground_review(r, p, brief.scope.country))
+            for p, r in store.accepted(run_id, revision=0)]
+    _audit(store, brief, revised_rows=rows)
+    notes.revision = ReportRevision(run_id=run_id, number=parent + 1, parent=parent,
+                                    rules_version=NORMALIZATION_VERSION, verified_utc=utc_now())
+    store.append_revision(brief, rows)
+    return brief
+
+
+def _audit(store: EvidenceStore, brief: MarketBrief, *,
+           revised_rows: list[tuple[Posting, Extraction]] | None = None) -> dict:
     run_id = brief.run_id
     notes = brief.run_notes
     cutoff = parse_date(notes.as_of_utc)
     if cutoff is None:
         raise ReportUnavailable("sample_integrity_failed")
-    rows = store.accepted(run_id)
+    number = notes.revision.number if notes.revision else 0
+    rows = revised_rows if revised_rows is not None else store.accepted(run_id, revision=number)
     pages = store.pages(run_id)
     if (
         notes.accepted_ads != len(rows)
@@ -105,22 +132,31 @@ def _audit(store: EvidenceStore, brief: MarketBrief, *, recheck_skills: bool = F
         brief.scope, rows, at=cutoff, window_days=window, incomplete=incomplete,
         recommendation_version=brief.recommendations.version,
     )
-    if recheck_skills:
-        # Recompute only requested skills from saved, grounded extractions. Do not edit the stored run.
-        if brief.recommendations.version != "v2":
-            raise ReportUnavailable("sample_skill_version_unsupported")
-        other = [item for item in brief.insights if not item.id.startswith("requested_skill_")]
-        if other != [item for item in measured.findings if not item.id.startswith("requested_skill_")]:
+    if revised_rows is not None:
+        def unchanged(findings):
+            return [f for f in findings if not f.id.startswith(("requested_skill_", "skill_", "pay_"))]
+
+        if (unchanged(brief.insights) != unchanged(measured.findings)
+                or measured.recommendations.title != brief.recommendations.title):
             raise ReportUnavailable("sample_integrity_failed")
+        # Legacy reports used a shorter explanation. Never accept a changed label or cohort.
+        if (notes.versions.execution_mode is None
+                and brief.hiring_outlook.model_dump(exclude={"reason"})
+                == measured.outlook.model_dump(exclude={"reason"})):
+            brief.hiring_outlook = measured.outlook
         brief.insights = measured.findings
-        brief.recommendations.skills = measured.recommendations.skills
-        brief.recommendations.skill_finding_ids = measured.recommendations.skill_finding_ids
-        notes.limitations.append(
-            f"Requested skills rechecked offline against saved snippets with rules {NORMALIZATION_VERSION[:12]}. "
-            "The original run is unchanged."
-        )
+        brief.recommendations = measured.recommendations
+        notes.counts = {k: v for k, v in notes.counts.items() if not k.startswith("pay_excluded_")}
+        notes.counts.update(measured.counts)
+        replaced = ("Full-time hourly pay", "Amounts in other currencies", "Flagged unusual pay",
+                    "Skill counts describe", "No verified skill mentions", "Requested skills rechecked")
+        retained = [s for s in notes.limitations if not s.startswith(replaced)
+                    and "hourly disclosures from annual comparison" not in s]
+        notes.limitations = list(dict.fromkeys([*measured.limitations, *retained]))
     summary = brief_summary(brief.scope, len(rows), measured.recommendations.salary_band, incomplete,
                             findings=measured.findings if notes.versions.execution_mode else None)
+    if revised_rows is not None:
+        brief.summary = summary
     if (
         measured.findings != brief.insights
         or measured.recommendations != brief.recommendations
@@ -249,7 +285,11 @@ def write_sample(
     if any(not item.questions or len(item.questions) != len(item.answers) for item in exchanges):
         raise ReportUnavailable("sample_integrity_failed")
 
-    evidence = _audit(store, brief, recheck_skills=recheck_skills)
+    if recheck_skills:
+        if directory.exists():
+            raise ReportUnavailable("sample_output_exists")
+        brief = reverify(store, run_id, source="fixture" if expected_fixture else "live")
+    evidence = _audit(store, brief)
     _publish(directory, {
         "brief.json": (publish_brief(brief, manifest=manifest).model_dump_json(indent=2) + "\n").encode("utf-8"),
         "brief.md": render_markdown(brief, manifest=manifest).encode("utf-8"),

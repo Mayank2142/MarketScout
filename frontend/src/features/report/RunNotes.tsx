@@ -44,6 +44,8 @@ export function RunNotes({ notes, currency }: { notes: MarketBrief["run_notes"];
           </div>}
         </>}
         {outcome && <div><dt>Search outcome</dt><dd>{outcome}</dd></div>}
+        {notes.filter_sources && Object.entries(notes.filter_sources).map(([name, origin]) =>
+          <div key={name}><dt>{name.replaceAll("_", " ")} source</dt><dd>{origin}</dd></div>)}
         {notes.currency_source && currency && <div><dt>Report currency</dt>
           <dd>{currency} ({notes.currency_source === "preference" ? "saved preference" : "request"})</dd>
         </div>}
@@ -54,6 +56,8 @@ export function RunNotes({ notes, currency }: { notes: MarketBrief["run_notes"];
       {notes.versions && <details className="note-detail">
         <summary>Evidence versions <ChevronDown size={15} aria-hidden="true" /></summary>
         <dl className="definition-list">
+          {notes.revision && <div><dt>Recheck rules</dt>
+            <dd className="mono">{notes.revision.rules_version.slice(0, 12)}</dd></div>}
           <div><dt>Data policy</dt><dd>{notes.versions.data_policy}</dd></div>
           <div><dt>Formula set</dt><dd>{notes.versions.formula}</dd></div>
           <div><dt>Title catalog</dt><dd className="mono">{notes.versions.catalog.slice(0, 12)}</dd></div>

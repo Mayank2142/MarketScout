@@ -43,5 +43,12 @@ CREATE TABLE api_calls (
     CHECK((finished_utc IS NULL AND outcome IS NULL) OR
           (finished_utc IS NOT NULL AND outcome IS NOT NULL))
 );
-PRAGMA user_version = 1;
+CREATE TABLE report_revisions (
+    run_id TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+    number INTEGER NOT NULL CHECK(number > 0),
+    brief_json TEXT NOT NULL,
+    reviews_json TEXT NOT NULL,
+    PRIMARY KEY (run_id, number)
+);
+PRAGMA user_version = 2;
 COMMIT;

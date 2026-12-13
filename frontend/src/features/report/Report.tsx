@@ -162,6 +162,13 @@ function BriefBody({ report, source }: { report: MarketBrief; source: Source }) 
       </div>
       <Exports id={report.run_id} source={source} />
     </div>
+    {report.run_notes.archive_notice && <p className="zero-note">{report.run_notes.archive_notice}</p>}
+    {report.run_notes.revision && <div className="zero-note">
+      <strong>Verified revision {report.run_notes.revision.number}</strong>
+      <p>Pay and skills rechecked on {report.run_notes.revision.verified_utc.slice(0, 10)} UTC
+        {" "}from revision {report.run_notes.revision.parent}. The original postings are unchanged.</p>
+      <a href={window.location.href}>Reload latest brief</a>
+    </div>}
     <Overview report={report} onInspect={inspect} />
     {source === "live" && report.run_notes.counts.pairs_for_review > 0 &&
       <DuplicateReview id={report.run_id} count={report.run_notes.counts.pairs_for_review} />}
@@ -200,6 +207,6 @@ export default function Report({ source, id }: { source: Source; id: string }) {
     {query.data.run_notes.accepted_ads === 0 && <div className="zero-note">
       <ClipboardList size={17} aria-hidden="true" /> The completed search found no relevant postings in its observed sample.
     </div>}
-    <BriefBody report={query.data} source={source} />
+    <BriefBody key={query.data.run_notes.revision?.number ?? 0} report={query.data} source={source} />
   </>;
 }

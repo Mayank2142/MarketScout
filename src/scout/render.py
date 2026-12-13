@@ -4,6 +4,7 @@ import os
 import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from urllib.parse import quote
 
 from .adzuna import safe_source_url
 from .contracts import (
@@ -54,9 +55,9 @@ def escape_markdown(value) -> str:
 
 
 def read_report(
-    store: EvidenceStore, run_id: str, action: str, *, source: str | None = None,
+    store: EvidenceStore, run_id: str, action: str, *, source: str | None = None, revision: int | None = None,
 ) -> MarketBrief:
-    brief = store.brief(run_id)
+    brief = store.brief(run_id, revision=revision)
     if brief is None:
         raise ReportUnavailable("brief_not_available")
     check_report(brief, action, source=source, manifest=store.manifest(run_id))
@@ -72,6 +73,8 @@ def _reference(brief: MarketBrief, finding: Finding, posting: dict | None = None
         "scope": brief.scope.model_dump(), "captured": notes.as_of_utc,
         "finding": finding.model_dump(exclude={"reference"}), "posting": posting,
     }
+    if notes.revision:
+        content["revision"] = notes.revision.number
     return ClaimReference(
         source=source, run_id=brief.run_id, finding_id=finding.id,
         posting_id=posting["posting_id"] if posting else None,
@@ -178,6 +181,13 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
     brief = publish_brief(saved, manifest=manifest)
     notes = brief.run_notes
     lines = ["# Talent market brief", ""]
+    if notes.archive_notice:
+        source = "fixture" if notes.fixture else "live"
+        lines.extend([f"> {escape_markdown(notes.archive_notice)}",
+                      f"[Open latest brief in this workspace](/runs/{source}/{quote(brief.run_id, safe='')})", ""])
+    if stamp := notes.revision:
+        lines.extend([(f"**Verified revision {stamp.number}** · Parent {stamp.parent} · "
+                      f"{escape_markdown(stamp.verified_utc)} · Rules `{stamp.rules_version}`"), ""])
     if notes.fixture:
         lines.extend(["> Synthetic fixture data.", ""])
     lines.extend([
@@ -273,6 +283,11 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
         for label, plan in (("Proposed search plan", review.proposed), ("Approved search plan", review.approved)):
             lines.append(f"- **{label}** {describe_search_plan(plan)}")
     lines.extend(f"- {describe_scope_revision(revision)}" for revision in notes.scope_revisions)
+    if notes.filter_sources:
+        lines.append("- **Filter sources** " + ", ".join(
+            f"{escape_markdown(name)} ({escape_markdown(origin)})"
+            for name, origin in sorted(notes.filter_sources.items())
+        ))
     if notes.currency_source and brief.scope.currency:
         source = "saved preference" if notes.currency_source == "preference" else "request"
         lines.append(f"- **Report currency** {escape_markdown(brief.scope.currency)} ({source})")
@@ -286,8 +301,16 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_export(store: EvidenceStore, run_id: str, format_name: str, *, source: str | None = None) -> str:
-    brief = read_report(store, run_id, "export", source=source)
+def render_export(store: EvidenceStore, run_id: str, format_name: str, *,
+                  source: str | None = None, revision: int | None = None) -> str:
+    brief = read_report(store, run_id, "export", source=source, revision=revision)
+    if revision is not None:
+        latest = read_report(store, run_id, "export", source=source).run_notes.revision
+        if latest and revision < latest.number:
+            brief.run_notes.archive_notice = (
+                f"Historical revision {revision}. Use revision {latest.number} for current pay and skills. "
+                f"Reopen run {run_id} or export it without --revision."
+            )
     manifest = store.manifest(run_id)
     if format_name == "json":
         return publish_brief(brief, manifest=manifest).model_dump_json(indent=2) + "\n"
@@ -310,7 +333,8 @@ def finding_evidence(store: EvidenceStore, run_id: str, finding_id: str, *, sour
     if median and median.unit.endswith(" per year"):
         currency = median.unit.removesuffix(" per year")
     postings = []
-    for posting, review in store.accepted(run_id):
+    number = notes.revision.number if notes.revision else 0
+    for posting, review in store.accepted(run_id, revision=number):
         if posting.posting_id not in allowed:
             continue
         row = {

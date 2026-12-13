@@ -14,7 +14,7 @@ from .contracts import ApprovePlan, EditPlanScope, RevisePlanScope
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
 from .render import ReportUnavailable, finding_evidence, read_report, render_export, write_export
 from .runtime import ProviderSetupError, open_runtime
-from .sample import write_sample
+from .sample import reverify, write_sample
 from .service import ServiceError
 
 
@@ -39,6 +39,10 @@ def _read_report(args, directory: Path) -> int:
             print(json.dumps({"run_id": args.run_id, "revoked": True}))
         elif args.command == "evidence":
             print(json.dumps(finding_evidence(store, args.run_id, args.finding, source=source), indent=2))
+        elif args.command == "reverify":
+            current = reverify(store, args.run_id, source=source)
+            revision = current.run_notes.revision
+            print(json.dumps({"run_id": current.run_id, "revision": revision.number if revision else 0}))
         elif args.command == "sample":
             receipt = write_sample(
                 store, args.run_id, request=args.request, journey=args.journey,
@@ -47,7 +51,7 @@ def _read_report(args, directory: Path) -> int:
             )
             print(json.dumps(receipt, indent=2))
         else:
-            report = render_export(store, args.run_id, args.format, source=source)
+            report = render_export(store, args.run_id, args.format, source=source, revision=args.revision)
             if args.output is None:
                 print(report, end="")
             else:
@@ -111,6 +115,9 @@ def main(argv: list[str] | None = None) -> int:
     cancel.add_argument("--interrupt", required=True)
     export = commands.add_parser("export")
     export.add_argument("run_id")
+    export.add_argument("--revision", type=int, help="Saved revision number. Zero selects the original.")
+    verify = commands.add_parser("reverify", help="Recheck saved pay and skills offline, retaining the original.")
+    verify.add_argument("run_id")
     export.add_argument("--format", required=True, choices=["json", "md"])
     export.add_argument("--output", type=Path)
     evidence = commands.add_parser("evidence")
@@ -124,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     sample.add_argument("--journey", required=True, choices=["clear", "ambiguous"])
     sample.add_argument("--output-dir", required=True, type=Path)
     sample.add_argument("--recheck-skills", action="store_true",
-                        help="Revalidate requested skills locally in a new bundle without changing the saved run.")
+                        help="Save an offline pay and skills revision before packaging. The original remains available.")
     args = parser.parse_args(argv)
 
     if args.assessment and (not args.live or args.search_only):
@@ -134,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("Use --live for Adzuna. Synthetic sources are restricted to offline tests.")
     fixture_path = "data/search-fixtures" if args.fixture_search else "data/fixtures"
     directory = args.data_dir or (data_root() if paid else Path(fixture_path))
-    if args.command in {"export", "evidence", "sample", "revoke-report"}:
+    if args.command in {"export", "evidence", "sample", "revoke-report", "reverify"}:
         return _read_report(args, directory)
     if paid and args.command not in {"inspect", "cancel"} and live_disabled(directory):
         print(json.dumps({"error_code": "live_disabled"}))
