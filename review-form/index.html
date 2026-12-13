@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>MarketScout · Evidence review</title>
+<link rel="stylesheet" href="./review.css">
+<script defer src="./review.js"></script>
+</head>
+<body>
+<header><strong><span aria-hidden="true">◉</span> MarketScout</strong> <span>Independent review</span></header>
+<main>
+<section id="welcome">
+<p class="eyebrow">Research desk</p>
+<h1>What does the evidence support?</h1>
+<p>Review market questions independently. Work only from the supplied briefs and posting snippets. The assistant’s answers are hidden.</p>
+<div class="box">
+<label for="input">Open the review pack</label>
+<p>Choose the unscored JSON file sent by the study organizer. Use only the supplied offline evaluation pack. Do not load live or personal data.</p>
+<input id="input" type="file" accept=".json">
+</div>
+<p class="muted">Files stay in this browser tab. Save a progress file before closing. Return your completed labels privately to the organizer.</p>
+</section>
+<section id="desk" hidden>
+<div class="bar"><strong id="count"></strong><progress id="progress"></progress><button id="save">Save progress</button>
+<button id="resume">Resume from file</button><input hidden id="load" type="file" accept=".json"></div>
+<div class="layout">
+<div class="box">
+<div class="bar"><button id="prev">Previous</button><label>Case <select id="jump"></select></label><button id="next">Next</button></div>
+<h2 id="question" tabindex="-1"></h2>
+<p id="where"></p>
+<label for="outcome">Your decision</label>
+<select id="outcome">
+<option value="">Choose an outcome</option>
+<option value="answered">Answered · direct evidence supports an answer</option>
+<option value="withheld">Withheld · reporting threshold prevents disclosure</option>
+<option value="blocked">Blocked · comparison rules fail</option>
+<option value="clarify">Clarify · scope or intent is ambiguous</option>
+<option value="unsupported">Unsupported · outside the evidence or task</option>
+<option value="unavailable">Unavailable · needed evidence is missing</option>
+</select>
+<label for="ids">Supporting evidence IDs</label>
+<p>Use the finding buttons or enter comma-separated IDs. For posting examples, use the skill name, such as A:SQL. Only cite selected markets. Leave blank if no citation applies.</p>
+<input id="ids" maxlength="480" autocomplete="off">
+<label for="reason">Why?</label>
+<textarea id="reason" maxlength="1500" rows="4" placeholder="Explain which observation or rule determined your answer."></textarea>
+<p id="help"></p>
+<button class="primary" id="advance">Next unfinished case</button>
+</div>
+<aside class="box">
+<h2>Selected evidence</h2>
+<label for="market">Market</label><select id="market"></select>
+<div id="evidence"></div>
+</aside>
+</div>
+<div class="box bar">
+<label>Reviewer alias <input id="alias" maxlength="48" autocomplete="off"></label>
+<label><input id="confirm" type="checkbox"> I reviewed the evidence myself without seeing the answer key or model outputs.</label>
+<button class="primary" id="finish">Export final labels</button>
+</div>
+</section>
+<p role="alert" id="notice"></p>
+</main></body></html>

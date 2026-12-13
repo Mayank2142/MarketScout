@@ -87,3 +87,35 @@ def test_frozen_market_regression(monkeypatch, tmp_path):
     assert all(not q["review_status"] and not q["evidence_ids"] and "acceptable" not in q for q in questions)
     assert result["correct"] == result["cases"] == 120, result["misses"]
     assert result["incorrect_citations"] == result["wrong_market"] == result["unsupported_numbers"] == 0
+
+
+def test_review_disagreements_are_separate_from_regression(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from score_review import score
+    pack, predictions, ballot = (tmp_path / name for name in ("test-pack", "predictions", "ballot"))
+    items = [{"id": str(i), "scope": "A"} for i in range(120)]
+    market = {"brief": {"insights": [{"id": "observed_postings"}]}}
+    pack.write_text(json.dumps({"split": "holdout", "sets": [{"markets": {"A": market}, "questions": items}]}))
+    digest = hashlib.sha256(pack.read_bytes()).hexdigest()
+    rows = [{"id": q["id"], "status": "answered", "evidence": ["A:observed_postings"]} for q in items]
+    predictions.write_text(json.dumps({"pack_sha256": digest, "split": "holdout", "predictions": rows}))
+    labels = {"version": 1, "pack_sha256": digest, "reviewer": "pytest", "final": True,
+              "answers": [dict(row, rationale="test only") for row in rows]}
+    labels["answers"][0].update(status="clarify", evidence=[])
+    ballot.write_text(json.dumps(labels))
+    result = score(pack, predictions, ballot)
+    assert result["disputed_answers"] == 1 and result["adjudicate"] == ["0"]
+    for change in ({"id": "3"}, {"evidence": ["B:observed_postings"]}, {"rationale": " "}):
+        labels["answers"][0] = dict(rows[0], rationale="test only") | change
+        ballot.write_text(json.dumps(labels))
+        with pytest.raises(ValueError):
+            score(pack, predictions, ballot)
+    labels["answers"][0] = dict(rows[0], rationale="test only")
+    for change in ({"final": False}, {"pack_sha256": "unrelated"}):
+        ballot.write_text(json.dumps(labels | change))
+        with pytest.raises(ValueError):
+            score(pack, predictions, ballot)

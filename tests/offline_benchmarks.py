@@ -20,3 +20,9 @@ def test_batch_review(monkeypatch):
     _prepare(monkeypatch)
     from benchmark_batch_review import main
     main()
+
+
+def test_review_agreement(monkeypatch):
+    _prepare(monkeypatch)
+    from score_review import main
+    main()

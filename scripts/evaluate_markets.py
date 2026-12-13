@@ -102,7 +102,8 @@ def assess(case, group, method, encoder, assistant):
     exact = (status == expected and set(ranked) == wanted and required and not forbidden
              and all(validation) and not numbers and not timed_out)
     return {
-        "id": case["id"], "language": case["language"], "difficulty": case["difficulty"],
+        "id": case["id"], "evidence": sorted(set(ranked)),
+        "language": case["language"], "difficulty": case["difficulty"],
         "ok": exact, "answerable": answerable, "ms": elapsed, "timeout": timed_out,
         "refusal": answerable and status != "answered", "wrong": status == "answered" and not exact,
         "unavailable": status == "unavailable", "citations": len(validation),
@@ -193,6 +194,10 @@ def evaluate(folder: Path | None, split: str, *, review_pack: Path | None = None
     if review_pack is not None:
         with review_pack.open("x", encoding="utf8") as stream:
             json.dump(review, stream, indent=2, ensure_ascii=False)
+        output["pack_sha256"] = hashlib.sha256(review_pack.read_bytes()).hexdigest()
+        output["predictions"] = [
+            {key: row[key] for key in ("id", "status", "evidence")} for row in results["lexical"]
+        ]
     for method, rows in results.items():
         report = output["methods"][method] = summary(rows)
         report["misses"] = [[r["id"], r["status"]] for r in rows if not r["ok"]]
