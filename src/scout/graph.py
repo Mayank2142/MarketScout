@@ -154,7 +154,7 @@ def _confirmed_market(reply: str, region: str | None) -> bool:
     answer = normalized(market_text(reply)).strip(" .?!")
     if _vague_market(answer):
         return False
-    if _country_qualifiers(reply):
+    if _country_qualifiers(reply) or (not region and answer in US_REGIONS):
         return True
     if _SCOPE_CHANGE.search(answer):
         return bool(region and re.fullmatch(
@@ -275,8 +275,14 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
         questions.append("Which city and state should the search cover?")
     submitted = [normalized(p).strip(" .?!") for p in market_text(request).split(",")]
     # "Role in City (Country)" supplies a locality even with no comma before it.
-    city_phrase = re.search(r"\b(?:in|around|near)\s+(.+)$", submitted[0])
-    if (city_phrase and not answers and len(submitted) >= 2
+    # Remove the matched occupation first, including titles like "Engineer in Test".
+    title_field = submitted[0].replace(role, "", 1)
+    if profile:
+        title_field = ROLE_PATTERN.sub(
+            lambda m: "" if ROLES[m[0]] == profile else m[0], title_key(title_field)
+        )
+    city_phrase = re.search(r"\b(?:in|around|near)\s+(.+)$", title_field)
+    if (city_phrase and scope.country in {"us", "gb"} and not answers and len(submitted) >= 2
             and (_country_qualifiers(submitted[1]) or submitted[1] in regions)
             and not any(p in location_aliases(city_phrase[1]) for p in places)):
         questions.append(_MARKET_FORMAT)
