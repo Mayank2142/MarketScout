@@ -1,6 +1,6 @@
 # MarketScout release audit
 
-**13 December 2026 · single-host release.** Use the app for private research. The HTTPS pilot used local TLS and offline pytest. Public hosting, authorization to redistribute live postings and independent reviewer labels remain outside this verification.
+**13 December 2026 · local research and hosted review.** The local research app and [hosted reviewer](cloudflare-reviewer.md) have separate storage. Live postings remain private. Independent human labeling remains open.
 
 ## Checks by phase
 
@@ -43,4 +43,4 @@ Keep the generated files outside version control. The [review protocol](ask-my-m
 
 ## Public release conditions
 
-The [reviewer profile](reviewer-deployment.md) serves explicitly shared decision memos without provider credentials. A public service still needs an approved HTTPS host with persistent storage, an enforceable zero-overage limit and a restore on a separate host. Do not publish a private research database or enable live team searches without the appropriate provider permissions.
+The [hosted reviewer](cloudflare-reviewer.md) runs on Workers Free with D1. Verified public HTTPS, real account isolation, link revocation and restoration into a separate remote D1 database. No paid services were enabled. Hosted job searches remain disabled. The independent form is available, with no human scores claimed.

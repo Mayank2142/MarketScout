@@ -1,5 +1,9 @@
 # Talent Market Scout
 
+**[Open the hosted reviewer workspace](https://marketscout-review.arket--cout--gent.workers.dev/)** · [Independent review form](https://marketscout-review.arket--cout--gent.workers.dev/labels/) · [Deployment and recovery](docs/cloudflare-reviewer.md)
+
+The public HTTPS service hosts private, account-bound decision rooms. The review form processes a supplied evaluation file in the browser. Use the local application below for live Adzuna research. No private briefs or provider credentials are deployed.
+
 Talent Market Scout turns a hiring request into a saved market brief backed by job postings. It clarifies missing scope, searches the approved market, and reports observed demand, advertised pay, and verified skill mentions. Every measurable finding can be traced to its supporting sample.
 
 ![Market Scout workspace with the interactive Demand, Pay and Skills layers](docs/screenshots/workspace.png)

@@ -1,5 +1,7 @@
 # Reviewer HTTPS deployment
 
+The current [hosted reviewer runs on Workers Free and D1](cloudflare-reviewer.md). The following instructions describe the alternative self-hosted deployment.
+
 The [review profile](team-review.md) hosts account-bound decision memos over HTTPS. The app uses one Uvicorn worker and a dedicated volume. Caddy is the only trusted forwarding proxy. The profile rejects provider credentials. No job searches are available in this profile. Never mount a live workspace or a database snapshot.
 
 ## Start the reviewer workspace

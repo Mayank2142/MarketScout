@@ -35,6 +35,14 @@ The separate `POST /api/v1/projects/{id}/translate` endpoint accepts only a `que
 
 ## Evaluation and release decision
 
+Use the [independent labeling form](https://marketscout-review.arket--cout--gent.workers.dev/labels/) with the blank pack only. Keep the matching scores file with the organizer. After receiving a completed file, run the following from the project root.
+
+```sh
+uv run --locked python scripts/score_review.py --pack review.json --scores recheck.json --ballot market-labels.json --output agreement.json
+```
+
+The scorer checks the pack hash, exact case coverage, selected markets, evidence IDs and reviewer attestation. It compares actual saved predictions with the returned labels. It cannot authenticate the reviewer or establish independence by itself. Inspect every disagreement and document the human adjudication before reporting results. No independent labels have been received.
+
 [Cases](../benchmarks/project-questions-v1.json) include 12 development cases and 120 held-out cases with separate cities and run IDs. Labels follow the synthetic fixture rules. Some questions are repeated across cities. There was no independent human labeling pass. The results measure regression coverage and cannot establish accuracy on real recruiter questions.
 
 [First results](../benchmarks/project-questions-result.json) before reviewing misses
