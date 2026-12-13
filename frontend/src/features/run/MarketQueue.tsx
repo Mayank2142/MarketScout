@@ -6,7 +6,7 @@ import { z } from "zod/mini";
 import { Button } from "../../components/ui/button";
 import { Notice } from "../../components/ui/feedback";
 import { errorMessage, runPath, scoutJson, settingsQuery } from "../../lib/api";
-import { runIdSchema, searchPlanSchema, type Source } from "../../lib/contracts";
+import { runIdSchema, searchPlanSchema, workspaceSource, type Source } from "../../lib/contracts";
 import { useDraft } from "../../lib/drafts";
 import { comparePath } from "../report/library";
 import { runActions } from "./api";
@@ -141,7 +141,7 @@ function QueuePanel({ source }: { source: Source }) {
         </article>)}</div>
       <p>Combined cap · {plan.maximum.jobs} jobs and {plan.maximum.model} model attempts. Each city has a fixed share.
         Workspace limits can stop a city earlier.</p>
-      {live && !settings.data?.live_configured && <Notice>Live execution is unavailable. Check provider settings and transfer permission.</Notice>}
+      {live && !settings.data?.live_configured && <Notice>Adzuna execution is unavailable. Check server credentials and live search settings.</Notice>}
       <Button variant="primary" disabled={busy || (live && !settings.data?.live_configured)}
         onClick={() => start.mutate()}>{start.isPending ? "Submitting…" : start.isError ? "Retry approved searches" :
           live ? "Approve live searches" : "Run synthetic searches"}</Button>
@@ -172,7 +172,7 @@ function QueuePanel({ source }: { source: Source }) {
 export function MarketQueue() {
   const [open, toggle] = useState(false);
   const [params] = useSearchParams();
-  const source = params.get("source") === "live" ? "live" : "fixture";
+  const source = workspaceSource(params.get("source"));
   return <section className="mq" aria-label="City searches">
     <button className="mq-toggle" aria-expanded={open} onClick={() => toggle(!open)}>
       <ListOrdered aria-hidden /><span><strong>Search multiple cities</strong>

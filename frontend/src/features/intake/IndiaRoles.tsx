@@ -9,6 +9,9 @@ const schema = z.object({
   groups: z.record(z.string(), z.array(z.string())),
   titles: z.record(z.string(), z.string()),
   locations: z.array(z.string()),
+  states: z.record(z.string(), z.string()),
+  metros: z.record(z.string(), z.array(z.string())),
+  skills: z.record(z.string(), z.array(z.string())),
 });
 
 type Props = { disabled: boolean; onSelect: (request: string) => void };
@@ -35,7 +38,8 @@ export function IndiaRoles({ disabled, onSelect }: Props) {
   const matching = new Set(Object.entries(catalog.data?.titles ?? {})
     .filter(([alias]) => alias.includes(keyword)).map(([, title]) => title));
   const roles = (category ? groups[category] ?? [] : Object.values(groups).flat())
-    .filter((role) => matching.has(role));
+    .filter((role) => matching.has(role) ||
+      catalog.data?.skills[role]?.some(skill => skill.toLowerCase().includes(keyword)));
 
   function choose(role: string) {
     const market = city === "India" ? "India" : city + ", India";
@@ -77,6 +81,9 @@ export function IndiaRoles({ disabled, onSelect }: Props) {
             </select>
           </label>
         </div>
+        {catalog.data.metros[city] && <p>Metro coverage · {catalog.data.metros[city].join(", ")}. Choose a single city for a narrower search.</p>}
+        {catalog.data.states[city] && <small>{city} · {catalog.data.states[city]}</small>}
+        {city === "India" && mode === "remote only" && <p>Requires explicit nationwide remote eligibility.</p>}
         <div className="shortlist">
           {city === "India" ? "Nationwide search · city shortlist cleared." : <>
             <button type="button" className="example-button" disabled={shortlist.includes(city) || shortlist.length >= 3}
@@ -104,7 +111,7 @@ export function IndiaRoles({ disabled, onSelect }: Props) {
             onClick={() => { onSelect(value); setOpen(false); }}>{value}</button>)}
         </div>}
         <label className="field">Filter roles
-          <input type="search" className="control" placeholder="Try developer, finance or product"
+          <input type="search" className="control" placeholder="Try developer, finance or SQL"
             list="india-roles" autoComplete="off" value={filter} onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (roles.length === 1) choose(roles[0]); } }} />
         </label>

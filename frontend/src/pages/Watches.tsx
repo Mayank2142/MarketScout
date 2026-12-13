@@ -8,7 +8,7 @@ import { listBriefs } from "../features/report/library";
 import { detail, watches, type Watch } from "../features/tracking/contracts";
 import { History } from "../features/tracking/History";
 import { errorMessage, runPath, scoutJson } from "../lib/api";
-import { runIdSchema, type Source } from "../lib/contracts";
+import { offlineTests, runIdSchema, workspaceSource, type Source } from "../lib/contracts";
 import { utcDate } from "../lib/presentation";
 import "../styles/watches.css";
 
@@ -19,7 +19,7 @@ const url = (id: string) => "/watches/" + id;
 function Schedule({ watch, send, busy }: { watch: Watch; send: (change: Change) => void; busy: boolean }) {
   const [weeks, setWeeks] = useState(4);
   const local = (date: string) => new Date(date).toLocaleString("en-GB", { timeZone: watch.zone ?? "UTC" });
-  if (!watch.can_schedule) return <p>Manual tracking only. Scheduling is available for local synthetic searches with the standard plan.</p>;
+  if (!watch.can_schedule) return <p>Manual tracking only. Link a saved Adzuna brief to add a new observation.</p>;
   return <div className="wt-schedule">
     {watch.note && <p>{watch.note}</p>}
     {watch.next_slot && watch.expires ? <>
@@ -132,7 +132,7 @@ function AddBrief({ source, prefill }: { source: Source; prefill: string }) {
     <div className="wt-form">
       <label className="field">Data source<select className="control" value={mode}
         onChange={e => { setMode(e.target.value as Source); setQuery(""); }}>
-        <option value="fixture">Synthetic</option><option value="live">Live briefs</option></select></label>
+        {offlineTests && <option value="fixture">Synthetic</option>}<option value="live">Live briefs</option></select></label>
       <label className="field">Find a brief<input className="control" type="search" value={q} maxLength={100}
         placeholder="Role, city, run ID" onChange={e => setQuery(e.target.value)} /></label>
     </div>
@@ -165,7 +165,7 @@ export default function Watches() {
       <Button asChild><Link to="/library">Saved briefs ↗</Link></Button></div>
     <div className="wt-layout">
       <aside className="wt-stack">
-        <AddBrief key={prefill} source={params.get("source") === "live" ? "live" : "fixture"} prefill={prefill} />
+        <AddBrief key={prefill} source={workspaceSource(params.get("source"))} prefill={prefill} />
         <nav aria-label="Tracked markets">{list.data?.map(w => <Link key={w.id}
           to={url(w.id) + "?source=" + w.source} aria-current={w.id === current ? "page" : undefined}>
           <strong>{w.scope.role} · {w.scope.location}</strong>

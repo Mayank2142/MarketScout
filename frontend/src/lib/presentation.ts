@@ -6,7 +6,8 @@ export const percent = new Intl.NumberFormat("en-US", { style: "percent", maximu
 
 export function payLabel(currency: string | null, amount: number | null) {
   if (amount === null || !currency) return "Unavailable";
-  return `${currency} ${int.format(Math.round(amount))}`;
+  const formatter = currency === "INR" ? new Intl.NumberFormat("en-IN") : int;
+  return currency + " " + formatter.format(Math.round(amount));
 }
 
 export function utcDate(value: string | null) {

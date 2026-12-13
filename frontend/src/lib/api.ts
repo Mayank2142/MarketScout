@@ -16,6 +16,7 @@ export class ApiError extends Error {
 }
 
 const messages: Record<string, string> = {
+  discovery_unclear: "Check the role and location. Try one city, one catalog role and an optional day window. Enter complex or negative filters directly in English.",
   watch_not_found: "This watch is unavailable. Check the saved briefs or choose another watch.",
   watch_paused: "Resume this watch before adding captures or setting a schedule.",
   schedule_denied: "Only local synthetic searches can be scheduled with explicit consent.",
@@ -37,7 +38,10 @@ const messages: Record<string, string> = {
   network: "The connection to Market Scout was lost. Check your connection and try again.",
   timeout: "Market Scout took too long to reply. If you submitted a search, check its status before retrying.",
   unexpected_response: "Market Scout returned an unexpected response. Refresh and try again.",
-  live_unavailable: "Live reports need server credentials and permission to send evidence to the model. Synthetic fixtures remain available.",
+  live_unavailable: "Adzuna search is unavailable. Check the server credentials and live search settings.",
+  translation_disabled: "Translation is disabled in this workspace.",
+  translation_unavailable: "Gemini translation is unavailable. Try the local glossary or enter the request in English.",
+  translation_limit: "The translation allowance is unavailable. Try the local glossary.",
   source_policy_denied: "This report is unavailable under the current source policy.",
   run_not_found: "No saved run matches that ID and data source.",
   signin_required: "Sign in again to open your workspace.",

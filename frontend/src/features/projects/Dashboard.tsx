@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { Notice } from "../../components/ui/feedback";
 import { errorMessage, runPath, startRun } from "../../lib/api";
-import { sourceSchema } from "../../lib/contracts";
+import { offlineTests, workspaceSource } from "../../lib/contracts";
 import { briefQuery } from "../report/api";
 import { listBriefs } from "../report/library";
 import { runQuery } from "../run/api";
@@ -74,7 +74,7 @@ function Shortcut({ item, id }: { item: Project; id: string }) {
 
 export function Dashboard() {
   const [params] = useSearchParams();
-  const source = sourceSchema.safeParse(params.get("source")).data ?? "fixture";
+  const source = workspaceSource(params.get("source"));
   const boards = useQuery(projects);
   const waiting = useQuery({
     queryKey: ["waiting", source],
@@ -93,7 +93,7 @@ export function Dashboard() {
       <article><h3>Recent projects</h3>
         {boards.isPending ? "Checking projects…" : boards.isError ? errorMessage(boards.error) :
           active.length ? active.slice(0, 3).map((item, index) => <Link key={item.id} to={path(item.id)}>
-            {index === 0 && "Resume · "}{item.name} <ArrowUpRight size={15} aria-hidden /></Link>) : "Create your first project or try the example."}
+            {index === 0 && "Resume · "}{item.name} <ArrowUpRight size={15} aria-hidden /></Link>) : "Create your first project."}
       </article>
       <article><h3>Pinned markets</h3>
         {markets.length ? markets.map(({ item, id }) => <Shortcut key={item.id + id} item={item} id={id} />) :
@@ -106,6 +106,6 @@ export function Dashboard() {
         <Link to={"/library?view=needs_input&source=" + source}>View paused runs →</Link>
       </article>
     </div>
-    <Example />
+    {offlineTests && <Example />}
   </section>;
 }

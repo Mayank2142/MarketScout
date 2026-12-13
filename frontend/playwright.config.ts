@@ -28,10 +28,10 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: `"${python}" -m uvicorn scout.api:app --host 127.0.0.1 --port ${port} --no-proxy-headers`,
+    command: `"${python}" -m pytest -q -s tests/browser_host.py`,
     cwd: root,
     url: baseURL,
-    env: { SCOUT_DATA_DIR: `tmp/react-e2e-${port}` },
+    env: { SCOUT_TEST_PORT: String(port), PYTHON_DOTENV_DISABLED: "1" },
     reuseExistingServer: false,
   },
 });

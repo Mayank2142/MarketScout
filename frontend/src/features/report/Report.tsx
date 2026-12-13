@@ -7,6 +7,7 @@ import { Button } from "../../components/ui/button";
 import { Loading, Notice } from "../../components/ui/feedback";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { errorMessage } from "../../lib/api";
+import { DuplicateReview } from "./DuplicateReview";
 import type { Source } from "../../lib/contracts";
 import { int, payLabel, percent } from "../../lib/presentation";
 import { BriefQuestions } from "./BriefQuestions";
@@ -161,6 +162,8 @@ function BriefBody({ report, source }: { report: MarketBrief; source: Source }) 
       <Exports id={report.run_id} source={source} />
     </div>
     <Overview report={report} onInspect={inspect} />
+    {source === "live" && report.run_notes.counts.pairs_for_review > 0 &&
+      <DuplicateReview id={report.run_id} count={report.run_notes.counts.pairs_for_review} />}
     <MarketSignals findings={report.insights} onInspect={inspect} />
     <BriefQuestions report={report} source={source} onInspect={inspect} />
     <Tabs value={active} onValueChange={setActive}>

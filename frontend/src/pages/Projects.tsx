@@ -10,7 +10,7 @@ import { attach, boardQuery, createProject, mode, opened, path, projects, update
 import { listBriefs } from "../features/report/library";
 import { Studio } from "../features/studio/Studio";
 import { errorMessage } from "../lib/api";
-import { sourceSchema } from "../lib/contracts";
+import { offlineTests, workspaceSource } from "../lib/contracts";
 import { useDraft } from "../lib/drafts";
 import { utcDate } from "../lib/presentation";
 import "../styles/report.css";
@@ -20,7 +20,7 @@ function Editor({ item, busy, submit }: { item?: Project; busy: boolean; submit:
   const [draft, edit, clear] = useDraft<Details | null>("editor:" + (item?.id ?? "new"), null);
   const values: Details = draft ?? (item ? {
     name: item.name, goal: item.goal, role: item.role, notes: item.notes, source: item.source,
-  } : { name: "", role: "", goal: "", notes: "", source: sourceSchema.safeParse(params.get("source")).data ?? "fixture" });
+  } : { name: "", role: "", goal: "", notes: "", source: workspaceSource(params.get("source")) });
   return <form className="project-form" onSubmit={e => {
     e.preventDefault();
     if (values.name.trim() && !busy) submit(values, clear);
@@ -30,8 +30,8 @@ function Editor({ item, busy, submit }: { item?: Project; busy: boolean; submit:
     <label className="field">Role (optional)<input className="control" maxLength={120}
       value={values.role} onChange={e => edit({ ...values, role: e.target.value })} /></label>
     {!item && <label className="field">Project source<select className="control" value={values.source}
-      onChange={e => edit({ ...values, source: sourceSchema.parse(e.target.value) })}>
-      <option value="fixture">Synthetic fixtures</option><option value="live">Live briefs</option>
+      onChange={e => edit({ ...values, source: workspaceSource(e.target.value) })}>
+      {offlineTests && <option value="fixture">Synthetic fixtures</option>}<option value="live">Live briefs</option>
     </select></label>}
     <label className="field">Goal (optional)<input className="control" maxLength={500}
       value={values.goal} onChange={e => edit({ ...values, goal: e.target.value })} /></label>

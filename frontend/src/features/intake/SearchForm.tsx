@@ -8,8 +8,9 @@ import { z } from "zod/mini";
 import { Button } from "../../components/ui/button";
 import { Notice } from "../../components/ui/feedback";
 import { ApiError, errorMessage, runPath, settingsQuery, startRun } from "../../lib/api";
-import { sourceSchema, type Source } from "../../lib/contracts";
+import { offlineTests, workspaceSource, type Source } from "../../lib/contracts";
 import { IndiaRoles } from "./IndiaRoles";
+import { Discovery } from "./Discovery";
 
 type SearchFields = { request: string; reviewSearchPlan: boolean };
 type Draft = SearchFields & { id: string; source: Source };
@@ -27,7 +28,7 @@ export function SearchForm() {
   const [replacement, replace] = useState("");
   const draft = useRef<Draft>(null);
   const submitting = useRef(false);
-  const source = sourceSchema.safeParse(params.get("source")).data ?? "fixture";
+  const source = workspaceSource(params.get("source"));
   const settings = useQuery({ ...settingsQuery, enabled: source === "live" });
   const {
     register, setValue, setFocus, setError, clearErrors, handleSubmit, formState: { errors },
@@ -112,6 +113,11 @@ export function SearchForm() {
         <Button onClick={() => replace("")}>Keep my text</Button>
       </div>}
       <IndiaRoles disabled={mutation.isPending} onSelect={fillRequest} />
+      {source === "live" && <Discovery disabled={mutation.isPending} onConfirm={text => {
+        fillRequest(text, true);
+        setValue("reviewSearchPlan", true);
+        save({ request: text, reviewSearchPlan: true, edited: false });
+      }} />}
       {source === "fixture" && <div className="examples">
         <span>Try an example</span>
         {examples.map((item) => <button key={item.request} className="example-button" type="button"
@@ -125,15 +131,15 @@ export function SearchForm() {
         <fieldset className="sources" disabled={mutation.isPending}>
           <legend>Data source</legend>
           <div className="source-options">
-            <label className="source-option">
+            {offlineTests && <label className="source-option">
               <input type="radio" className="sr-only" name="source" value="fixture"
                 checked={source === "fixture"} onChange={() => chooseSource("fixture")} />
               <Database size={15} aria-hidden="true" /> Synthetic fixture
-            </label>
+            </label>}
             <label className="source-option">
               <input type="radio" className="sr-only" name="source" value="live"
                 checked={source === "live"} onChange={() => chooseSource("live")} />
-              <Globe2 size={15} aria-hidden="true" /> Live providers
+              <Globe2 size={15} aria-hidden="true" /> {offlineTests ? "Live providers" : "Adzuna"}
             </label>
           </div>
         </fieldset>

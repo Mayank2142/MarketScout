@@ -351,7 +351,13 @@ test("keeps fixture mode usable when live providers need configuration", async (
   await expect(page).toHaveURL(/source=live$/);
   if (!configured) {
     await expect(page.getByRole("button", { name: "Start search" })).toBeDisabled();
-    await expect(page.getByText(/Live reports need server credentials and permission to send evidence/)).toBeVisible();
+    await expect(page.getByText(/Adzuna search is unavailable/)).toBeVisible();
+    await page.getByText(/Hindi \/ Hinglish/).click();
+    await page.getByLabel("Original request").fill("पुणे में डेटा विश्लेषक की नौकरी दिखाओ");
+    await page.getByRole("button", { name: "Preview locally" }).click();
+    await page.getByRole("button", { name: "Confirm English draft" }).click();
+    await expect(page.getByLabel("Hiring request")).toHaveValue("Data Analyst, Pune, India");
+    await expect(page.getByLabel(/Review search plan/)).toBeChecked();
   }
   await page.getByRole("radio", { name: "Synthetic fixture" }).focus();
   await page.keyboard.press("Space");

@@ -1,7 +1,7 @@
 import { Link, matchPath, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import { useEffect, useRef } from "react";
 import { Compass, LibraryBig, Settings } from "lucide-react";
-import { sourceSchema } from "../lib/contracts";
+import { workspaceSource } from "../lib/contracts";
 import { OpenRun } from "./OpenRun";
 import { Commands } from "./Commands";
 import { SessionControls } from "./SessionGate";
@@ -10,7 +10,7 @@ export function Shell() {
   const { pathname } = useLocation();
   const source = matchPath("/runs/:source/:id", pathname)?.params.source;
   const [params] = useSearchParams();
-  const selected = sourceSchema.safeParse(source ?? params.get("source")).data ?? "fixture";
+  const selected = workspaceSource(source ?? params.get("source"));
   const main = useRef<HTMLElement>(null);
   const previous = useRef(pathname);
 

@@ -2,6 +2,9 @@ import { z } from "zod/mini";
 
 export const sourceSchema = z.enum(["fixture", "live"]);
 export type Source = z.infer<typeof sourceSchema>;
+export const offlineTests = typeof document !== "undefined" && !!document.querySelector('meta[name="offline-test"]');
+export const workspaceSource = (raw?: string | null): Source =>
+  offlineTests && raw !== "live" ? "fixture" : "live";
 export const runIdSchema = z.guid();
 
 export function normalizeRunId(raw: string) {

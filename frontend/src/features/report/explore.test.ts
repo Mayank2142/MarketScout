@@ -33,7 +33,8 @@ describe("evidence explorer", () => {
     ]);
   });
   it("keeps exact INR beside lakh notation and never converts currencies", () => {
-    expect(exactPay(1234567, "INR")).toBe("INR 1,234,567 · ₹12.346 lakh");
+    expect(exactPay(1234567, "INR")).toBe("INR 12,34,567 · ₹12.346 lakh");
+    expect(exactPay(12500000, "INR")).toBe("INR 1,25,00,000 · ₹1.25 crore");
     expect(exactPay(1234567, "USD")).toBe("USD 1,234,567");
     expect(exactPay(null, "INR")).toBe("Unavailable");
   });

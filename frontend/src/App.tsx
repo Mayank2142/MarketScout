@@ -6,7 +6,7 @@ import { makeQueryClient, SessionGate } from "./components/SessionGate";
 import { Shell } from "./components/Shell";
 import { Loading } from "./components/ui/feedback";
 import { runPath } from "./lib/api";
-import { normalizeRunId, sourceSchema } from "./lib/contracts";
+import { normalizeRunId, sourceSchema, workspaceSource } from "./lib/contracts";
 import Workspace from "./pages/Workspace";
 import "./styles/projects.css";
 
@@ -22,7 +22,7 @@ function Entry() {
   const [params] = useSearchParams();
   const id = params.get("run");
   if (!id) return <Workspace />;
-  const source = sourceSchema.safeParse(params.get("source") ?? "fixture");
+  const source = sourceSchema.safeParse(params.get("source") ?? workspaceSource());
   const run = normalizeRunId(id);
   return run && source.success ? <Navigate replace to={runPath(source.data, run)} /> : <MissingPage heading="Invalid saved run link" />;
 }

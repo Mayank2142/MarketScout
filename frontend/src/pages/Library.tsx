@@ -7,7 +7,7 @@ import { Button } from "../components/ui/button";
 import { Loading, Notice } from "../components/ui/feedback";
 import { briefKey, comparePath, listBriefs, type BriefRef, type LibraryItem, type LibraryView } from "../features/report/library";
 import { errorMessage, runPath } from "../lib/api";
-import { sourceSchema } from "../lib/contracts";
+import { offlineTests, workspaceSource } from "../lib/contracts";
 import { int, utcDate } from "../lib/presentation";
 import "../styles/library.css";
 
@@ -42,7 +42,7 @@ function LibraryRow({ item, refInfo, selected, full, onPick }: {
 
 export default function Library() {
   const [params, setParams] = useSearchParams();
-  const source = sourceSchema.safeParse(params.get("source")).data ?? "fixture";
+  const source = workspaceSource(params.get("source"));
   const view: LibraryView = params.get("view") === "needs_input" ? "needs_input" : "briefs";
   const needsInput = view === "needs_input";
   const [draft, setDraft] = useDraft("library-draft", "");
@@ -91,7 +91,7 @@ export default function Library() {
           </label>
           <label className="field">Data source
             <select className="control" value={source} onChange={(event) => setParams({ source: event.target.value, view })}>
-              <option value="fixture">Synthetic fixture</option><option value="live">Live providers</option>
+              {offlineTests && <option value="fixture">Synthetic fixture</option>}<option value="live">Live providers</option>
             </select>
           </label>
           <Button type="submit"><Search size={16} aria-hidden="true" /> Search</Button>

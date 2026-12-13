@@ -55,7 +55,8 @@ export function distribution(rows: EvidencePosting[]) {
 
 export function exactPay(amount: number | null, currency: string | null) {
   if (amount === null || !currency) return "Unavailable";
-  const value = amount.toLocaleString("en-US", { maximumFractionDigits: 8 });
-  const lakh = (amount / 100000).toLocaleString("en-IN", { maximumFractionDigits: 3 });
-  return currency + " " + value + (currency === "INR" ? " · ₹" + lakh + " lakh" : "");
+  const value = amount.toLocaleString(currency === "INR" ? "en-IN" : "en-US", { maximumFractionDigits: 8 });
+  const crore = amount >= 10000000;
+  const short = (amount / (crore ? 10000000 : 100000)).toLocaleString("en-IN", { maximumFractionDigits: 3 });
+  return currency + " " + value + (currency === "INR" ? " · ₹" + short + (crore ? " crore" : " lakh") : "");
 }

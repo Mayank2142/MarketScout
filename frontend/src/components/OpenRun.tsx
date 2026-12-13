@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router-dom";
 import { runPath } from "../lib/api";
-import { normalizeRunId, type Source } from "../lib/contracts";
+import { normalizeRunId, offlineTests, type Source } from "../lib/contracts";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/dialog";
 
@@ -51,7 +51,7 @@ export function OpenRun({ source }: { source: Source }) {
           <label className="field" htmlFor="saved-run-source">
             <span>Data source</span>
             <select className="control" id="saved-run-source" {...register("source")}>
-              <option value="fixture">Synthetic fixture</option>
+              {offlineTests && <option value="fixture">Synthetic fixture</option>}
               <option value="live">Live providers</option>
             </select>
           </label>
