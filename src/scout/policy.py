@@ -32,7 +32,7 @@ _PRIVATE = frozenset({"read", "store", "evidence", "export", "compare", "answer"
 FIXTURE = SourcePolicy(
     "fixture-v1", "synthetic evaluation", "Synthetic fixture data",
     "Local until removed by operator. Remove copies and derivatives with the source.",
-    _PRIVATE | {"embed", "redistribute"},
+    _PRIVATE | {"embed", "redistribute", "quote"},
 )
 ADZUNA = SourcePolicy(
     "adzuna-research-v1", "private personal research", "The Adzuna API",

@@ -74,7 +74,7 @@ _CUE = re.compile(
     r"(?:\s+(?:range|of|is|between))*\s*[:=]?\s*$"
 )
 _NON_BASE = (
-    r"(?:bonus(?:es)?|commission|ote|equity|allowance|relocation|budget|revenue|benefits?"
+    r"(?:ctc|cost to company|total compensation|total pay|stock|rsus?|bonus(?:es)?|commission|ote|equity|allowance|relocation|budget|revenue|benefits?"
     r"|stipend|reimbursement|training|tuition|insurance|expenses?|incentives?|grants?)"
 )
 _NON_BASE_SUFFIX = re.compile(rf"^\s*(?:(?:in|for|towards?|of|as|a|an|annual)\s+)*{_NON_BASE}\b")
@@ -83,6 +83,17 @@ _CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|,\s+|\b(?:plus|and)\b")
 _HOURS = re.compile(r"(?<![\d\-])\b([1-9]\d?(?:\.\d+)?)\s*hours?\s*(?:per|/|a)\s*week\b")
 _PART_TIME = re.compile(r"\bpart[- ]time\b")
 _FULL_TIME = re.compile(r"\bfull[- ]time\b")
+_COMPONENTS = {
+    "CTC": r"\b(?:ctc|cost to company)\b",
+    "Total compensation": r"\b(?:total compensation|total pay|ote)\b",
+    "Stock": r"\b(?:stock options?|equity|rsus?|stock grants?)\b",
+    "Bonus": r"\b(?:bonus(?:es)?|commission|incentives?)\b",
+}
+
+
+def compensation_mentions(text: str) -> list[str]:
+    snippet = normalized(text)
+    return [label for label, pattern in _COMPONENTS.items() if re.search(pattern, snippet)]
 
 
 @dataclass(frozen=True)
@@ -102,6 +113,7 @@ class PayObservation:
     reason: str | None = None
     assumed_hours: bool = False
     source: str | None = None
+    period: str | None = None
 
 
 def _currency(label: str | None, country: str) -> str | None:
@@ -262,6 +274,9 @@ def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayOb
         if matches and matches[1] in normalized(extraction.pay_quote):
             sources.append(matches[0])
     if provider := _provider_pay(posting):
+        # Structured values have no component breakdown. Do not assume a package is base pay.
+        if compensation_mentions(posting.description) and not sources:
+            return PayObservation(False, reason="base_pay_unverified", period=provider.period)
         sources.append(provider)
     if not sources:
         return PayObservation(False, reason="pay_not_verified")
@@ -282,7 +297,7 @@ def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayOb
         assert bounds is not None
         return PayObservation(
             True, item.currency, bounds[0] / 2 + bounds[1] / 2,
-            assumed_hours=assumed, source=item.source,
+            assumed_hours=assumed, source=item.source, period=item.period,
         )
     item, _, reason, _ = evaluated[0]
-    return PayObservation(True, item.currency, reason=reason, source=item.source)
+    return PayObservation(True, item.currency, reason=reason, source=item.source, period=item.period)

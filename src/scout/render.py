@@ -18,9 +18,16 @@ from .contracts import (
 )
 from .evidence import EvidenceStore, fingerprint
 from .grounding import ground
+from .metrics import employer_key
 from .policy import ADZUNA, ReportUnavailable, check_report
 from .report import brief_summary, search_coverage
-from .salary import MIN_PAY_OBSERVATIONS, PAY_LABELS, observe_pay, pay_benchmark
+from .salary import (
+    MIN_PAY_OBSERVATIONS,
+    PAY_LABELS,
+    compensation_mentions,
+    observe_pay,
+    pay_benchmark,
+)
 
 _MARKDOWN = re.compile(r"([\\\x60*_\[\]{}()#+!|~])")
 _URL_PREFIX = re.compile(r"\b(?:[a-z][a-z0-9+.-]*://|www\.)", re.IGNORECASE)
@@ -267,6 +274,13 @@ def finding_evidence(store: EvidenceStore, run_id: str, finding_id: str, *, sour
     if finding is None:
         raise ReportUnavailable("finding_not_found")
     allowed = set(finding.posting_ids)
+    notes = brief.run_notes
+    can_quote = check_report(brief, "evidence", source=source, manifest=store.manifest(run_id)).permits("quote")
+    median = next((item for item in brief.insights if item.id == "pay_median"), None)
+    cohort = set(median.posting_ids) if median else set()
+    currency = brief.scope.currency
+    if median and median.unit.endswith(" per year"):
+        currency = median.unit.removesuffix(" per year")
     postings = []
     for posting, review in store.accepted(run_id):
         if posting.posting_id not in allowed:
@@ -275,21 +289,34 @@ def finding_evidence(store: EvidenceStore, run_id: str, finding_id: str, *, sour
             "posting_id": posting.posting_id, "title": posting.title, "employer": posting.employer,
             "posted_at": posting.posted_at, "url": safe_source_url(posting.url),
         }
-        if finding_id.startswith("pay_"):
-            pay = observe_pay(posting, review, brief.scope.country)
-            row["pay"] = {
-                "disclosed": pay.disclosed, "currency": pay.currency, "annual_midpoint": pay.annual,
-                "source": pay.source, "assumed_full_time_hours": pay.assumed_hours,
-                "exclusion_reason": pay.reason,
-            }
-        elif finding_id.startswith(("skill_", "requested_skill_")):
-            skills = ground(review, posting).skills if finding_id.startswith("requested_skill_") else review.skills
-            row["verified_skills"] = [
-                {"label": item.label, "requirement": item.requirement} for item in skills
-            ]
+        row["employer_key"] = employer_key(posting.employer)
+        verified = ground(review, posting)
+        pay = observe_pay(posting, verified, brief.scope.country)
+        comparable = posting.posting_id in cohort
+        reason = pay.reason
+        if not comparable and not reason:
+            reason = "different_currency" if currency and currency != pay.currency else "outside_saved_cohort"
+        row["pay"] = {
+            "disclosed": pay.disclosed, "currency": pay.currency, "annual_midpoint": pay.annual,
+            "source": pay.source, "assumed_full_time_hours": 2080 if pay.assumed_hours else None,
+            "exclusion_reason": None if comparable else reason, "period": pay.period,
+            "comparable": comparable, "components": compensation_mentions(posting.description),
+            "quote": verified.pay_quote if can_quote and pay.source == "text" else None,
+        }
+        row["verified_skills"] = [
+            {"label": item.label, "requirement": item.requirement, "quote": item.quote if can_quote else None}
+            for item in verified.skills
+        ]
         row["reference"] = _reference(brief, finding, row).model_dump(mode="json")
         postings.append(row)
-    return {"run_id": run_id, "finding": finding.model_dump(mode="json"), "postings": postings}
+    return {
+        "run_id": run_id, "finding": finding.model_dump(mode="json"), "postings": postings,
+        "currency": currency, "captured": notes.as_of_utc, "relevant": notes.accepted_ads,
+        "duplicate_rows": (
+            notes.counts["duplicate_url_ads"] + notes.counts["duplicate_source_rows"]
+            if {"duplicate_url_ads", "duplicate_source_rows"} <= notes.counts.keys() else None
+        ),
+    }
 
 
 def write_export(path: Path, content: str) -> None:

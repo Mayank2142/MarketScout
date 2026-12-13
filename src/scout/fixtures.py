@@ -24,6 +24,12 @@ def _india_page(query: SearchQuery) -> ProviderPage:
         level, mode = divmod(slot, len(modes))
         identity = sha256(f"{role.title}:{place}:{slot}".encode()).hexdigest()[:20]
         amount = 500_000 + slot * 75_000
+        # A deliberately asymmetric synthetic pair for testing signed comparisons.
+        variant = place == "Indore" and role.title == "Data Analyst"
+        if variant:
+            amount += 100_000
+        missing = variant and slot == 17
+        salary = "" if missing else f"Salary: INR {amount:,} per year. "
         skills = role.skills if slot % 3 != 1 else role.skills[:2]
         required = ", ".join(skills[:-1]) + " and " + skills[-1]
         postings.append(Posting(
@@ -31,9 +37,9 @@ def _india_page(query: SearchQuery) -> ProviderPage:
             title=f"{levels[level]} {role.title}", locations=[place, CITIES[place], "India"],
             employer=f"Fixture Employer {slot % 5 + 1}",
             posted_at=(today - timedelta(days=slot % 14)).isoformat() + "T00:00:00Z",
-            description=(f"{modes[mode]} Salary: INR {amount:,} per year. "
+            description=(f"{modes[mode]} {salary}"
                          f"Experience with {required} is required."),
-            salary_min=amount, salary_max=amount, salary_currency="INR",
+            salary_min=None if missing else amount, salary_max=None if missing else amount, salary_currency="INR",
             salary_period="annual", salary_predicted=False,
         ))
     return ProviderPage(postings=postings, total=len(postings), returned_rows=len(postings), exhausted=True)

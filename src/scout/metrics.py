@@ -58,7 +58,7 @@ def _ratio(numerator: int, denominator: int) -> float:
     return numerator / denominator if denominator else 0.0
 
 
-def _employer(value: str | None) -> str | None:
+def employer_key(value: str | None) -> str | None:
     name = normalized(value or "").replace(",", "").strip(" .")
     return name if name and name not in _UNKNOWN_EMPLOYERS else None
 
@@ -163,7 +163,7 @@ def _pay_findings(
         if total else "Pay disclosure is unavailable because no relevant postings were observed.",
         disclosed, total, disclosure if total else None, "ratio", window, disclosure, ceiling,
         "Includes verified one-sided pay disclosures.",
-        formula_version="base-pay-v2",
+        formula_version="base-pay-v3",
     )]
     for ident, title, amount in zip(
         ("pay_q1", "pay_median", "pay_q3"),
@@ -177,7 +177,7 @@ def _pay_findings(
             _ratio(len(comparable), total), ceiling,
             "Fewer than five comparable postings support this estimate."
             if 0 < len(comparable) < MIN_PAY_OBSERVATIONS else None,
-            formula_version="base-pay-v2",
+            formula_version="base-pay-v3",
         ))
 
     counts = {
@@ -284,7 +284,7 @@ def analyse_market(
         if (day := parse_date(posting.posted_at)) is not None and day <= at
     }
     employers = {
-        posting.posting_id: name for posting, _ in rows if (name := _employer(posting.employer))
+        posting.posting_id: name for posting, _ in rows if (name := employer_key(posting.employer))
     }
     employer_counts = Counter(employers.values())
     dominant = _ratio(max(employer_counts.values(), default=0), len(employers)) > 0.5

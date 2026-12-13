@@ -22,6 +22,7 @@ from .adzuna import CURRENCIES
 from .brief_questions import QuestionAnswer
 from .compare import Comparison, compare_briefs
 from .contracts import ClaimReference, Contract, Finding, MarketBrief, PlanDecision, PublishedBrief
+from .decision import DecisionRequest, decide, decision_markdown
 from .evidence import InvalidSavedBrief, fingerprint
 from .india import CITIES, GROUPS, ROLES
 from .library import LibraryPage, list_briefs, list_needs_input
@@ -137,6 +138,10 @@ class RunView(Contract):
 
 
 class EvidencePay(Contract):
+    period: str | None
+    comparable: bool
+    components: list[str]
+    quote: str | None
     disclosed: bool
     currency: str | None
     annual_midpoint: float | None
@@ -146,11 +151,13 @@ class EvidencePay(Contract):
 
 
 class EvidenceSkill(Contract):
+    quote: str | None
     label: str
     requirement: Literal["required", "preferred", "mentioned"]
 
 
 class EvidencePosting(Contract):
+    employer_key: str | None
     reference: ClaimReference
     posting_id: str
     title: str
@@ -162,6 +169,10 @@ class EvidencePosting(Contract):
 
 
 class EvidenceResponse(Contract):
+    currency: str | None
+    captured: str
+    relevant: int
+    duplicate_rows: int | None
     run_id: str
     finding: Finding
     postings: list[EvidencePosting]
@@ -559,6 +570,28 @@ def create_app(
         item = db.get(owner, ident, body.revision)
         item.pin(body, brief(http, item.source, body.run_id))
         return db.save(owner, item)
+
+    @app.post(API + "/decision/{kind}", response_class=Response)
+    def decision(http: Request, body: DecisionRequest, kind: Literal["preview", "md", "json", "print"]) -> Response:
+        reports, public = [], []
+        for ref in body.markets:
+            store = authorized_run(http, ref.source, ref.id).store(ref.source)
+            ident = str(ref.id)
+            report = read_report(store, ident, "compare", source=ref.source)
+            manifest = store.manifest(ident)
+            check_report(report, "evidence", source=ref.source, manifest=manifest)
+            if kind != "preview":
+                check_report(report, "export", source=ref.source, manifest=manifest)
+            reports.append(report)
+            public.append(publish_brief(report, manifest=manifest))
+        memo = decide(body, reports, public)
+        headers = {}
+        if kind in {"md", "json"}:
+            headers["Content-Disposition"] = f'attachment; filename="market-decision.{kind}"'
+        return Response(
+            decision_markdown(memo) if kind == "md" else memo.model_dump_json(indent=2) + "\n",
+            media_type="text/markdown" if kind == "md" else "application/json", headers=headers,
+        )
 
     @app.get(API + "/compare")
     def compare(http: Request, left_source: Source, left_id: UUID, right_source: Source, right_id: UUID) -> Comparison:

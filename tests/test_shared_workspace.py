@@ -48,6 +48,9 @@ def test_private_project_lifecycle_and_revision_checks(tmp_path):
         _login(client, bob_key)
         assert client.get(url).json() == []
         assert client.get(path).status_code == 404
+        body = {"markets": [{"source": "fixture", "id": run_id}, {"source": "fixture", "id": str(uuid4())}]}
+        for kind in ("preview", "json", "md", "print"):
+            assert client.post("/api/v1/decision/" + kind, json=body, headers=HEADERS).status_code == 404
         assert client.patch(path, json={"revision": 3, "archived": True}, headers=HEADERS).status_code == 404
         other = client.post(url, json=data, headers=HEADERS).json()
         assert client.post(url + "/" + other["id"] + "/runs", json=link, headers=HEADERS).status_code == 404

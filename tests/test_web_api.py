@@ -25,6 +25,56 @@ CLEAR = "Data Analyst, Austin, Texas"
 AMBIGUOUS = "Engineer, Texas"
 
 
+def test_three_market_decision_parity_and_sparse_memo(tmp_path):
+    with client(tmp_path) as web:
+        def market(request):
+            path = start(web, request)
+            assert finished(web, path)["run"]["brief_available"]
+            return {"source": "fixture", "id": path.split("/")[-1]}
+
+        markets = [market(f"Data Analyst, {city}, India, INR") for city in ("Pune", "Indore")]
+        markets.append(market("Senior Data Analyst, Mumbai, India, INR, remote only"))
+        url = "/api/v1/decision/"
+        data = {"markets": markets, "question": "Where to hire?", "notes": "[link](javascript:alert)"}
+        assert web.post(url + "preview", json=data).status_code == 403
+        assert web.post(url + "md", headers=HEADERS, json={"markets": markets[:1] * 2}).status_code == 422
+        memo = web.post(url + "preview", headers=HEADERS, json=data).json()
+        for kind in ("json", "print"):
+            assert web.post(url + kind, headers=HEADERS, json=data).json() == memo
+        md = web.post(url + "md", headers=HEADERS, json=data).text
+        assert "[link](" not in md and "## Human notes" in md
+        assert len(memo["pairs"]) == 3
+        for pair in memo["pairs"]:
+            a, b = markets[pair["left"]], markets[pair["right"]]
+            direct = web.get("/api/v1/compare", params={
+                "left_source": "fixture", "right_source": "fixture", "left_id": a["id"], "right_id": b["id"],
+            }).json()
+            assert direct == pair["result"]
+            assert pair["pay_label"] in md and pair["disclosure_label"] in md
+            if pair["right"] == 1:
+                assert direct["median_difference"] == 62500, direct
+                assert direct["disclosure_difference"] == pytest.approx(-1 / 18)
+            else:
+                assert direct["blockers"] and direct["median_difference"] is None
+                assert direct["disclosure_difference"] is None
+        reverse = web.post(url + "json", headers=HEADERS, json={"markets": markets[1::-1]}).json()
+        assert reverse["pairs"][0]["result"]["median_difference"] == -62500
+        sparse = {"markets": [markets[2], market("Junior Data Analyst, Delhi, India, onsite"),
+                              market("Senior Data Analyst, Austin, Texas, remote only")]}
+        result = web.post(url + "json", headers=HEADERS, json=sparse).json()
+        assert all(item["median"] is None and item["evidence"] for item in result["markets"])
+        assert all(pair["result"]["median_difference"] is None for pair in result["pairs"])
+        assert "Insufficient sample" in web.post(url + "md", headers=HEADERS, json=sparse).text
+        trace = web.get(RUNS + "/" + markets[1]["id"] + "/evidence/observed_postings").json()
+        assert trace["currency"] == "INR" and trace["relevant"] == 18
+        assert sum(row["pay"]["comparable"] for row in trace["postings"]) == 17
+        assert any(row["verified_skills"][0]["quote"] for row in trace["postings"])
+        store = EvidenceStore(tmp_path / "search-fixtures" / "evidence.db")
+        assert store.revoke_report(markets[1]["id"])
+        for kind in ("preview", "json", "md", "print"):
+            assert web.post(url + kind, headers=HEADERS, json=data).status_code == 404
+
+
 def client(path):
     return TestClient(create_app(path, path / "site"), base_url=HOST)
 
