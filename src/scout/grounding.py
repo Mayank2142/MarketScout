@@ -12,6 +12,7 @@ CITY_ALIASES = {
 }
 
 SKILL_ALIASES = {
+    "FinOps": ("finops", "cloud cost optimization", "cloud cost optimisation", "cloud cost control"),
     "SQL": ("sql",),
     "Python": ("python",),
     "Tableau": ("tableau",),

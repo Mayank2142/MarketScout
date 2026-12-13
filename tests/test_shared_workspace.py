@@ -38,6 +38,19 @@ def test_private_project_lifecycle_and_revision_checks(tmp_path):
         path = url + "/" + board["id"]
         link = {"run_id": run_id, "revision": 1}
         assert client.post(path + "/runs", json=link, headers=HEADERS).json()["revision"] == 2
+        ask = path + "/questions"
+        question = {"run_ids": [run_id], "question": "How many postings?", "use_ai": True}
+        assert client.post(ask, json=question).status_code == 403
+        response = client.post(ask, json=question, headers=HEADERS)
+        assert response.status_code == 200 and response.json()["fallback"]
+        assert response.json()["claims"][0]["citations"][0]["reference"]["run_id"] == run_id
+        assert "no-store" in response.headers["cache-control"]
+        for invalid in ([], [run_id, run_id], [run_id] * 4):
+            assert client.post(ask, json={**question, "run_ids": invalid}, headers=HEADERS).status_code == 422
+        for invalid in (" ", "x" * 701):
+            assert client.post(ask, json={**question, "question": invalid}, headers=HEADERS).status_code == 422
+        missing = {**question, "run_ids": [run_id, str(uuid4())]}
+        assert client.post(ask, json=missing, headers=HEADERS).status_code == 404
         assert client.patch(path, json={"revision": 2, "name": "Other"}).status_code == 403
         assert client.patch(path, json={"revision": 1, "name": "Old"}, headers=HEADERS).status_code == 409
         finding = next(f for f in report["insights"] if f["posting_ids"])
@@ -48,6 +61,7 @@ def test_private_project_lifecycle_and_revision_checks(tmp_path):
         _login(client, bob_key)
         assert client.get(url).json() == []
         assert client.get(path).status_code == 404
+        assert client.post(ask, json=question, headers=HEADERS).status_code == 404
         body = {"markets": [{"source": "fixture", "id": run_id}, {"source": "fixture", "id": str(uuid4())}]}
         for kind in ("preview", "json", "md", "print"):
             assert client.post("/api/v1/decision/" + kind, json=body, headers=HEADERS).status_code == 404
@@ -63,6 +77,7 @@ def test_private_project_lifecycle_and_revision_checks(tmp_path):
         target = path + "/runs/" + run_id
         assert client.request("DELETE", target, json={"revision": 5}).status_code == 403
         assert client.request("DELETE", target, json={"revision": 5}, headers=HEADERS).json()["markets"] == []
+        assert client.post(ask, json=question, headers=HEADERS).status_code == 404
         assert client.get(run + "/brief").json() == report
 
 

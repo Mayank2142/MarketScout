@@ -29,6 +29,8 @@ from .library import LibraryPage, list_briefs, list_needs_input
 from .policy import check_origin, check_report
 from .projects import Edit, LinkRun, Market, NewProject, Pin, Project, Projects, Revision
 from .render import ReportUnavailable, finding_evidence, publish_brief, read_report, render_export
+from .retrieval.answer import Answer, Question, answer
+from .retrieval.search import Sample
 from .run_journal import RunAction, Source
 from .runtime import ProviderSetupError
 from .service import ServiceError
@@ -570,6 +572,43 @@ def create_app(
         item = db.get(owner, ident, body.revision)
         item.pin(body, brief(http, item.source, body.run_id))
         return db.save(owner, item)
+
+    @app.post(API + "/projects/{ident}/questions")
+    def ask_markets(http: Request, ident: UUID, body: Question) -> Answer:
+        db, owner = project_workspace(http)
+        board = db.get(owner, ident)
+        source = board.source
+
+        def permitted_samples() -> list[Sample]:
+            accounts, user = authenticated(http)
+            if (user or "@local") != owner:
+                raise SharedError("project_not_found", 404)
+            current = db.get(owner, ident, board.revision)
+            for run in body.run_ids:
+                current.market(run)
+                if accounts is not None and accounts.owner_of(source, str(run)) != user:
+                    raise SharedError("run_not_found", 404)
+            samples = []
+            for run in body.run_ids:
+                store = authorized_run(http, source, run).store(source)
+                key = str(run)
+                report = read_report(store, key, "answer", source=source)
+                manifest = store.manifest(key)
+                policy = check_report(report, "evidence", source=source, manifest=manifest)
+                public = publish_brief(report, manifest=manifest)
+                samples.append(Sample(owner, public, policy, store.accepted(key)))
+            return samples
+
+        samples = permitted_samples()
+
+        def recheck() -> None:
+            if permitted_samples() != samples:
+                raise SharedError("citation_changed", 409)
+
+        result = answer(body.question, samples, validate=recheck)
+        if body.use_ai:
+            result.fallback = "External inference is disabled. Only verified local evidence was used."
+        return result
 
     @app.post(API + "/decision/{kind}", response_class=Response)
     def decision(http: Request, body: DecisionRequest, kind: Literal["preview", "md", "json", "print"]) -> Response:

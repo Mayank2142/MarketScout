@@ -75,6 +75,30 @@ def test_three_market_decision_parity_and_sparse_memo(tmp_path):
             assert web.post(url + kind, headers=HEADERS, json=data).status_code == 404
 
 
+def test_project_question_rechecks_revoked_grant_before_delivery(tmp_path, monkeypatch):
+    from scout.retrieval import answer as routing
+
+    with client(tmp_path) as web:
+        run_id = finished(web, start(web, CLEAR))["run"]["run_id"]
+        base = "/api/v1/projects"
+        created = web.post(base, headers=HEADERS, json={"source": "fixture", "name": "Audit"}).json()
+        path = base + "/" + created["id"]
+        web.post(path + "/runs", headers=HEADERS, json={"run_id": run_id, "revision": 1}).raise_for_status()
+        store = EvidenceStore(tmp_path / "search-fixtures" / "evidence.db")
+        original = routing._route
+
+        def revoke(*args):
+            result = original(*args)
+            assert result.claims
+            assert store.revoke_report(run_id)
+            return result
+
+        monkeypatch.setattr(routing, "_route", revoke)
+        body = {"run_ids": [run_id], "question": "Median salary"}
+        response = web.post(path + "/questions", headers=HEADERS, json=body)
+        assert response.status_code == 404 and "claims" not in response.json()
+
+
 def client(path):
     return TestClient(create_app(path, path / "site"), base_url=HOST)
 
