@@ -8,6 +8,8 @@ Talent Market Scout turns a hiring request into a saved market brief backed by j
 
 ## What you can do
 
+- **[Track a market over time](docs/watchlists.md).** Select **Track market** on a brief or **Watchlists** on the research desk. Add a saved search from a different date to follow posting counts, supported pay and required skills. Review local alerts and see gaps or overlapping postings. Weekly scheduling is opt-in for local synthetic searches only.
+
 - **[Search multiple cities](docs/multi-market.md).** Preview a role across up to three Indian cities. Approve the plans together, follow each city in the queue, stop individual searches and compare available briefs. The cities share one attempt budget.
 
 - **Organize research in [private projects](docs/projects.md).** Open **Projects** on the research desk or use **Ctrl/⌘ K**. Pin markets and citations from saved briefs, inspect postings and compare two or three markets. **Load example project** creates two synthetic India briefs without provider credits.
@@ -100,6 +102,9 @@ Run one server process per data directory. Keep the action journal, evidence and
 ```mermaid
 flowchart TD
     Browser["React workspace"] -->|"Same-origin /api/v1"| API["FastAPI boundary"]
+    API --> Watches["Private watchlists and alerts"]
+    Watches -->|"Authorized captures"| Trends["Historical sample checks"]
+    Watches -->|"Opt-in local fixtures"| Journal
     API -->|"Commit action before HTTP 202"| Journal[("SQLite action journal")]
     Journal -->|"Claim or recover"| Worker["Fair queue with leases<br/>One active action per source"]
     API -->|"Library, findings, evidence and exports"| Evidence[("SQLite evidence and briefs")]
@@ -147,6 +152,8 @@ Open the [OpenAPI contract](http://127.0.0.1:8765/api/openapi.json) after starti
 | Start and follow a run | `POST /{source}/runs` with optional `review_search_plan`, `GET /{source}/runs/{run_id}` |
 | Preview and approve city plans | `POST /{source}/batches/preview`, `POST /{source}/batches` |
 | Inspect the account queue | `GET /{source}/queue` |
+| [Watchlists](docs/watchlists.md) | `GET/POST /watches`, `GET /watches/{id}/captures`, `PATCH/DELETE /watches/{id}` |
+| Review alerts or schedule local fixtures | `GET /alerts`, `POST /watches/{id}/review`, `POST/DELETE /watches/{id}/schedule` |
 | Continue or stop a run | `POST /{source}/runs/{run_id}/resume`, `/plan`, `/cancel`, `/recover`, `/stop` |
 | Find reports or paused runs | `GET /{source}/library` with optional `q`, `before` cursor and `view=briefs` or `view=needs_input` |
 | Read a brief or ask a question | `GET /{source}/runs/{run_id}/brief`, `POST /{source}/runs/{run_id}/questions` |
@@ -199,6 +206,8 @@ MarketScout/
 │   ├── brief_questions.py        Grounded questions about one saved brief
 │   ├── library.py                Owner-scoped list of reports and paused runs
 │   ├── projects.py               Project metadata, market links and citation digests
+│   ├── watches.py                Private watch references, reviews and fixture schedules
+│   ├── trends.py                 Longitudinal quality gates, overlap checks and alert rules
 │   ├── decision.py               Pairwise comparisons and decision memo rendering
 │   ├── shared.py                 Accounts, sessions, ownership and daily allowances
 │   └── evaluate_questions.py     Saved-brief question evaluation
