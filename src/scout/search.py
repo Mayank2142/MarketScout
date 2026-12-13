@@ -9,8 +9,8 @@ from .adzuna import safe_source_url
 from .config import Limits
 from .contracts import HiringRequest, SearchPlan, SearchQuery, ToolProposal
 from .evidence import EvidenceStore, fingerprint
-from .grounding import exclude_reason, normalized, parse_date
-from .india import alternatives_for
+from .grounding import SKILL_ALIASES, exclude_reason, normalized, parse_date
+from .india import CITY_NAMES, ROLES, alternatives_for
 from .models import ModelError, ModelResult, search_jobs
 from .ports import JobProvider, ProviderError
 from .state import ScoutState
@@ -26,6 +26,13 @@ _TITLE_VARIANTS = {
     "mechanical engineer": ("Mechanical Design Engineer", "Mechanical Engineering Specialist"),
     "software engineer": ("Software Developer", "Software Development Engineer"),
 }
+
+
+CATALOG_VERSION = fingerprint({
+    "general": _TITLE_VARIANTS,
+    "india": {alias: (role.title, role.variants, role.skills) for alias, role in ROLES.items()},
+})
+NORMALIZATION_VERSION = fingerprint({"rules": "v1", "skills": SKILL_ALIASES, "cities": CITY_NAMES})
 
 
 @dataclass(frozen=True)
@@ -216,7 +223,9 @@ class SearchWorkflow:
                 delay = detail["delay"]
         for index in range(len(attempts), MAX_PAGE_ATTEMPTS):
             call_key = f"{operation}:{index}"
-            if not self.store.begin_call(run_id, call_key, "jobs", self.limits.jobs_calls):
+            if not self.store.begin_call(
+                run_id, call_key, "jobs", self.limits.jobs_calls, query=query.model_dump(mode="json"),
+            ):
                 raise ProviderError("jobs_budget_exhausted")
             if delay:
                 self.adapters.pause(delay)

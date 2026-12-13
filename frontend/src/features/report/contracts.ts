@@ -3,8 +3,14 @@ import { countsSchema, runIdSchema, scopeSchema, searchPlanSchema, searchQuerySc
 
 const detail = z.record(z.string(), z.unknown());
 const confidence = z.enum(["High", "Medium", "Low"]);
+const claimReference = z.object({
+  source: z.enum(["fixture", "live"]), run_id: runIdSchema, finding_id: z.string(),
+  posting_id: z.nullable(z.string()), formula_version: z.string(),
+  content_digest: z.string().check(z.regex(/^[a-f0-9]{64}$/)),
+});
 
 const finding = z.object({
+  reference: z.optional(z.nullable(claimReference)),
   id: z.string(), statement: z.string(), confidence, support_count: z.number(),
   denominator: z.number(), posting_ids: z.array(z.string()), value: z.nullable(z.number()),
   unit: z.string(), window: z.string(), caveat: z.nullable(z.string()), formula_version: z.string(),
@@ -45,6 +51,10 @@ export const marketBriefSchema = z.object({
     qualification: z.optional(z.nullable(z.string())),
   }),
   run_notes: z.object({
+    versions: z.optional(z.object({
+      catalog: z.string(), normalization: z.string(), data_policy: z.string(), formula: z.string(),
+      prompts: z.nullable(z.record(z.string(), z.string())), unknown_before_resume: z.array(z.string()),
+    })),
     provider: z.string(), as_of_utc: z.string(), retrieved_pages: z.number(), accepted_ads: z.number(),
     analysed_ads: z.number(), searches: z.array(searchReceipt),
     exchanges: z.array(z.object({
@@ -70,6 +80,7 @@ export const comparisonSchema = z.object({
 });
 
 const posting = z.object({
+  reference: z.optional(claimReference),
   posting_id: z.string(), title: z.string(), employer: z.nullable(z.string()),
   posted_at: z.nullable(z.string()), url: z.nullable(z.string()),
   pay: z.nullable(z.object({

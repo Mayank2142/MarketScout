@@ -49,6 +49,8 @@ export default function Library() {
   const [selected, setSelected] = useState<Selection[]>([]);
   const library = useInfiniteQuery({
     queryKey: ["library", source, view, query],
+    gcTime: 0,
+    refetchInterval: 30_000,
     queryFn: ({ pageParam, signal }) => listBriefs(source, view, query, pageParam, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor ?? undefined,

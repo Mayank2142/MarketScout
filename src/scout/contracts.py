@@ -179,6 +179,15 @@ class QuestionSelection(Contract):
 Confidence = Literal["High", "Medium", "Low"]
 
 
+class ClaimReference(Contract):
+    source: Literal["fixture", "live"]
+    run_id: str
+    finding_id: str
+    posting_id: str | None = None
+    formula_version: str
+    content_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class Finding(Contract):
     id: str
     statement: str
@@ -190,7 +199,8 @@ class Finding(Contract):
     unit: str
     window: str
     caveat: str | None = None
-    formula_version: str = "v1"
+    formula_version: str = "unknown"
+    reference: ClaimReference | None = None
 
 
 class PayBand(Contract):
@@ -247,7 +257,19 @@ class SearchCoverage(Contract):
     shortfall: str | None = None
 
 
+class RunVersions(Contract):
+    """Unrecorded versions in older reports are never filled from current settings."""
+
+    catalog: str = "unknown"
+    normalization: str = "unknown"
+    data_policy: str = "unknown"
+    formula: str = "unknown"
+    prompts: dict[str, str] | None = None
+    unknown_before_resume: list[str] = Field(default_factory=list)
+
+
 class RunNotes(Contract):
+    versions: RunVersions = Field(default_factory=RunVersions)
     provider: str
     as_of_utc: str
     retrieved_pages: int

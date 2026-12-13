@@ -10,6 +10,7 @@ from .config import Limits, Settings
 from .fixtures import FixtureJobs, fixture_review
 from .graph import fixture_intake
 from .models import ChatModels
+from .policy import ADZUNA, model_transfer_allowed
 from .search import SearchAdapters, fixture_select
 from .service import RunService
 
@@ -49,6 +50,11 @@ def open_runtime(
                 settings = Settings.from_env()
             except ValueError as error:
                 raise ProviderSetupError("configuration_required", str(error)) from None
+            if search and report and not model_transfer_allowed(ADZUNA):
+                raise ProviderSetupError(
+                    "model_transfer_not_permitted",
+                    "Full live reports require clearance for sending provider evidence to the model.",
+                )
             try:
                 chat = ChatModels(settings)
             except (TypeError, ValueError):

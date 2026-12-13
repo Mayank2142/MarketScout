@@ -6,7 +6,8 @@ import { runViewSchema, type PlanDecision } from "./contracts";
 export const runQuery = (source: Source, id: string) => queryOptions({
   queryKey: ["run", source, id],
   queryFn: ({ signal }) => scoutJson(apiRun(source, id), runViewSchema, { signal }),
-  refetchInterval: (query) => query.state.data?.activity.active ? 650 : false,
+  gcTime: 0,
+  refetchInterval: (query) => query.state.data?.activity.active ? 650 : 30_000,
 });
 
 export const runActions = {

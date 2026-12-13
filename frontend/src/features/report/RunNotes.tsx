@@ -42,6 +42,17 @@ export function RunNotes({ notes, currency }: { notes: MarketBrief["run_notes"];
       <ul className="limitations">{notes.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
     </section>
     <div className="notes-details">
+      {notes.versions && <details className="note-detail">
+        <summary>Evidence versions <ChevronDown size={15} aria-hidden="true" /></summary>
+        <dl className="definition-list">
+          <div><dt>Data policy</dt><dd>{notes.versions.data_policy}</dd></div>
+          <div><dt>Formula set</dt><dd>{notes.versions.formula}</dd></div>
+          <div><dt>Title catalog</dt><dd className="mono">{notes.versions.catalog.slice(0, 12)}</dd></div>
+          <div><dt>Normalization</dt><dd className="mono">{notes.versions.normalization.slice(0, 12)}</dd></div>
+        </dl>
+        <p>Full version identifiers are in the JSON export.</p>
+        {notes.versions.unknown_before_resume.length > 0 && <p>Some versions were first recorded at resume.</p>}
+      </details>}
       {notes.search_plan && <details className="note-detail">
         <summary>Search-plan approval <ChevronDown size={15} aria-hidden="true" /></summary>
         <dl className="definition-list">

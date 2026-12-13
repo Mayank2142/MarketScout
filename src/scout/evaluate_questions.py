@@ -62,7 +62,7 @@ def score_case(case: Case, answer: QuestionAnswer, *, live: bool) -> str:
 
 
 def _evaluate(cases: list[Case] | tuple[Case, ...], reports: dict[str, MarketBrief], *, live: bool) -> dict:
-    assistant = BriefAssistant()
+    assistant = BriefAssistant(evaluate_synthetic=live)
     model_calls = 0
 
     def count_call() -> bool:
@@ -106,10 +106,6 @@ def evaluate_holdout(path: Path, *, live: bool = False) -> dict:
     suite = Holdout.model_validate_json(path.read_bytes())
     if not all(brief.run_notes.fixture for brief in suite.briefs.values()):
         raise ValueError("Holdout briefs must be synthetic fixture data.")
-    if live:
-        # The production UI keeps fixture runs offline. Only this benchmark opts in.
-        for brief in suite.briefs.values():
-            brief.run_notes.fixture = False
     return {
         "suite": "synthetic holdout", "version": suite.version,
         **_evaluate(suite.cases, suite.briefs, live=live),

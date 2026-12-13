@@ -17,6 +17,7 @@ from .brief_questions import BriefAssistant
 from .config import Settings
 from .contracts import Contract, PlanDecision
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
+from .policy import ADZUNA, model_transfer_allowed
 from .run_journal import Admission, Operation, RunAction, RunJournal, RunKey, Source
 from .runtime import Runtime, open_runtime
 from .service import RunService, ServiceError
@@ -115,6 +116,8 @@ class WebRuntime:
         return store
 
     def live_configured(self) -> bool:
+        if not model_transfer_allowed(ADZUNA):
+            return False
         with self._resources_lock:
             if "live" in self._runtimes:
                 return True

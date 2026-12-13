@@ -34,7 +34,7 @@ SCOPE = HiringRequest(role="Data Analyst", location="Austin, Texas", country="us
 
 
 class Jobs:
-    name = "Tests"
+    name = "FixtureJobs"
 
     def __init__(self, handler):
         self.handler = handler
@@ -338,11 +338,14 @@ def test_201_postings_use_multiple_batches_and_match_canonical_calculation(tmp_p
                 report.scope, list(reversed(service.store.accepted(snapshot.run_id))),
                 at=parse_date(report.run_notes.as_of_utc), window_days=30, incomplete=False,
             )
-            assert evaluated.findings == report.insights
+            assert all(item.reference and item.reference.run_id == snapshot.run_id for item in report.insights)
+            # Separate runs have distinct reference identities, even with identical evidence.
+            findings = [item.model_copy(update={"reference": None}) for item in report.insights]
+            assert evaluated.findings == findings
             assert evaluated.recommendations == report.recommendations
             assert evaluated.outlook == service.brief(snapshot.run_id).hiring_outlook
             assert report.hiring_outlook.qualification == f"{evaluated.outlook.confidence} confidence"
-            reports.append((report.insights, report.recommendations, report.run_notes.usage))
+            reports.append((findings, report.recommendations, report.run_notes.usage))
         assert calls == [25] * 8 + [1]
     assert reports[0] == reports[1]
 
@@ -579,6 +582,12 @@ def test_saved_exports_and_evidence_are_read_only_and_sanitize_links(tmp_path, c
     out = tmp_path / "brief.md"
     assert cli.main([
         "--live", "--data-dir", str(tmp_path), "export", snapshot.run_id, "--format", "md",
+        "--output", str(out),
+    ]) == 2
+    assert json.loads(capsys.readouterr().out)["error_code"] == "run_not_found"
+    assert not out.exists()
+    assert cli.main([
+        "--fixture-search", "--data-dir", str(tmp_path), "export", snapshot.run_id, "--format", "md",
         "--output", str(out),
     ]) == 0
     assert out.read_text(encoding="utf-8") == markdown

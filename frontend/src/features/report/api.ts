@@ -7,15 +7,16 @@ import { briefKey, type BriefRef } from "./library";
 export const briefQuery = (source: Source, id: string) => queryOptions({
   queryKey: ["brief", source, id],
   queryFn: ({ signal }) => scoutJson(apiRun(source, id) + "/brief", marketBriefSchema, { signal }),
-  staleTime: Infinity,
+  gcTime: 0,
 });
 
 export const comparisonQuery = (left: BriefRef, right: BriefRef) => queryOptions({
   queryKey: ["comparison", briefKey(left), briefKey(right)],
+  refetchInterval: 30_000,
   queryFn: ({ signal }) => scoutJson("/compare?" + new URLSearchParams({
     left_source: left.source, left_id: left.id, right_source: right.source, right_id: right.id,
   }), comparisonSchema, { signal }),
-  staleTime: Infinity,
+  gcTime: 0,
 });
 
 export const evidenceQuery = (source: Source, id: string, findingId: string) => queryOptions({
@@ -23,7 +24,7 @@ export const evidenceQuery = (source: Source, id: string, findingId: string) => 
   queryFn: ({ signal }) => scoutJson(
     apiRun(source, id) + "/evidence/" + encodeURIComponent(findingId), evidenceSchema, { signal },
   ),
-  staleTime: Infinity,
+  gcTime: 0,
 });
 
 export function downloadBrief(source: Source, id: string, format: "md" | "json") {

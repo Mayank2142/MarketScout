@@ -387,9 +387,12 @@ def build_graph(
         return "plan_search" if state.get("approved_plan") else "intake"
 
     def plan_search(state: ScoutState) -> dict:
+        plan = state.get("approved_plan")
+        if plan is None and search_adapters is not None:
+            plan = propose_search(HiringRequest.model_validate(state["scope"]), limits.target).model_dump(mode="json")
         return {
             "status": "ready_to_search", "stage": "plan_search",
-            "as_of_utc": store.freeze_cutoff(state["run_id"]),
+            "as_of_utc": store.freeze_cutoff(state["run_id"], approved_plan=plan),
             "search_round": 0, "pending_tool_calls": [], "tool_repair_count": 0,
             "tool_repair_feedback": None, "questions": [], "search_rounds_attempted": [],
         }

@@ -80,6 +80,34 @@ def test_shared_accounts_isolate_runs_and_disable_live_access_by_default(tmp_pat
         assert alice.get(own_path + "/brief").status_code == 401
 
 
+def test_revoke_during_answer_blocks_delivery_and_every_subsequent_read(tmp_path, monkeypatch):
+    accounts = Accounts(tmp_path / "shared" / "accounts.db")
+    key = accounts.issue_key("reader")
+    app = create_app(tmp_path, shared=SharedConfig(ORIGIN))
+    ident = str(uuid4())
+    path = RUNS + "/" + ident
+    with TestClient(app, base_url=ORIGIN) as web:
+        _login(web, key)
+        assert web.post(RUNS, json={"request": REQUEST, "run_id": ident}, headers=HEADERS).status_code == 202
+        assert _wait(web, path)["status"] == "complete"
+        assert web.get(path + "/brief").headers["cache-control"] == "no-store"
+        assistant = app.state.scout.assistant
+        original = assistant.answer
+
+        def revoke(*args, **kwargs):
+            answer = original(*args, **kwargs)
+            accounts.revoke_account("reader")
+            return answer
+
+        monkeypatch.setattr(assistant, "answer", revoke)
+        response = web.post(path + "/questions", json={"question": "Pay"}, headers=HEADERS)
+        assert response.status_code == 401 and "finding_ids" not in response.text
+        compare = f"/api/v1/compare?left_source=fixture&left_id={ident}&right_source=fixture&right_id={ident}"
+        for url in (LIBRARY, LIBRARY + "?view=needs_input", compare, path, path + "/brief",
+                    path + "/export/md", path + "/export/json", path + "/evidence/pay_median"):
+            assert web.get(url).status_code == 401
+
+
 def test_preferences_survive_restart_are_isolated_and_pin_each_run(tmp_path):
     accounts = Accounts(tmp_path / "shared" / "accounts.db")
     key_a, key_b = (accounts.issue_key(user) for user in ("alice", "bob"))

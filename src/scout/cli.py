@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from .contracts import ApprovePlan, EditPlanScope, RevisePlanScope
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
-from .render import ReportUnavailable, finding_evidence, render_export, write_export
+from .render import ReportUnavailable, finding_evidence, read_report, render_export, write_export
 from .runtime import ProviderSetupError, open_runtime
 from .sample import write_sample
 from .service import ServiceError
@@ -29,8 +29,14 @@ def _read_report(args, directory: Path) -> int:
         if not path.is_file():
             raise ReportUnavailable("brief_not_available")
         store = EvidenceStore(path)
-        if args.command == "evidence":
-            print(json.dumps(finding_evidence(store, args.run_id, args.finding), indent=2))
+        source = "live" if args.live or args.live_intake else "fixture"
+        if args.command == "revoke-report":
+            read_report(store, args.run_id, "read", source=source)
+            if not store.revoke_report(args.run_id):
+                raise ReportUnavailable("brief_not_available")
+            print(json.dumps({"run_id": args.run_id, "revoked": True}))
+        elif args.command == "evidence":
+            print(json.dumps(finding_evidence(store, args.run_id, args.finding, source=source), indent=2))
         elif args.command == "sample":
             receipt = write_sample(
                 store, args.run_id, request=args.request, journey=args.journey,
@@ -38,7 +44,7 @@ def _read_report(args, directory: Path) -> int:
             )
             print(json.dumps(receipt, indent=2))
         else:
-            report = render_export(store, args.run_id, args.format)
+            report = render_export(store, args.run_id, args.format, source=source)
             if args.output is None:
                 print(report, end="")
             else:
@@ -106,6 +112,8 @@ def main(argv: list[str] | None = None) -> int:
     evidence = commands.add_parser("evidence")
     evidence.add_argument("run_id")
     evidence.add_argument("--finding", required=True)
+    revoke = commands.add_parser("revoke-report", help="Block access to a saved report. Preserve local audit data.")
+    revoke.add_argument("run_id")
     sample = commands.add_parser("sample", help="Verify and package a saved run.")
     sample.add_argument("run_id")
     sample.add_argument("--request", required=True, help="The original hiring request.")
@@ -116,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     paid = args.live or args.live_intake
     fixture_path = "data/search-fixtures" if args.fixture_search else "data/fixtures"
     directory = args.data_dir or Path("data" if paid else fixture_path)
-    if args.command in {"export", "evidence", "sample"}:
+    if args.command in {"export", "evidence", "sample", "revoke-report"}:
         return _read_report(args, directory)
     try:
         with open_runtime(

@@ -8,6 +8,7 @@ from .contracts import (
     MarketBrief,
     PayBand,
     RunNotes,
+    RunVersions,
     SearchCoverage,
     SearchPlanReview,
 )
@@ -167,6 +168,14 @@ class ReportWorkflow:
             recommendations=market.recommendations,
             hiring_outlook=market.outlook,
             run_notes=RunNotes(
+                versions=RunVersions(
+                    catalog=manifest.get("catalog_version", "unknown"),
+                    normalization=manifest.get("normalization_version", "unknown"),
+                    data_policy=manifest.get("policy_version", "unknown"),
+                    formula=manifest.get("formula_version", "unknown"),
+                    prompts=manifest.get("prompt_versions"),
+                    unknown_before_resume=manifest.get("unknown_before_resume", []),
+                ),
                 provider=provider, as_of_utc=state["as_of_utc"],
                 retrieved_pages=len(pages), accepted_ads=len(rows),
                 analysed_ads=self.store.reviewed_count(run_id), searches=search_receipts(pages),

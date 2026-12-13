@@ -17,7 +17,7 @@ const questions = [
 ] as const;
 
 const fallbackMessages = {
-  unavailable: "OpenAI is unavailable. Showing results from the saved brief.",
+  unavailable: "AI selection is unavailable or disabled. Showing results from the saved brief.",
   busy: "Another AI question is in progress. Showing results from the saved brief.",
   limit: "The AI question limit was reached. Questions can still use the saved brief.",
 };

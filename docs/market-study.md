@@ -18,6 +18,8 @@ Each request starts with the default 30-day window and no seniority or work-mode
 
 ## Capture and read results locally
 
+New captures use full live review. They require the [model transfer permission](evidence-and-permissions.md) in addition to credentials. Existing saved results can still be read without that permission.
+
 The runner caps each wave at 24 Adzuna attempts and 42 OpenAI attempts. It pins the configured model after the baseline and leaves existing weekly data intact when re-run. Keep the data directory and aggregate results on the local workstation. Provider credentials and raw observations are stored outside the public repository.
 
 ```sh

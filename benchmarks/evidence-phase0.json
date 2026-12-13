@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "source": "fixture",
+  "cases": [
+    {
+      "id": "supported",
+      "request": "Data Analyst, Denver, Colorado",
+      "expected": ["complete", "supported", 20, 20],
+      "skills": ["Python", "SQL", "Tableau"]
+    },
+    {
+      "id": "directional",
+      "request": "Data Analyst, Austin, Texas",
+      "expected": ["complete", "directional", 6, 6],
+      "skills": ["SQL"]
+    },
+    {
+      "id": "insufficient",
+      "request": "Senior Data Analyst, Austin, Texas, remote only, past 14 days",
+      "expected": ["complete", "insufficient", 1, 1]
+    },
+    {
+      "id": "partial",
+      "request": "Data Analyst, Denver, Colorado",
+      "jobs_calls": 1,
+      "expected": ["partial", "directional", 20, 20]
+    },
+    {
+      "id": "verified_empty",
+      "request": "Data Analyst, Austin, Texas",
+      "rows": "empty",
+      "expected": ["complete", "insufficient", 0, 0]
+    },
+    {
+      "id": "provider_failure",
+      "request": "Data Analyst, Austin, Texas",
+      "rows": "fail",
+      "expected": ["failed", null, null, null]
+    },
+    {
+      "id": "aliases_and_distinct_skills",
+      "request": "Finance Analyst, Bombay, India, INR",
+      "expected": ["complete", "supported", 18, 18],
+      "skills": ["Financial Modeling", "Forecasting", "Microsoft Excel"],
+      "scope": ["Financial Analyst", "Mumbai"]
+    },
+    {
+      "id": "uneven_coverage",
+      "request": "Data Analyst, Denver, Colorado",
+      "rows": "sparse",
+      "expected": ["complete", "directional", 5, 20]
+    },
+    {
+      "id": "contradiction",
+      "request": "Data Analyst, Austin, Texas",
+      "rows": "conflict",
+      "expected": ["complete", "directional", 6, 6],
+      "skills": ["SQL"],
+      "excluded_skills": ["Python"]
+    },
+    {
+      "id": "stale",
+      "request": "Data Analyst, Austin, Texas",
+      "rows": "stale",
+      "expected": ["complete", "insufficient", 0, 0]
+    }
+  ],
+  "comparisons": [
+    ["supported", "partial", "Incomplete search or review coverage"],
+    ["supported", "aliases_and_distinct_skills", "Different role, seniority, or work-mode filters"],
+    ["supported", "insufficient", "Insufficient comparable pay observations"]
+  ]
+}

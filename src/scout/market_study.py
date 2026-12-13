@@ -13,7 +13,7 @@ from .config import Limits, ModelSettings
 from .contracts import MarketBrief
 from .evidence import EvidenceStore
 from .grounding import normalized, parse_date
-from .render import write_export
+from .render import publish_brief, write_export
 from .runtime import open_runtime
 from .salary import pay_benchmark
 from .service import ServiceError
@@ -62,6 +62,7 @@ def _results(directory: Path) -> dict:
             brief = store.brief(run_id)
             case = {**status, "pay": None, "stop_reason": None}
             if brief and not brief.run_notes.fixture and _scope_matches(brief, role, market):
+                brief = publish_brief(brief, manifest=store.manifest(run_id))
                 pay = pay_benchmark(brief)
                 case.update(
                     pay=pay.model_dump(mode="json"), stop_reason=brief.run_notes.search_stop_reason,

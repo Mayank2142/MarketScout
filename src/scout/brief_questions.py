@@ -14,7 +14,9 @@ from .config import ModelSettings
 from .contracts import Contract, Finding, MarketBrief, QuestionSelection
 from .market_scope import MarketScope
 from .models import ChatModels, ModelError
-from .salary import PAY_DISTRIBUTION_IDS, pay_benchmark
+from .policy import check_report, model_transfer_allowed
+from .render import publish_brief
+from .salary import PAY_DISTRIBUTION_IDS
 
 _LOG = logging.getLogger(__name__)
 _MODEL_CALLS_PER_HOUR = 10
@@ -67,13 +69,8 @@ def _saved_selection(brief: MarketBrief, question: str) -> list[str]:
 
 
 def _answerable_findings(brief: MarketBrief) -> list[Finding]:
-    benchmark = pay_benchmark(brief)
-    return [
-        item for item in brief.insights
-        if item.id not in PAY_DISTRIBUTION_IDS
-        or (benchmark.status != "insufficient" and item.value is not None
-            and item.support_count == benchmark.observations and item.denominator == benchmark.eligible)
-    ]
+    return [item for item in publish_brief(brief).insights
+            if item.id not in PAY_DISTRIBUTION_IDS or item.value is not None]
 
 
 def _model_catalogue(brief: MarketBrief) -> list[dict]:
@@ -81,14 +78,15 @@ def _model_catalogue(brief: MarketBrief) -> list[dict]:
         {
             "id": item.id, "statement": item.statement[:350], "confidence": item.confidence,
             "support_count": item.support_count, "denominator": item.denominator,
-            "window": item.window[:120], "caveat": (item.caveat or "")[:250],
+            "window": item.window[:120], "unit": item.unit[:80], "caveat": (item.caveat or "")[:250],
         }
         for item in _answerable_findings(brief)[:_CATALOGUE_LIMIT]
     ]
 
 
 class BriefAssistant:
-    def __init__(self):
+    def __init__(self, *, evaluate_synthetic: bool = False):
+        self._evaluate_synthetic = evaluate_synthetic
         self._model: ChatModels | None = None
         self._slot = Lock()
         self._attempts: deque[float] = deque()
@@ -102,8 +100,15 @@ class BriefAssistant:
         market = MarketScope(brief.scope)
         if market.rejects(question):
             return QuestionAnswer(finding_ids=[], guard="market")
+        policy = check_report(brief, "answer")
         saved = QuestionAnswer(finding_ids=_saved_selection(brief, market.unqualified_question(question)))
-        if not use_ai or brief.run_notes.fixture:
+        benchmark_only = (
+            self._evaluate_synthetic and brief.run_notes.fixture and brief.run_notes.provider == "Synthetic holdout"
+        )
+        if not use_ai or (brief.run_notes.fixture and not benchmark_only):
+            return saved
+        if not benchmark_only and not model_transfer_allowed(policy):
+            saved.fallback = "unavailable"
             return saved
         catalogue = _model_catalogue(brief)
         if not catalogue:
@@ -132,7 +137,7 @@ class BriefAssistant:
                     "currency": brief.scope.currency, "as_of_utc": brief.run_notes.as_of_utc,
                 },
                 "report_status": brief.status,
-                "salary_band_available": pay_benchmark(brief).status != "insufficient",
+                "salary_band_available": any(item["id"] == "pay_median" for item in catalogue),
                 "findings": catalogue,
             })
             selection = QuestionSelection.model_validate(result.payload)

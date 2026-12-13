@@ -6,9 +6,19 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .adzuna import safe_source_url
-from .contracts import MarketBrief, PublishedBrief, RunNotes, ScopeRevision, SearchPlan
-from .evidence import EvidenceStore
+from .contracts import (
+    AdzunaAttribution,
+    ClaimReference,
+    Finding,
+    MarketBrief,
+    PublishedBrief,
+    RunNotes,
+    ScopeRevision,
+    SearchPlan,
+)
+from .evidence import EvidenceStore, fingerprint
 from .grounding import ground
+from .policy import ADZUNA, ReportUnavailable, check_report
 from .report import brief_summary, search_coverage
 from .salary import MIN_PAY_OBSERVATIONS, PAY_LABELS, observe_pay, pay_benchmark
 
@@ -19,10 +29,6 @@ _SECTIONS = (
     ("Compensation", ("pay_",)),
     ("Skills", ("skill_", "requested_skill_")),
 )
-
-
-class ReportUnavailable(ValueError):
-    """A safe export or evidence error."""
 
 
 def escape_markdown(value) -> str:
@@ -40,11 +46,30 @@ def escape_markdown(value) -> str:
     return _MARKDOWN.sub(lambda char: "\\" + char.group(0), plain)
 
 
-def _report(store: EvidenceStore, run_id: str) -> MarketBrief:
+def read_report(
+    store: EvidenceStore, run_id: str, action: str, *, source: str | None = None,
+) -> MarketBrief:
     brief = store.brief(run_id)
     if brief is None:
         raise ReportUnavailable("brief_not_available")
+    check_report(brief, action, source=source, manifest=store.manifest(run_id))
     return brief
+
+
+def _reference(brief: MarketBrief, finding: Finding, posting: dict | None = None) -> ClaimReference:
+    # Only hash the visible projection. Never expose a brute-forceable digest of withheld pay.
+    notes = brief.run_notes
+    source = "fixture" if notes.fixture else "live"
+    content = {
+        "source": source, "provider": notes.provider, "run_id": brief.run_id,
+        "scope": brief.scope.model_dump(), "captured": notes.as_of_utc,
+        "finding": finding.model_dump(exclude={"reference"}), "posting": posting,
+    }
+    return ClaimReference(
+        source=source, run_id=brief.run_id, finding_id=finding.id,
+        posting_id=posting["posting_id"] if posting else None,
+        formula_version=finding.formula_version, content_digest=fingerprint(content),
+    )
 
 
 def source_markdown(notes: RunNotes) -> str:
@@ -73,13 +98,15 @@ def describe_scope_revision(revision: ScopeRevision) -> str:
 
 def publish_brief(brief: MarketBrief, *, manifest: dict | None = None) -> PublishedBrief:
     """Build the public view while preserving raw audit findings in the store."""
+    policy = check_report(brief, "read", manifest=manifest)
+    if len({item.id for item in brief.insights}) != len(brief.insights):
+        raise ReportUnavailable("invalid_saved_brief")
     benchmark = pay_benchmark(brief)
     band = brief.recommendations.salary_band if benchmark.status != "insufficient" else None
     findings = []
     for finding in brief.insights:
         if finding.id in PAY_LABELS:
-            if (benchmark.status == "insufficient" or finding.value is None
-                    or finding.support_count != benchmark.observations or finding.denominator != benchmark.eligible):
+            if benchmark.status == "insufficient":
                 finding = finding.model_copy(update={
                     "value": None,
                     "statement": f"{PAY_LABELS[finding.id]} · Insufficient sample",
@@ -89,7 +116,7 @@ def publish_brief(brief: MarketBrief, *, manifest: dict | None = None) -> Publis
                 finding = finding.model_copy(update={
                     "caveat": "Directional estimate." + (f" {finding.caveat}" if finding.caveat else ""),
                 })
-        findings.append(finding)
+        findings.append(finding.model_copy(update={"reference": _reference(brief, finding)}))
     fields = brief.model_dump(exclude={"pay_benchmark"})
     fields["summary"] = brief_summary(
         brief.scope, benchmark.eligible, band, brief.status == "partial",
@@ -99,19 +126,29 @@ def publish_brief(brief: MarketBrief, *, manifest: dict | None = None) -> Publis
     coverage = notes.search_coverage or search_coverage(brief.scope, notes, manifest or {})
     outlook = brief.hiring_outlook
     qualifier = "" if outlook.assessed else "Provisional · "
-    recommendations = brief.recommendations.model_copy(update={"salary_band": band})
+    recommendations = brief.recommendations.model_copy(update={
+        "salary_band": band,
+        "salary_note": (
+            "The suggested range uses the middle half of comparable advertised pay." if band
+            else "A suggested salary range needs at least five comparable postings in one currency."
+        ),
+    })
     if recommendations.version == "v1":
         # Historical recommendations used all mentions. Their original findings retain that evidence.
         recommendations = recommendations.model_copy(update={"skills": []})
     return PublishedBrief(**{
         **fields, "insights": findings, "pay_benchmark": benchmark,
         "recommendations": recommendations,
-        "run_notes": notes.model_copy(update={"search_coverage": coverage}),
+        "run_notes": notes.model_copy(update={
+            "search_coverage": coverage,
+            "source_attribution": AdzunaAttribution() if policy is ADZUNA else None,
+        }),
         "hiring_outlook": outlook.model_copy(update={"qualification": f"{qualifier}{outlook.confidence} confidence"}),
     })
 
 
 def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
+    check_report(saved, "export", manifest=manifest)
     brief = publish_brief(saved, manifest=manifest)
     notes = brief.run_notes
     lines = ["# Talent market brief", ""]
@@ -175,6 +212,8 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
     lines.extend([
         "", "## Run notes", "",
         f"- **Source** {source_markdown(notes)}",
+        f"- **Data policy** {escape_markdown(notes.versions.data_policy)}",
+        f"- **Formula set** {escape_markdown(notes.versions.formula)}",
         f"- Reviewed {notes.analysed_ads} postings and accepted {notes.accepted_ads}.",
         f"- Retrieved {notes.retrieved_pages} pages.",
     ])
@@ -212,8 +251,8 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_export(store: EvidenceStore, run_id: str, format_name: str) -> str:
-    brief = _report(store, run_id)
+def render_export(store: EvidenceStore, run_id: str, format_name: str, *, source: str | None = None) -> str:
+    brief = read_report(store, run_id, "export", source=source)
     manifest = store.manifest(run_id)
     if format_name == "json":
         return publish_brief(brief, manifest=manifest).model_dump_json(indent=2) + "\n"
@@ -222,8 +261,8 @@ def render_export(store: EvidenceStore, run_id: str, format_name: str) -> str:
     raise ReportUnavailable("invalid_export_format")
 
 
-def finding_evidence(store: EvidenceStore, run_id: str, finding_id: str) -> dict:
-    brief = _report(store, run_id)
+def finding_evidence(store: EvidenceStore, run_id: str, finding_id: str, *, source: str | None = None) -> dict:
+    brief = publish_brief(read_report(store, run_id, "evidence", source=source), manifest=store.manifest(run_id))
     finding = next((item for item in brief.insights if item.id == finding_id), None)
     if finding is None:
         raise ReportUnavailable("finding_not_found")
@@ -248,9 +287,9 @@ def finding_evidence(store: EvidenceStore, run_id: str, finding_id: str) -> dict
             row["verified_skills"] = [
                 {"label": item.label, "requirement": item.requirement} for item in skills
             ]
+        row["reference"] = _reference(brief, finding, row).model_dump(mode="json")
         postings.append(row)
-    view = next(item for item in publish_brief(brief).insights if item.id == finding_id)
-    return {"run_id": run_id, "finding": view.model_dump(mode="json"), "postings": postings}
+    return {"run_id": run_id, "finding": finding.model_dump(mode="json"), "postings": postings}
 
 
 def write_export(path: Path, content: str) -> None:

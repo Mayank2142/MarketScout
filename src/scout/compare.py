@@ -2,6 +2,8 @@
 
 from .contracts import Contract, MarketBrief
 from .grounding import normalized, parse_date
+from .policy import check_report
+from .render import publish_brief
 from .salary import MIN_COMPARISON_OBSERVATIONS, pay_benchmark
 
 
@@ -26,6 +28,11 @@ def _search_shape(brief: MarketBrief) -> set[tuple[str, int]]:
 
 
 def compare_briefs(left: MarketBrief, right: MarketBrief, *, same_source: bool = True) -> Comparison:
+    check_report(left, "compare")
+    check_report(right, "compare")
+    # A conflicting currency invalidates the band during publication. Keep the reason.
+    band_a, band_b = left.recommendations.salary_band, right.recommendations.salary_band
+    left, right = publish_brief(left), publish_brief(right)
     blockers: list[str] = []
     a, b = left.run_notes, right.run_notes
     if not same_source or a.fixture != b.fixture or normalized(a.provider) != normalized(b.provider):
@@ -55,11 +62,10 @@ def compare_briefs(left: MarketBrief, right: MarketBrief, *, same_source: bool =
         blockers.append("Different executed title variants or variant windows")
 
     pay_a, pay_b = pay_benchmark(left), pay_benchmark(right)
-    band_a, band_b = left.recommendations.salary_band, right.recommendations.salary_band
     pay_blockers: list[str] = []
     if band_a and band_b and band_a.currency != band_b.currency:
         pay_blockers.append("Different pay currencies")
-    if "insufficient" in (pay_a.status, pay_b.status):
+    elif "insufficient" in (pay_a.status, pay_b.status):
         pay_blockers.append("Insufficient comparable pay observations")
     if "directional" in (pay_a.status, pay_b.status):
         pay_blockers.append(
@@ -70,7 +76,9 @@ def compare_briefs(left: MarketBrief, right: MarketBrief, *, same_source: bool =
     by_id_a = {item.id: item for item in left.insights}
     by_id_b = {item.id: item for item in right.insights}
     median_a, median_b = by_id_a.get("pay_median"), by_id_b.get("pay_median")
-    if median_a and median_b and median_a.formula_version != median_b.formula_version:
+    if median_a and median_b and (
+        median_a.formula_version == "unknown" or median_a.formula_version != median_b.formula_version
+    ):
         pay_blockers.append("Different pay calculation versions")
 
     disclosure_a, disclosure_b = by_id_a.get("pay_disclosure"), by_id_b.get("pay_disclosure")
@@ -78,7 +86,9 @@ def compare_briefs(left: MarketBrief, right: MarketBrief, *, same_source: bool =
     if any(item is None or item.value is None or item.denominator < MIN_COMPARISON_OBSERVATIONS
            for item in (disclosure_a, disclosure_b)):
         disclosure_blockers.append("Disclosure differences require at least 15 eligible postings in each brief")
-    if disclosure_a and disclosure_b and disclosure_a.formula_version != disclosure_b.formula_version:
+    if disclosure_a and disclosure_b and (
+        disclosure_a.formula_version == "unknown" or disclosure_a.formula_version != disclosure_b.formula_version
+    ):
         disclosure_blockers.append("Different disclosure calculation versions")
 
     median = disclosure = None

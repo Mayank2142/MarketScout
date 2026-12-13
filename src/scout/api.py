@@ -21,11 +21,12 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .adzuna import CURRENCIES
 from .brief_questions import QuestionAnswer
 from .compare import Comparison, compare_briefs
-from .contracts import Contract, Finding, MarketBrief, PlanDecision, PublishedBrief
+from .contracts import ClaimReference, Contract, Finding, MarketBrief, PlanDecision, PublishedBrief
 from .evidence import InvalidSavedBrief, fingerprint
 from .india import CITIES, GROUPS, ROLES
 from .library import LibraryPage, list_briefs, list_needs_input
-from .render import ReportUnavailable, finding_evidence, publish_brief, render_export
+from .policy import check_origin, check_report
+from .render import ReportUnavailable, finding_evidence, publish_brief, read_report, render_export
 from .run_journal import RunAction, Source
 from .runtime import ProviderSetupError
 from .service import ServiceError
@@ -59,6 +60,7 @@ _ERROR_STATUS = {
     "invalid_request": 422,
     "invalid_input": 422,
     "invalid_saved_brief": 500,
+    "source_policy_denied": 403,
 }
 _CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -148,6 +150,7 @@ class EvidenceSkill(Contract):
 
 
 class EvidencePosting(Contract):
+    reference: ClaimReference
     posting_id: str
     title: str
     employer: str | None
@@ -302,7 +305,19 @@ def create_app(
         accounts, user = authenticated(http)
         if accounts is not None and accounts.owner_of(source, str(run_id)) != user:
             raise SharedError("run_not_found", 404)
-        return runtime(http)
+        web = runtime(http)
+        store = web.store_if_present(source)
+        ident = str(run_id)
+        if store is not None:
+            try:
+                manifest = store.manifest(ident)
+            except KeyError:
+                return web  # An admitted job may still be waiting for its first checkpoint.
+            if report := store.brief(ident):
+                check_report(report, "read", source=source, manifest=manifest)
+            else:
+                check_origin(source, manifest.get("provider", ""), manifest)
+        return web
 
     def live_allowed() -> bool:
         return shared is None or shared.allow_live
@@ -377,9 +392,9 @@ def create_app(
         store = web.store_if_present(source)
         if view == "needs_input":
             return list_needs_input(
-                store, web.checkpoint_path(source), query=q, limit=limit, before=before, owned_runs=ids,
+                store, web.checkpoint_path(source), source=source, query=q, limit=limit, before=before, owned_runs=ids,
             )
-        return list_briefs(store, query=q, limit=limit, before=before, owned_runs=ids)
+        return list_briefs(store, source=source, query=q, limit=limit, before=before, owned_runs=ids)
 
     @app.post(API + "/{source}/runs", status_code=202)
     def start(http: Request, source: Source, body: StartRequest) -> Accepted:
@@ -388,6 +403,9 @@ def create_app(
         run_id = str(body.run_id)
         if accounts is not None and accounts.owner_of(source, run_id) not in (None, user):
             raise SharedError("run_not_found", 404)
+        existing = web.store_if_present(source)
+        if existing is not None and existing.has_run(run_id):
+            authorized_run(http, source, body.run_id)
         check_provider_write(source)
         service = web.service(source)
         evidence_exists = accounts is not None and service.store.has_run(run_id)
@@ -474,10 +492,7 @@ def create_app(
         return Accepted(run_id=ident)
 
     def saved_brief(web: WebRuntime, source: Source, run_id: UUID) -> MarketBrief:
-        report = web.store(source).brief(str(run_id))
-        if report is None:
-            raise ServiceError("brief_not_available")
-        return report
+        return read_report(web.store(source), str(run_id), "read", source=source)
 
     @app.get(API + "/{source}/runs/{run_id}/brief")
     def brief(http: Request, source: Source, run_id: UUID) -> PublishedBrief:
@@ -506,23 +521,28 @@ def create_app(
                         user, shared.ai_questions_per_day, workspace_model_cap=shared.model_calls_per_day,
                     ))
 
-        return web.assistant.answer(
+        answer = web.assistant.answer(
             report, body.question, use_ai=body.use_ai and source == "live" and live_allowed(),
             reserve_model_call=reserve if shared is not None else None,
         )
+        # An account may be revoked while the model is running.
+        authorized_run(http, source, run_id)
+        return answer
 
     @app.get(API + "/{source}/runs/{run_id}/evidence/{finding_id}")
     def evidence(
         http: Request, source: Source, run_id: UUID, finding_id: str,
     ) -> EvidenceResponse:
         store = authorized_run(http, source, run_id).store(source)
-        return EvidenceResponse.model_validate(finding_evidence(store, str(run_id), finding_id))
+        return EvidenceResponse.model_validate(finding_evidence(store, str(run_id), finding_id, source=source))
 
     @app.get(API + "/{source}/runs/{run_id}/export/{format_name}", response_class=Response)
     def export(
         http: Request, source: Source, run_id: UUID, format_name: Literal["md", "json"],
     ) -> Response:
-        content = render_export(authorized_run(http, source, run_id).store(source), str(run_id), format_name)
+        content = render_export(
+            authorized_run(http, source, run_id).store(source), str(run_id), format_name, source=source,
+        )
         mime = "text/markdown" if format_name == "md" else "application/json"
         return Response(
             content, media_type=mime,

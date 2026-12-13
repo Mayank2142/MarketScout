@@ -32,14 +32,20 @@ class ModelError(Exception):
     pass
 
 
+MODEL_DEFAULTS = {"temperature": 0, "max_retries": 0, "timeout": 25, "max_tokens": 6000}
+PROMPT_VERSIONS = {"intake": "intake-v1", "select": "select-v1", "extract": "extract-v1"}
+
+
 class ChatModels:
-    def __init__(self, settings, *, timeout: float = 25, max_tokens: int = 6000):
+    def __init__(
+        self, settings, *, timeout: float = MODEL_DEFAULTS["timeout"], max_tokens: int = MODEL_DEFAULTS["max_tokens"],
+    ):
         from langchain_openai import ChatOpenAI
 
         def create(name):
             return ChatOpenAI(
-                model=name, api_key=settings.api_key, temperature=0,
-                timeout=timeout, max_retries=0, max_tokens=max_tokens,
+                model=name, api_key=settings.api_key, temperature=MODEL_DEFAULTS["temperature"],
+                timeout=timeout, max_retries=MODEL_DEFAULTS["max_retries"], max_tokens=max_tokens,
             )
 
         self.version = settings.model

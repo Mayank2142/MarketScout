@@ -97,7 +97,7 @@ function RunDetail({ source, id }: { source: Source; id: string }) {
     mutation.mutate(action);
   };
 
-  const view = query.data;
+  const view = query.isError ? undefined : query.data;
   const run = view?.run;
   const isActive = view?.activity.active ?? false;
   const recoverable = !isActive && Boolean(view?.activity.recoverable || run?.status === "running");

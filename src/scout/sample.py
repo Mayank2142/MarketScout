@@ -11,6 +11,7 @@ from .contracts import Extraction, MarketBrief, Posting
 from .evidence import EvidenceStore, fingerprint
 from .grounding import parse_date
 from .metrics import analyse_market
+from .policy import check_report
 from .render import (
     ReportUnavailable,
     describe_scope_revision,
@@ -206,6 +207,8 @@ def write_sample(
         raise ReportUnavailable("sample_request_mismatch")
     if brief.run_notes.provider != manifest.get("provider"):
         raise ReportUnavailable("sample_integrity_failed")
+    check_report(brief, "export", manifest=manifest)
+    check_report(brief, "evidence", manifest=manifest)
     exchanges = brief.run_notes.exchanges
     if bool(exchanges) != (journey == "ambiguous"):
         raise ReportUnavailable("sample_journey_mismatch")

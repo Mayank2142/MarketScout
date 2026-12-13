@@ -9,7 +9,7 @@ from scout import brief_questions
 from scout.api import create_app
 from scout.cli import main as cli_main
 from scout.config import ModelSettings, Settings
-from scout.contracts import ProviderPage
+from scout.contracts import AdzunaAttribution, ProviderPage
 from scout.evidence import EvidenceStore
 from scout.fixtures import FixtureJobs
 from scout.models import ModelError, ModelResult
@@ -194,14 +194,25 @@ def test_saved_brief_questions_are_scoped_and_do_not_use_providers(tmp_path, mon
         assert store.usage(run_id) == usage
 
 
-def test_live_question_ai_is_opt_in_bounded_and_validated(tmp_path, monkeypatch):
-    with open_runtime(tmp_path, live=False, search=True) as service:
+def _saved_live_report(tmp_path):
+    # Build the mock in an isolated directory. The live store needs its own matching origin.
+    with open_runtime(tmp_path / "mock-input", live=False, search=True) as service:
         run_id = service.start(CLEAR).run_id
         brief = service.brief(run_id)
-        brief.run_notes.fixture = False
-        before = service.store.usage(run_id)
-        with service.store.connect() as db:
-            db.execute("UPDATE runs SET brief_json=? WHERE run_id=?", (brief.model_dump_json(), run_id))
+    brief.run_notes.fixture = False
+    brief.run_notes.provider = "Adzuna"
+    brief.run_notes.versions.data_policy = "adzuna-research-v1"
+    brief.run_notes.source_attribution = AdzunaAttribution()
+    store = EvidenceStore(tmp_path / "evidence.db")
+    store.start(run_id, {"mode": "live_intake", "provider": "Adzuna", "policy_version": "adzuna-research-v1"})
+    store.save_brief(brief)
+    return brief, store.usage(run_id)
+
+
+def test_live_question_ai_is_opt_in_bounded_and_validated(tmp_path, monkeypatch):
+    brief, before = _saved_live_report(tmp_path)
+    run_id = brief.run_id
+    monkeypatch.setenv("SCOUT_ADZUNA_MODEL_TRANSFER", "1")
 
     replies = iter([
         {"finding_ids": ["pay_median", "pay_disclosure"], "insufficient_evidence": False},
@@ -248,6 +259,54 @@ def test_live_question_ai_is_opt_in_bounded_and_validated(tmp_path, monkeypatch)
         assert len(calls) == 4
         assert web.get(path + "/export/json").json() == publish_brief(brief).model_dump(mode="json")
     assert EvidenceStore(tmp_path / "evidence.db").usage(run_id) == before
+
+
+def test_single_report_revocation_survives_restart_and_preserves_receipts(tmp_path, capsys):
+    with client(tmp_path) as web:
+        path = start(web, CLEAR)
+        ident = finished(web, path)["run"]["run_id"]
+        store = web.app.state.scout.store("fixture")
+        before = store.usage(ident)
+        assert web.get(path + "/brief").status_code == 200
+        args = ["--fixture-search", "--data-dir", str(tmp_path / "search-fixtures")]
+        assert cli_main([*args, "revoke-report", ident]) == 0
+        assert '"revoked": true' in capsys.readouterr().out
+        assert web.get(path + "/brief").status_code == 404
+        assert not store.revoke_report(ident)
+        assert store.usage(ident) == before
+        assert store.accepted(ident)
+    with client(tmp_path) as web:
+        assert web.get("/api/v1/fixture/library").json()["items"] == []
+        for suffix in ("", "/brief", "/export/json", "/export/md", "/evidence/pay_median"):
+            assert web.get(path + suffix).status_code == 404
+        assert web.post(path + "/questions", headers=HEADERS, json={"question": "Pay"}).status_code == 404
+        compare = f"/api/v1/compare?left_source=fixture&left_id={ident}&right_source=fixture&right_id={ident}"
+        assert web.get(compare).status_code == 404
+        assert web.post(RUNS, headers=HEADERS, json={"request": CLEAR, "run_id": ident}).status_code == 404
+        assert cli_main([*args, "export", ident, "--format", "md"]) == 2
+
+
+def test_fixture_in_live_directory_is_invisible_on_all_read_paths(tmp_path):
+    with open_runtime(tmp_path, live=False, search=True) as service:
+        run_id = service.start(CLEAR).run_id
+    with client(tmp_path) as web:
+        path = f"/api/v1/live/runs/{run_id}"
+        assert web.get("/api/v1/live/library").json()["items"] == []
+        for suffix in ("", "/brief", "/export/json", "/export/md", "/evidence/pay_median"):
+            assert web.get(path + suffix).status_code in {403, 404}
+        result = web.post(path + "/questions", headers=HEADERS, json={"question": "Pay", "use_ai": True})
+        assert result.status_code in {403, 404}
+
+
+def test_unapproved_model_transfer_keeps_private_saved_answers(tmp_path, monkeypatch):
+    monkeypatch.setenv("SCOUT_ADZUNA_MODEL_TRANSFER", "0")
+    monkeypatch.setattr(brief_questions, "ChatModels", lambda *_a, **_kw: pytest.fail("Unexpected transfer"))
+    report, _ = _saved_live_report(tmp_path)
+    with client(tmp_path) as web:
+        path = f"/api/v1/live/runs/{report.run_id}"
+        response = web.post(path + "/questions", headers=HEADERS, json={"question": "Pay", "use_ai": True})
+        assert response.json() == {"mode": "saved", "finding_ids": ["pay_median"], "fallback": "unavailable"}
+        assert web.get(path + "/brief").json()["run_notes"]["source_attribution"]["label"] == "The Adzuna API"
 
 
 def test_sparse_legacy_pay_stays_visible_only_as_posting_evidence(tmp_path):
@@ -466,9 +525,7 @@ def test_read_live_report_when_providers_unconfigured(tmp_path, monkeypatch):
         raise ValueError("local settings missing")
 
     monkeypatch.setattr(Settings, "from_env", unavailable)
-    with open_runtime(tmp_path, live=False, search=True) as run:
-        result = run.start(CLEAR)
-        before = run.store.usage(result.run_id)
+    result, before = _saved_live_report(tmp_path)
     with client(tmp_path) as web:
         assert web.get("/api/v1/settings").json() == {"live_configured": False}
         live = "/api/v1/live/runs/" + result.run_id

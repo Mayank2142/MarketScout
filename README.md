@@ -65,7 +65,7 @@ Use `run --review-search-plan` to pause before retrieval and `review-plan RUN_ID
 
 ### Configuration and data
 
-Copy [`.env.example`](.env.example) to a private `.env` for live searches. Set the provider credentials on the server.
+Copy [`.env.example`](.env.example) to a private `.env` for live searches. Set the provider credentials on the server. Review the [evidence and permissions contract](docs/evidence-and-permissions.md) before enabling model transfer. Synthetic review works without keys.
 
 | Setting | Purpose |
 | --- | --- |
@@ -73,6 +73,7 @@ Copy [`.env.example`](.env.example) to a private `.env` for live searches. Set t
 | `OPENAI_MODEL` | Configured chat model. The example uses `gpt-4.1-mini`. |
 | `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` | Live job search credentials. |
 | `ADZUNA_COUNTRIES` | Allowed provider markets. The default list is `us,gb,in`. |
+| `SCOUT_ADZUNA_MODEL_TRANSFER` | Defaults to `0`. Set to `1` only after confirming permission to send Adzuna evidence to the model. Full live reports and AI answers about real evidence require this clearance. Saved reports and local question matching work without it. |
 | `SCOUT_DATA_DIR` | Optional web data directory. Live runs use the parent folder, and fixture runs use its `search-fixtures/` subfolder. |
 | `SCOUT_SHARED_ORIGIN` | Enables shared mode at an exact HTTPS origin. See the [shared workspace setup](docs/shared-workspace.md) for account provisioning and limits. |
 

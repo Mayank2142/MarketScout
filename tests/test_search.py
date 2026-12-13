@@ -15,7 +15,7 @@ from scout.service import RunService
 
 
 class Provider:
-    name = "MockJobs"
+    name = "FixtureJobs"
     countries = frozenset({"us", "in"})
 
     def __init__(self, handler):
@@ -48,6 +48,7 @@ def runs(tmp_path, provider, *, selector=fixture_select, limits=None, pause=lamb
          intake=fixture_intake):
     return RunService(
         tmp_path, intake, countries=frozenset({"us", "in"}), model_version="search-fixture",
+        paid_intake=isinstance(provider, Adzuna),  # MockTransport exercises the live provider boundary.
         search_adapters=SearchAdapters(selector, provider, pause=pause), limits=limits,
     )
 

@@ -20,9 +20,10 @@ from .contracts import (
 )
 from .evidence import EvidenceStore, fingerprint
 from .graph import IntakeAdapter, SearchBoundary, build_graph
-from .models import ModelCallable
+from .models import MODEL_DEFAULTS, PROMPT_VERSIONS, ModelCallable
+from .policy import source_policy
 from .render import ReportUnavailable, finding_evidence, render_export
-from .search import SearchAdapters
+from .search import CATALOG_VERSION, NORMALIZATION_VERSION, SearchAdapters
 from .state import ResumeInput, RunProgress, RunSnapshot
 
 ProgressCallback = Callable[[RunProgress], None]
@@ -58,6 +59,11 @@ class RunService:
         limits = limits or Limits()
         if review_workers not in (1, 2):
             raise ValueError("Use one or two review workers.")
+        provider = search_adapters.provider.name if search_adapters else ("Adzuna" if paid_intake else "FixtureJobs")
+        policy = source_policy("live" if paid_intake else "fixture", provider)
+        policy.require("store")
+        if search_adapters:
+            policy.require("manual_search")
         self._review_workers = review_workers
         # A long description can force a separate review batch even with a high batch-size limit.
         self._recursion_limit = 48 + (4 + 3 * limits.page_size) * limits.pages + 4 * limits.jobs_calls
@@ -80,11 +86,16 @@ class RunService:
         self._lock = Lock()
         self._latest: dict[str, RunSnapshot] = {}
         self._configuration = {
-            "provider": search_adapters.provider.name if search_adapters else "Adzuna",
+            "provider": provider,
+            "policy_version": policy.revision,
+            "catalog_version": CATALOG_VERSION,
+            "normalization_version": NORMALIZATION_VERSION,
+            "model_config": dict(MODEL_DEFAULTS) if paid_intake else {"adapter": "offline"},
+            "prompt_versions": dict(PROMPT_VERSIONS) if paid_intake else {"adapter": "fixture-v1"},
             "model": model_version,
             "mode": "live_intake" if paid_intake else "fixture",
             "countries": sorted(countries),
-            "prompt_version": "intake-v1",
+            "prompt_version": PROMPT_VERSIONS["intake"],
             "formula_version": "v2",
             "limits": asdict(limits),
         }
@@ -121,6 +132,8 @@ class RunService:
 
     def _snapshot(self, run_id: str, checkpoint) -> RunSnapshot:
         if not checkpoint.values:
+            raise ServiceError("run_not_found")
+        if "revoked_utc" in self.store.manifest(run_id):
             raise ServiceError("run_not_found")
         state = checkpoint.values
         pending = self._interrupts(checkpoint)
@@ -263,6 +276,8 @@ class RunService:
     def inspect(self, run_id: str) -> RunSnapshot:
         if not self._lock.acquire(blocking=False):
             if run_id in self._latest:
+                if "revoked_utc" in self.store.manifest(run_id):
+                    raise ServiceError("run_not_found")
                 return self._latest[run_id]
             raise ServiceError("run_in_progress")
         try:
@@ -331,9 +346,16 @@ class RunService:
             if len(active) != 1 or active[0].id != interrupt_id:
                 raise ServiceError("stale_interrupt")
             manifest = self.store.manifest(run_id)
-            if manifest.get("formula_version") == "v1" and not checkpoint.values.get("as_of_utc"):
+            if (manifest.get("formula_version") == "v1" or "policy_version" not in manifest) and not (
+                checkpoint.values.get("as_of_utc")
+            ):
                 # Paused intake and approval have no job evidence to reclassify.
                 upgraded = {**manifest, "formula_version": "v2"}
+                for key in ("catalog_version", "normalization_version", "model_config",
+                            "prompt_versions", "policy_version"):
+                    if key not in upgraded:
+                        upgraded.setdefault("unknown_before_resume", []).append(key)
+                        upgraded[key] = self._configuration[key]
                 self._same_configuration(upgraded)
                 self.store.upgrade_pending_manifest(run_id, manifest, upgraded)
             else:

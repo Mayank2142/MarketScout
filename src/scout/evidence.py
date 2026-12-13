@@ -90,7 +90,13 @@ class EvidenceStore:
             row = db.execute("SELECT manifest_json FROM runs WHERE run_id=?", (run_id,)).fetchone()
             if row is None:
                 raise KeyError(run_id)
-            return json.loads(row[0])
+            try:
+                manifest = json.loads(row[0])
+            except (ValueError, TypeError):
+                raise InvalidSavedBrief("invalid_saved_brief") from None
+            if not isinstance(manifest, dict):
+                raise InvalidSavedBrief("invalid_saved_brief")
+            return manifest
 
     def upgrade_pending_manifest(self, run_id: str, original: dict, upgraded: dict) -> None:
         with self.connect() as db:
@@ -105,12 +111,34 @@ class EvidenceStore:
         with self.connect() as db:
             return db.execute("SELECT 1 FROM runs WHERE run_id=?", (run_id,)).fetchone() is not None
 
-    def freeze_cutoff(self, run_id: str) -> str:
+    def freeze_cutoff(self, run_id: str, *, approved_plan: dict | None = None) -> str:
         with self.connect() as db:
             db.execute(
                 "UPDATE runs SET as_of_utc=COALESCE(as_of_utc,?) WHERE run_id=?", (utc_now(), run_id)
             )
-            return db.execute("SELECT as_of_utc FROM runs WHERE run_id=?", (run_id,)).fetchone()[0]
+            cutoff, raw = db.execute(
+                "SELECT as_of_utc,manifest_json FROM runs WHERE run_id=?", (run_id,)
+            ).fetchone()
+            if approved_plan is not None:
+                manifest = json.loads(raw)
+                if "approved_plan" in manifest and manifest["approved_plan"] != approved_plan:
+                    raise RuntimeError("The approved search plan has changed.")
+                manifest.update(as_of_utc=cutoff, approved_plan=approved_plan)
+                manifest.setdefault("attempted_variants", [])
+                manifest.setdefault("executed_variants", [])
+                db.execute("UPDATE runs SET manifest_json=? WHERE run_id=?", (serialize(manifest), run_id))
+            return cutoff
+
+    @staticmethod
+    def _record_variant(db, run_id: str, field: str, query: dict) -> None:
+        manifest = json.loads(db.execute("SELECT manifest_json FROM runs WHERE run_id=?", (run_id,)).fetchone()[0])
+        if "approved_plan" not in manifest:
+            return
+        if not any(query in variants for variants in manifest["approved_plan"]["rounds"]):
+            raise RuntimeError("Query outside the pinned search plan.")
+        if query not in manifest[field]:
+            manifest[field].append(query)
+            db.execute("UPDATE runs SET manifest_json=? WHERE run_id=?", (serialize(manifest), run_id))
 
     def calls(self, run_id: str, operation: str) -> list[dict]:
         prefix = operation + ":"
@@ -123,7 +151,9 @@ class EvidenceStore:
                 )
             ]
 
-    def begin_call(self, run_id: str, call_key: str, service: str, cap: int) -> bool:
+    def begin_call(
+        self, run_id: str, call_key: str, service: str, cap: int, *, query: dict | None = None,
+    ) -> bool:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             total = db.execute(
@@ -136,6 +166,8 @@ class EvidenceStore:
                 "VALUES (?,?,?,?) ON CONFLICT(run_id,call_key) DO NOTHING",
                 (run_id, call_key, service, utc_now()),
             ).rowcount)
+            if reserved and query is not None:
+                self._record_variant(db, run_id, "attempted_variants", query)
             if reserved and self._reserve_outbound is not None and not self._reserve_outbound(service):
                 db.rollback()
                 return False
@@ -207,6 +239,7 @@ class EvidenceStore:
                         (run_id, provider, posting.source_id),
                     ).fetchone()
                     member_ids.append(existing[0])
+            self._record_variant(db, run_id, "executed_variants", query)
             receipt = {
                 "query": query, "page": page, "posting_ids": sorted(set(member_ids)),
                 "repeated_source_ids": repeats, "invalid_rows": response.invalid_rows,
@@ -329,9 +362,21 @@ class EvidenceStore:
                 (brief.model_dump_json(), brief.run_id),
             )
 
+    def revoke_report(self, run_id: str) -> bool:
+        """Tombstone a saved report without changing evidence, calls or checkpoints."""
+        with self.connect() as db:
+            return bool(db.execute(
+                "UPDATE runs SET manifest_json=json_set(manifest_json, '$.revoked_utc', ?) "
+                "WHERE run_id=? AND brief_json IS NOT NULL AND json_type(manifest_json,'$.revoked_utc') IS NULL",
+                (utc_now(), run_id),
+            ).rowcount)
+
     def brief(self, run_id: str) -> MarketBrief | None:
         with self.connect() as db:
-            row = db.execute("SELECT brief_json FROM runs WHERE run_id=?", (run_id,)).fetchone()
+            row = db.execute(
+                "SELECT brief_json FROM runs WHERE run_id=? AND CASE WHEN json_valid(manifest_json) "
+                "THEN json_type(manifest_json,'$.revoked_utc') IS NULL END", (run_id,),
+            ).fetchone()
         if row is None or row[0] is None:
             return None
         try:

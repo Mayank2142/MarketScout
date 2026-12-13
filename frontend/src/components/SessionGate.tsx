@@ -12,6 +12,7 @@ const sessionQuery = queryOptions({
   queryKey: ["session"],
   queryFn: ({ signal }) => scoutJson("/session", sessionSchema, { signal }),
   staleTime: Infinity,
+  refetchInterval: (query) => query.state.data?.user ? 30_000 : false,
   refetchOnWindowFocus: (query) => query.state.data?.shared ? "always" : false,
 });
 
@@ -70,6 +71,7 @@ export function SessionControls() {
 
 function PrivateWorkspace({ user, onChange, children }: { user: string | null; onChange: (session: Session) => void; children: ReactNode }) {
   const [client] = useState(makeQueryClient);
+  useEffect(() => () => client.clear(), [client]);
   return <SessionContext.Provider value={user ? { user, onChange } : null}>
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   </SessionContext.Provider>;

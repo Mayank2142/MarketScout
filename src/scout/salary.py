@@ -16,13 +16,27 @@ PAY_DISTRIBUTION_IDS = frozenset(PAY_LABELS)
 
 
 def pay_benchmark(brief: MarketBrief) -> PayBenchmark:
-    median = next((item for item in brief.insights if item.id == "pay_median"), None)
+    distribution = {item.id: item for item in brief.insights if item.id in PAY_DISTRIBUTION_IDS}
+    median = distribution.get("pay_median")
     band = brief.recommendations.salary_band
     count = median.support_count if median else brief.run_notes.counts.get("comparable_pay_ads", 0)
     eligible = brief.run_notes.accepted_ads
     status = "insufficient"
-    if (median and median.value is not None and band and MIN_PAY_OBSERVATIONS <= count <= eligible
-            and band.observations == count and median.denominator == eligible):
+    if (median and median.value is not None and band and distribution.keys() == PAY_DISTRIBUTION_IDS
+            and MIN_PAY_OBSERVATIONS <= count <= eligible
+            and band.observations == count and median.denominator == eligible
+            and len(set(median.posting_ids)) == count == len(median.posting_ids)
+            and brief.run_notes.counts.get("comparable_pay_ads", count) == count
+            and band.low <= median.value <= band.high
+            and distribution["pay_q1"].value == band.low and distribution["pay_q3"].value == band.high
+            and all(
+                item.support_count == count and item.denominator == eligible
+                and item.unit == median.unit and item.formula_version == median.formula_version
+                and sorted(item.posting_ids) == sorted(median.posting_ids)
+                for item in distribution.values()
+            )
+            and median.unit == f"{band.currency} per year"
+            and (not brief.scope.currency or brief.scope.currency == band.currency)):
         status = "directional" if (
             brief.status == "partial" or median.confidence == "Low"
             or count < MIN_COMPARISON_OBSERVATIONS or count / eligible < MIN_COMPARABLE_PAY_COVERAGE

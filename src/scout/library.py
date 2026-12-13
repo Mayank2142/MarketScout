@@ -1,5 +1,6 @@
 """Read owner-scoped pages of saved briefs and pending clarifications."""
 
+import json
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from pydantic import ValidationError
 
 from .contracts import Contract
 from .evidence import EvidenceStore, serialize
+from .policy import ReportUnavailable, check_origin
 from .service import ServiceError
 
 
@@ -50,19 +52,34 @@ def _page(items: list[LibraryItem], limit: int) -> LibraryPage:
     return LibraryPage(items=items)
 
 
+def _partition(db: sqlite3.Connection, source: str) -> None:
+    def visible(raw, provider, fixture, revision):
+        try:
+            manifest = json.loads(raw)
+            if not isinstance(manifest, dict) or fixture != (source == "fixture"):
+                return False
+            policy = check_origin(source, provider, manifest)
+            return revision in (None, "unknown") or revision == policy.revision == manifest.get("policy_version")
+        except (ReportUnavailable, ValueError, TypeError):
+            return False
+
+    db.create_function("source_visible", 4, visible, deterministic=True)
+
+
 def list_briefs(
     store: EvidenceStore | None, *, query: str, limit: int, before: str | None,
-    owned_runs: list[str] | None = None,
+    owned_runs: list[str] | None = None, source: str,
 ) -> LibraryPage:
     created, ident = _cursor(before)
     if store is None or owned_runs == []:
         return LibraryPage(items=[])
     with store.connect() as db:
+        _partition(db, source)
         db.create_function("fold", 1, lambda value: str(value or "").casefold(), deterministic=True)
         rows = db.execute(
             """
             WITH valid AS (
-                SELECT run_id, created_utc, CASE WHEN json_valid(brief_json) THEN brief_json END AS brief
+                SELECT run_id, created_utc, manifest_json, CASE WHEN json_valid(brief_json) THEN brief_json END AS brief
                 FROM runs
                 WHERE brief_json IS NOT NULL
                   AND (:created = '' OR (created_utc, run_id) < (:created, :id))
@@ -75,6 +92,9 @@ def list_briefs(
                        json_extract(brief, '$.run_notes.accepted_ads') AS accepted_ads
                 FROM valid
                 WHERE json_extract(brief, '$.run_id') = run_id
+                  AND source_visible(manifest_json, json_extract(brief, '$.run_notes.provider'),
+                                     json_extract(brief, '$.run_notes.fixture'),
+                                     json_extract(brief, '$.run_notes.versions.data_policy'))
             )
             SELECT * FROM summaries
             WHERE status IN ('complete', 'partial') AND typeof(role) = 'text'
@@ -98,7 +118,7 @@ def list_briefs(
 
 def list_needs_input(
     store: EvidenceStore | None, checkpoint_path: Path, *, query: str, limit: int,
-    before: str | None, owned_runs: list[str] | None = None,
+    before: str | None, owned_runs: list[str] | None = None, source: str,
 ) -> LibraryPage:
     created, ident = _cursor(before)
     if store is None or owned_runs == [] or not checkpoint_path.is_file():
@@ -106,6 +126,7 @@ def list_needs_input(
     needle = query.strip().casefold()
     uri = checkpoint_path.resolve().as_uri() + "?mode=ro"
     with store.connect() as db, closing(sqlite3.connect(uri, uri=True, timeout=5)) as checkpoints:
+        _partition(db, source)
         if checkpoints.execute(
             "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('checkpoints','writes')",
         ).fetchone()[0] != 2:
@@ -116,6 +137,9 @@ def list_needs_input(
             """
             SELECT run_id, created_utc FROM runs
             WHERE brief_json IS NULL
+              AND CASE WHEN json_valid(manifest_json) THEN
+                  source_visible(manifest_json, json_extract(manifest_json, '$.provider'),
+                                 json_extract(manifest_json, '$.mode') = 'fixture', NULL) END
               AND (:created = '' OR (created_utc, run_id) < (:created, :run_id))
               AND (:owned IS NULL OR run_id IN (SELECT value FROM json_each(:owned)))
             ORDER BY created_utc DESC, run_id DESC

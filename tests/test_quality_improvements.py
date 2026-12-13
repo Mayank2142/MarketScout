@@ -82,6 +82,7 @@ def test_market_study_counts_attempts_and_pairs_with_a_missing_brief(tmp_path):
     template.scope.work_mode = None
     template.scope.days = 30
     template.run_notes.fixture = False
+    template.run_notes.provider = "Adzuna"
     store.start(ident, {})
     store.save_brief(template)
     cases = [
