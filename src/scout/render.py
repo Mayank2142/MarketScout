@@ -238,8 +238,9 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
     lines.append(f"- {escape_markdown(recommendations.salary_note)}")
     if recommendations.skills:
         lines.append("- **Requested skills to lead with** " + ", ".join(map(escape_markdown, recommendations.skills)))
-    elif recommendations.skills_note:
-        lines.append("- **Requested skills to lead with** " + escape_markdown(recommendations.skills_note))
+    if recommendations.skills_note:
+        prefix = "  " if recommendations.skills else "- **Requested skills to lead with** "
+        lines.append(prefix + escape_markdown(recommendations.skills_note))
 
     outlook = brief.hiring_outlook
     lines.extend([
@@ -288,6 +289,8 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
             f"{escape_markdown(name)} ({escape_markdown(origin)})"
             for name, origin in sorted(notes.filter_sources.items())
         ))
+    for name, span in sorted(notes.filter_evidence.items()):
+        lines.append(f"- **{escape_markdown(name.replace('_', ' ').title())} wording** “{escape_markdown(span)}”")
     if notes.currency_source and brief.scope.currency:
         source = "saved preference" if notes.currency_source == "preference" else "request"
         lines.append(f"- **Report currency** {escape_markdown(brief.scope.currency)} ({source})")

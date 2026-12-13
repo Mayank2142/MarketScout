@@ -109,7 +109,7 @@ def ground_review(record: Extraction, posting: Posting, country: str) -> Extract
     if not record.relevant:
         return Extraction(posting_id=posting.posting_id, relevant=False)
     checked = ground(record, posting)
-    skills = {item.label: item for item in pre_extract_skills(posting.description)}
+    skills = {item.label: item for item in pre_extract_skills(posting.description, posting.title)}
     for item in checked.skills:
         before = skills.get(item.label)
         if before is None or SKILL_STRENGTH[item.requirement] > SKILL_STRENGTH[before.requirement]:

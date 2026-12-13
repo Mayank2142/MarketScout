@@ -82,14 +82,14 @@ _SKILL_PATTERNS = [
 ]
 
 
-def pre_extract_skills(description: str) -> list[SkillMention]:
+def pre_extract_skills(description: str, title: str = "") -> list[SkillMention]:
     source = normalized(description)
     matches = [
         (match.start(), match.end(), skill, match.group(0))
         for skill, pattern in _SKILL_PATTERNS
         for match in pattern.finditer(source)
     ]
-    clauses = _requirement_contexts(source)
+    clauses = _requirement_contexts(source, title)
     boundaries, ends = [0], []
     for boundary in _SKILL_BOUNDARY.finditer(source):
         boundaries.append(boundary.end())
@@ -130,16 +130,17 @@ def _grounded_skill(source: str, quote: str, aliases: tuple[str, ...]) -> bool:
 
 SKILL_STRENGTH = {"mentioned": 0, "preferred": 1, "required": 2}
 _SKILL_REQUIREMENT = {
-    "preferred": re.compile(r"\b(?:prefer(?:red)?|preferable|desirable|nice[ -]to[ -]have|a plus)\b"),
-    "required": re.compile(r"\b(?:requires?|required|requirements?(?=\s*:)|must|essential|mandatory|needed)\b"),
+    "preferred": re.compile(r"\b(?:prefer(?:red)?|preferable|desirable|advantageous|an advantage|a benefit|a bonus|beneficial|nice[ -]to[ -]have|a plus)\b"),
+    "required": re.compile(r"\b(?:we need|requires?|required|requirements?(?=\s*:)|must|essential|mandatory|necessary|needed)\b"),
 }
 _NEGATED_REQUIREMENT = re.compile(
-    r"\b(?:not preferred|not essential|not mandatory|not a must|not needed|not a plus|not desirable)\b"
+    r"\b(?:not preferred|not essential|not mandatory|not a must|not needed|not a plus|not desirable|not advantageous|not beneficial|not an advantage|not a bonus|not a benefit)\b"
     r"|\b(?:not|never)\s+(?:(?:an?|strictly|necessarily|explicitly)\s+)*"
     r"(?:required|a requirement|requirement|necessary|needed|essential|mandatory)\b"
     r"|\b(?:no|without)\b[^.;!?]{0,70}\b(?:experience|knowledge|proficiency|requirement|needed|required)\b"
+    r"|\b(?:not|never)\s+(?:for\s+)?(?:the |our )?(?:applicants?|candidates?|new hires?|you)\b"
     r"|\b(?:optional|unused|unnecessary|not used|no need for)\b"
-    r"|\b(?:for (?:the |our )?(?:other|another|different) (?:teams?|roles?|jobs?|positions?)|"
+    r"|\b(?:for (?:an? |the |our )?(?:other|another|different|separate|previous|former) (?:teams?|roles?|jobs?|positions?|vacanc(?:y|ies))|"
     r"not (?:this|your|the current) (?:role|job|position)|no longer (?:needed|required|mandatory))\b"
     r"|\b(?:only if|if assigned|if promoted|if applying|unless assigned|depending on the role)\b"
     r"|\b(?:not (?:for|in) (?:this|the current|your) (?:role|job|position)|"
@@ -149,7 +150,7 @@ _NEGATED_REQUIREMENT = re.compile(
 )
 _COMPLETED_CUE = re.compile(
     r"(\b(?:required|needed|necessary|essential|mandatory|preferred|desirable|optional|a plus)\b)"
-    r"\s*(?:,|\band\b)(?!\s*(?:not for|only for))",
+    r"\s*(?:,|\band\b)(?!\s*(?:not (?:for|the candidate|the applicant|you)|only for))",
 )
 _SKILL_CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|\b(?:but|whereas|however)\b")
 
@@ -166,12 +167,48 @@ _ROLE_DENIAL = re.compile(
 )
 
 
-def _requirement_contexts(source: str) -> list[str]:
-    """Use the containing clause and adjacent role denial even for a shortened model quote."""
+_OTHER_OWNER = re.compile(
+    r"\b(?:for|by|of|among)\s+(?:a |the |our |their )?(?:clients?|customers?|vendors?|"
+    r"partners?|stakeholders?|(?:[a-z]+ ){0,2}teams?|managers?|supervisors?)\b"
+    r"|\b(?:clients?|customers?|vendors?|teams?|managers?)\s+(?:must (?:have|know|use)|"
+    r"(?:are|is) (?:required|expected) to|needs? (?:to|knowledge|experience))\b"
+)
+_RESTRICTED_LEVEL = re.compile(
+    r"\b(?:for|of|among)\s+(?:the |our |a )?"
+    r"(?P<level>senior|junior|lead|staff|principal|entry[ -]level)s?"
+    r"(?:[ -]level)?(?: (?:roles?|positions?|hires?|staff|candidates?|applicants?|engineers?|analysts?))?\b"
+)
+_EXCLUDED_SUBJECT = re.compile(
+    r"^\s*(?:not |except )(?:for )?(?:the |our )?(?:candidate|applicant|new hire|you|this position|this role)\b"
+)
+
+
+def _applies_to_vacancy(clause: str, title: str) -> bool:
+    """A qualification belonging to someone else is still a mention, never a recruiting criterion."""
+    owner = _OTHER_OWNER.search(clause)
+    if owner is not None:
+        denied = re.search(r"\bnot\s+$", clause[:owner.start()])
+        explicit = re.search(r"\bfor (?:this (?:role|position|job)|applicants?|candidates?)\b", clause)
+        if not denied and not (owner[0].startswith("by ") and explicit):
+            return False
+    for level in _RESTRICTED_LEVEL.finditer(clause):
+        if not contains(title, level["level"]):
+            return False
+    return True
+
+
+def _requirement_contexts(source: str, title: str = "") -> list[str]:
+    """Resolve the owner and adjacent denial before checking local or model-supplied quotes."""
     clauses = _SKILL_CLAUSE_BREAK.split(_COMPLETED_CUE.sub(r"\1;", source))
-    return [clause for index, clause in enumerate(clauses)
-            if not _NEGATED_REQUIREMENT.search(clause)
-            and not (index + 1 < len(clauses) and _ROLE_DENIAL.match(clauses[index + 1]))]
+    verified = []
+    for index, clause in enumerate(clauses):
+        if _NEGATED_REQUIREMENT.search(clause) or not _applies_to_vacancy(clause, title):
+            continue
+        following = clauses[index + 1] if index + 1 < len(clauses) else ""
+        if _ROLE_DENIAL.match(following) or _EXCLUDED_SUBJECT.match(following):
+            continue
+        verified.append(clause)
+    return verified
 
 
 def _direct_request(clause: str, alias: str, requirement: str) -> bool:
@@ -191,7 +228,7 @@ def _direct_request(clause: str, alias: str, requirement: str) -> bool:
             gap = re.sub(r"\b(?:candidates?|applicants?)\s+(?=with|who have|having)", " ", gap)
             gap = re.sub(r"\b(?:is|are|was|be|a|an|strong|have|know|use|skills?|with|in|of|knowledge|"
                          r"experience|proficient|proficiency|and|or|expertise|working|prior|professional|"
-                         r"who have|having)\b", " ", gap)
+                         r"would|will|considered|seen as|who have|having)\b", " ", gap)
             if all(not item.strip() or canonical_skill(item.strip()) in SKILL_ALIASES
                    for item in re.split(r"[,/:&]|\s{2,}", gap)):
                 return True
@@ -402,7 +439,7 @@ def exclude_reason(posting: Posting, scope: HiringRequest, cutoff: datetime, day
 def ground(record: Extraction, posting: Posting) -> Extraction:
     source = normalized(posting.description)
     grounded: dict[str, SkillMention] = {}
-    contexts = _requirement_contexts(source)
+    contexts = _requirement_contexts(source, posting.title)
     for skill in record.skills[:25]:
         name = canonical_skill(skill.label)
         quote = normalized(skill.quote)

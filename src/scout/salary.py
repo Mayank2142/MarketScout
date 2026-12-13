@@ -63,50 +63,84 @@ _PERIOD = (
 )
 _PAY = re.compile(
     rf"(?<![\w.,$€£₹+\-])"
-    rf"(?:(?P<bound>up to|starting at|at least|from|minimum|maximum)\s+)?"
+    rf"(?:(?P<bound>up to|starting (?:at|from)|at least|at most|from|minimum|maximum|over|under)\s+)?"
     rf"(?P<currency>{_CURRENCY})?\s*(?P<low>{_AMOUNT})(?![\d,.]\d)"
     rf"(?:\s*(?P<low_magnitude>{_MAGNITUDE})\b)?"
     rf"(?:\s*(?:-|to|and)\s*(?P<high_currency>{_CURRENCY})?\s*"
     rf"(?P<high>{_AMOUNT})(?:\s*(?P<high_magnitude>{_MAGNITUDE})\b)?)?"
+    r"(?P<plus>\+(?!\s*(?:bonus|commission|equity|benefits|stock)\b))?"
     rf"(?:\s*(?P<suffix_currency>{_CODES})\b)?"
     rf"(?:\s*(?P<period>{_PERIOD})\b)?(?![\w]|[.,]\d)"
 )
 _CUE = re.compile(
-    r"\b(?:(?P<period>annual|yearly|monthly|hourly)\s+)?"
-    r"(?:base salary|salary|base pay|base compensation|pay|hourly rate|wages?)"
-    r"(?:\s+(?:range|of|is|between))*\s*[:=]?\s*$"
+    r"\b(?P<qualifiers>(?:(?:min(?:imum)?|max(?:imum)?|starting|annual|yearly|monthly|hourly|base)\s+)*)"
+    r"(?:salary|pay|compensation|rate|wages?)"
+    r"(?:\s+(?:range|of|is|between|starts? at|minimum|maximum|floor|ceiling))*\s*[:=]?\s*$"
 )
+_LOWER = re.compile(r"\b(?:min(?:imum)?|floor|starts? at|starting|from|at least|over)\b")
+_UPPER = re.compile(r"\b(?:max(?:imum)?|ceiling|up to|at most|under)\b")
+_BOUND_TAIL = re.compile(
+    r"^\s*(?:,\s*)?(?:(?P<lower>and (?:up|above)|or (?:more|higher|above)|minimum|"
+    r"and upwards?)|(?P<upper>and (?:down|below)|or (?:less|lower|below)|maximum))\b"
+    r"|^\s*(?P<open>\+)(?=\s*(?:[.,;!?]|$))"
+)
+_ALTERNATIVE = re.compile(
+    rf"(?:\b(?:or|and|versus|vs\.?|to|alternatively)\b|[/(-]|[,;]\s*(?={_CURRENCY}))\s*"
+    rf"(?:(?:up to|from|at least)\s+)?(?:{_CURRENCY}\s*)?{_AMOUNT}"
+    rf"(?:\s*{_MAGNITUDE})?(?:\s*{_PERIOD})?\b"
+)
+_SENTENCE_END = re.compile(r"[!?]|\.(?=\s|$)")
 _NON_BASE = (
     r"(?:ctc|cost to company|total compensation|total pay|stock|rsus?|bonus(?:es)?|commission|ote|equity|allowance|relocation|budget|revenue|benefits?"
-    r"|stipend|reimbursement|training|tuition|insurance|expenses?|incentives?|grants?)"
+    r"|billing|billable|tax|interest|stipend|reimbursement|training|tuition|insurance|expenses?|incentives?|grants?)"
 )
 _NON_BASE_SUFFIX = re.compile(rf"^\s*(?:(?:in|for|towards?|of|as|a|an|annual)\s+)*{_NON_BASE}\b")
 _BASE_SUFFIX = re.compile(r"^\s*(?:in |as )?(?:base )?(?:salary|pay|wages?)\b")
 _CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|,\s+|\b(?:plus|and)\b")
 _NUMBER = r"\d+(?:\.\d+)?"
 _HOUR_UNIT = r"(?:hours?|hrs?|h)"
-_WEEK_UNIT = _HOUR_UNIT + r"\s*(?:(?:per|/|a|each)\s*(?:week|wk)|weekly|work[ -]?week)\b"
-_HOURS = re.compile(rf"(?<![\d.])({_NUMBER})\s*-?\s*{_WEEK_UNIT}")
+_WEEK_UNIT = _HOUR_UNIT + r"\s*(?:(?:per|/|a|each)\s*(?:week|wk)|weekly|(?:work[ -]?)?week)\b"
+_HOURS = re.compile(
+    rf"(?:\b(?:schedule|hours|working hours)\s*[:=]\s*)?(?<![\d.])({_NUMBER})\s*-?\s*{_WEEK_UNIT}"
+    rf"|\b{_HOUR_UNIT}\s*[:=]\s*({_NUMBER})\s*(?:per |a |each |/\s*)?(?:week|wk|weekly)\b"
+    rf"|\b(?:weekly {_HOUR_UNIT}|{_WEEK_UNIT})\s*(?:[:=]|are|of)\s*({_NUMBER})"
+    rf"(?:\s*{_HOUR_UNIT}\b)?(?![\d.]?\d|\s*(?:\+|-|to\b|or\b|/|per\b|minimum|maximum))"
+)
 _VARIABLE_HOURS = re.compile(
     rf"(?:{_NUMBER}\s*{_HOUR_UNIT}?\s*(?:-|to|or|and|/)\s*|"
     r"\b(?:up to|at least|at most|min(?:imum)?(?: of)?|max(?:imum)?(?: of)?|over|under|about|approximately)\s+)"
     rf"{_NUMBER}\s*-?\s*{_WEEK_UNIT}"
     rf"|{_NUMBER}\s*\+\s*{_WEEK_UNIT}"
     rf"|{_WEEK_UNIT}\s*(?:\+|(?:min(?:imum)?|max(?:imum)?|or more|or less|on average)\b)"
+    r"|(?:per week|/wk|weekly)\s*(?:\+|(?:minimum|maximum|or more|or less|on average)\b)"
+    r"|(?:per week|/wk|weekly)\s*,?\s+(?:(?:and|or|but|sometimes) )?\d+\s+(?:in|during|on)\b"
     r"|\b(?:variable|varying|irregular|fluctuating) (?:weekly )?hours\b"
     r"|\b(?:hours|schedule)\s+(?:(?:may|will|can)\s+)?(?:vary|varies|fluctuate|changes?)\b"
 )
-_SCHEDULE_HINT = re.compile(rf"\b{_NUMBER}\s*[-+]?\s*{_HOUR_UNIT}\b|\bweekly hours\b")
+_SCHEDULE_HINT = re.compile(
+    rf"\b{_NUMBER}\s*[-+]?\s*{_HOUR_UNIT}\b|\b(?:weekly|working|scheduled) hours\b"
+    r"|\b(?:work[ -]?week|days?\s*(?:/|per |each |a )(?:wk|week))\b"
+    r"|\b(?:hours?|hrs?|schedule)\s*(?:[:=]|per week|/wk|are\b|of work)"
+    r"|\b(?:hours|hrs)\s+(?:a |each |every )?(?:week|day)\b|\b\d+\s+(?:per |days? a )week\b"
+)
 
 
 def _weekly_hours(text: str) -> tuple[float | None, str | None]:
     """None without a reason means no schedule was given. Only that case permits an assumption."""
     if _VARIABLE_HOURS.search(text):
         return None, "variable_weekly_hours"
-    values = {float(match[1]) for match in _HOURS.finditer(text)}
+    values = {float(value) for match in _HOURS.finditer(text) for value in match.groups() if value}
     if len(values) > 1:
         return None, "conflicting_weekly_hours"
-    if _SCHEDULE_HINT.search(_HOURS.sub("", text)):
+    remaining = _HOURS.sub("", text)
+    if values:
+        # Some postings label shift times separately after an explicit weekly total.
+        # Remove the heading only. Any further duration must still pass the same checks.
+        remaining = re.sub(
+            r"\b(?:hours|schedule)\s*:\s*(?=(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b)",
+            "", remaining,
+        )
+    if _SCHEDULE_HINT.search(remaining):
         return None, "unverified_weekly_hours"
     if not values:
         return None, None
@@ -195,6 +229,8 @@ def _match_pay(match: re.Match[str], snippet: str, country: str) -> tuple[PayEvi
     if re.search(rf"\b{_NON_BASE}\b", clause) and not (cue and "base" in cue[0]):
         return None
     # Accept standalone pay lines. A period alone cannot classify money in prose.
+    if cue and cue[0].strip(" :=") == "rate":
+        return None
     if not cue and not base_suffix and (not period_token or clause):
         return None
 
@@ -238,33 +274,56 @@ def _match_pay(match: re.Match[str], snippet: str, country: str) -> tuple[PayEvi
     if not (math.isfinite(low) and math.isfinite(high) and 0 < low <= high):
         return None
 
-    period = _period(period_token or (cue["period"] if cue else None))
-    if cue and "hourly rate" in cue.group(0) and period is None:
-        period = "hourly"
+    cue_period = re.search(r"\b(?:annual|yearly|monthly|hourly)\b", cue[0]) if cue else None
+    unit = _period(cue_period[0]) if cue_period else None
+    period = _period(period_token) or unit
+    if unit and unit != period:
+        period = None
     # A bare duration or quantity is insufficient without a salary cue or a currency-like unit.
     if not cue and not base_suffix and not (labels or period_token == "lpa" or low_mag and currency == "INR"):
         return None
-    if not high_raw:
-        if match["bound"] in {"up to", "maximum"}:
-            low = None
-        elif match["bound"] in {"from", "starting at", "at least", "minimum"}:
-            high = None
+    prefix = (cue[0] if cue else "") + " " + (match["bound"] or "")
+    tail = _BOUND_TAIL.match(suffix)
+    lower = bool(_LOWER.search(prefix) or match["plus"] or tail and (tail["lower"] or tail["open"]))
+    upper = bool(_UPPER.search(prefix) or tail and tail["upper"])
+    if upper:
+        low = None
+    if lower:
+        high = None
     quote_start = max(0, start - 65) + cue.start() if cue else start
-    quote_end = match.end() + (base_suffix.end() if base_suffix else 0)
+    quote_end = match.end() + (tail.end() if tail else base_suffix.end() if base_suffix else 0)
     return PayEvidence(low, high, currency, period, "text"), snippet[quote_start:quote_end].strip()
+
+
+def _claims(text: str, country: str) -> tuple[dict[PayEvidence, str], bool]:
+    """An alternative can inherit the first salary cue. Never select just the first location's rate."""
+    snippet = normalized(text)
+    options: dict[PayEvidence, str] = {}
+    conflict = False
+    for match in _PAY.finditer(snippet):
+        parsed = _match_pay(match, snippet, country)
+        if not parsed:
+            continue
+        evidence, quote = parsed
+        tail = _SENTENCE_END.split(snippet[match.end():], maxsplit=1)[0]
+        for alternative in _ALTERNATIVE.finditer(tail):
+            # A second monetary amount can inherit the pay cue across a location or grade.
+            # Don't confuse "and 3 years of experience" with an alternative salary.
+            if not re.search(rf"{_CURRENCY}|\d{_MAGNITUDE}\b|{_PERIOD}|\d{{4}}|\d,\d{{3}}", alternative[0]):
+                continue
+            if not _NON_BASE_SUFFIX.match(tail[alternative.end():]):
+                conflict = True
+        if len(quote) <= 200:
+            options.setdefault(evidence, quote)
+        else:
+            conflict = True
+    return options, conflict or len(options) > 1
 
 
 def explicit_pay(text: str, country: str) -> tuple[PayEvidence, str] | None:
     """Keep a single unambiguous base-pay claim. Quotes use the normalized source text."""
-    snippet = normalized(text)
-    options = {}
-    for match in _PAY.finditer(snippet):
-        parsed = _match_pay(match, snippet, country)
-        if parsed:
-            evidence, quote = parsed
-            if len(quote) <= 200:
-                options.setdefault(evidence, quote)
-    return next(iter(options.items())) if len(options) == 1 else None
+    options, conflict = _claims(text, country)
+    return next(iter(options.items())) if options and not conflict else None
 
 
 def _provider_pay(posting: Posting) -> PayEvidence | None:
@@ -313,10 +372,16 @@ def _annual_bounds(
 
 def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayObservation:
     sources: list[PayEvidence] = []
-    if extraction.pay_quote and normalized(extraction.pay_quote) in normalized(posting.description):
-        matches = explicit_pay(posting.description, country)
-        if matches and matches[1] in normalized(extraction.pay_quote):
-            sources.append(matches[0])
+    claims, conflict = _claims(posting.description, country)
+    if conflict:
+        return PayObservation(True, reason="conflicting_pay_claims", source="text")
+    if claims:
+        claim, quote = next(iter(claims.items()))
+        submitted = normalized(extraction.pay_quote or "")
+        if quote in submitted and submitted in normalized(posting.description):
+            sources.append(claim)
+        elif claim.low is None or claim.high is None:
+            return PayObservation(True, claim.currency, reason="one_sided", source="text", period=claim.period)
     if provider := _provider_pay(posting):
         # Structured values have no component breakdown. Do not assume a package is base pay.
         if compensation_mentions(posting.description) and not sources:
@@ -327,8 +392,8 @@ def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayOb
 
     evaluated = [(item, *_annual_bounds(item, posting)) for item in sources]
     for item, _, failure, _ in evaluated:
-        if failure and failure.endswith("_weekly_hours"):
-            # Provider annual estimates cannot resolve explicit schedule uncertainty.
+        if failure and (failure.endswith("_weekly_hours") or item.source == "text" and failure == "one_sided"):
+            # Structured amounts cannot resolve missing endpoints or schedule uncertainty.
             return PayObservation(True, item.currency, reason=failure, source=item.source, period=item.period)
     comparable = [entry for entry in evaluated if entry[1] is not None]
     if len(comparable) == 2:
