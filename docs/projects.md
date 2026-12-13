@@ -1,5 +1,7 @@
 # Project boards
 
+> **Adzuna-only update.** The current app uses real Adzuna searches. Any fixture commands, example projects, synthetic schedules, model runs on synthetic data or fixture deployments below are historical. Synthetic job data is restricted to offline pytest. See [current setup and verification](india-depth.md).
+
 Use **Projects** on the home page or press **Ctrl/⌘ K**, type “projects” and tab to the result. Choose a data source and a name. Role, goal and notes are optional. A role describes the project and does not silently change the scope of attached searches.
 
 ## Try the workflow

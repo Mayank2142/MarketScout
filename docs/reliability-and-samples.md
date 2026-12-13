@@ -1,5 +1,7 @@
 # Reliability and sample runs
 
+> **Adzuna-only update.** The current app uses real Adzuna searches. Any fixture commands, example projects, synthetic schedules, model runs on synthetic data or fixture deployments below are historical. Synthetic job data is restricted to offline pytest. See [current setup and verification](india-depth.md).
+
 The Python lock check, Ruff, and all 81 offline Python tests passed. Earlier frontend verification covered lint, six Vitest tests, the production build, and 11 Chrome end-to-end tests.
 
 ## Offline checks

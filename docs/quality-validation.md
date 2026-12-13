@@ -1,5 +1,7 @@
 # Market Scout quality validation
 
+> **Adzuna-only update.** The current app uses real Adzuna searches. Any fixture commands, example projects, synthetic schedules, model runs on synthetic data or fixture deployments below are historical. Synthetic job data is restricted to offline pytest. See [current setup and verification](india-depth.md).
+
 ## Confidence and recommendations
 
 | Label | Evidence gate |

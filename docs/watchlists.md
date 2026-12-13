@@ -1,5 +1,7 @@
 # Watchlists and change alerts
 
+> **Adzuna-only update.** The current app uses real Adzuna searches. Any fixture commands, example projects, synthetic schedules, model runs on synthetic data or fixture deployments below are historical. Synthetic job data is restricted to offline pytest. See [current setup and verification](india-depth.md).
+
 ## Start a history
 
 Open **Watchlists** from the research desk, saved briefs or command menu. On a report, **Track market** preselects that run. Confirm **Track** to store a private reference. No jobs or model requests are made when linking a saved brief. A replay links the same run once.

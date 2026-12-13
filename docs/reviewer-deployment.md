@@ -1,5 +1,7 @@
 # Reviewer HTTPS deployment
 
+> **Adzuna-only update.** The current app uses real Adzuna searches. Any fixture commands, example projects, synthetic schedules, model runs on synthetic data or fixture deployments below are historical. Synthetic job data is restricted to offline pytest. See [current setup and verification](india-depth.md).
+
 This profile serves the existing MarketScout UI and API on one host using synthetic postings. It needs a Docker Compose host and an HTTPS hostname routed to it. The app runs on a private container network with one Uvicorn worker. Caddy handles HTTPS and is the only trusted forwarding proxy. The named data volume holds accounts, preferences, checkpoints and briefs.
 
 ## Start the reviewer workspace

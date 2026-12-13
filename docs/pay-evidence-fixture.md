@@ -1,5 +1,7 @@
 # Supported-pay fixture
 
+> **Adzuna-only update.** The current app uses real Adzuna searches. Any fixture commands, example projects, synthetic schedules, model runs on synthetic data or fixture deployments below are historical. Synthetic job data is restricted to offline pytest. See [current setup and verification](india-depth.md).
+
 Select **Synthetic fixture** and search for `Data Analyst, Denver, Colorado`. The terminal entry point runs the same workflow without credentials.
 
 ```sh
