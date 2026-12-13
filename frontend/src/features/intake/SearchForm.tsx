@@ -32,7 +32,7 @@ export function SearchForm() {
   const {
     register, setValue, setFocus, setError, clearErrors, handleSubmit, formState: { errors },
   } = useForm<SearchFields>({
-    defaultValues: { request: saved.request, reviewSearchPlan: saved.reviewSearchPlan },
+    defaultValues: { request: saved.request, reviewSearchPlan: params.get("review") === "1" || saved.reviewSearchPlan },
   });
   const mutation = useMutation({
     mutationFn: ({ source, id, request, reviewSearchPlan }: Draft) => startRun(source, id, request, reviewSearchPlan),

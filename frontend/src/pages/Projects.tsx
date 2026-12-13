@@ -8,6 +8,7 @@ import { Board } from "../features/projects/Board";
 import { attach, boardQuery, createProject, mode, opened, path, projects, updateProject,
   type Details, type Project, type Update } from "../features/projects/api";
 import { listBriefs } from "../features/report/library";
+import { Studio } from "../features/studio/Studio";
 import { errorMessage } from "../lib/api";
 import { sourceSchema } from "../lib/contracts";
 import { useDraft } from "../lib/drafts";
@@ -140,7 +141,8 @@ function ProjectPage({ id }: { id: string }) {
         {attaching ? "Close brief picker" : "Attach saved brief"}</Button></div>
     {attaching && <section className="surface project-panel"><Attach item={item} busy={update.isPending} change={update.mutate} /></section>}
     {item.markets.length ? <Board item={item} busy={update.isPending} change={update.mutate} /> :
-      <p className="muted">Attach a saved {mode(item).toLowerCase()} brief to pin your first market. No provider calls are made.</p>}
+      <><Studio item={item} reports={[]} />
+      <p className="muted">Attach a saved {mode(item).toLowerCase()} brief to pin your first market. No provider calls are made.</p></>}
   </>;
 }
 

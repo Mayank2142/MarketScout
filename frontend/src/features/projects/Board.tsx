@@ -13,6 +13,7 @@ import type { MarketBrief } from "../report/contracts";
 import { Evidence } from "../report/Evidence";
 import { comparePath } from "../report/library";
 import { searchStopLabel } from "../report/marketData";
+import { Studio } from "../studio/Studio";
 import type { Project, Update } from "./api";
 import { AskMarkets } from "./AskMarkets";
 
@@ -74,6 +75,7 @@ export function Board({ item, change, busy }: Controls) {
     setRemove("");
   };
   return <>
+    <Studio item={item} reports={results.map(r => r.isSuccess ? r.data : undefined)} />
     <AskMarkets key={item.markets.map(m => m.run_id).join(":")} item={item}
       reports={results.map(r => r.isSuccess ? r.data : undefined)} change={change} busy={busy} />
     <div className="market-switch">
