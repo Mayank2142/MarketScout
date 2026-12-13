@@ -3,7 +3,7 @@ import { countsSchema, runIdSchema, scopeSchema, searchPlanSchema, searchQuerySc
 
 const detail = z.record(z.string(), z.unknown());
 const confidence = z.enum(["High", "Medium", "Low"]);
-const claimReference = z.object({
+export const claimReference = z.object({
   source: z.enum(["fixture", "live"]), run_id: runIdSchema, finding_id: z.string(),
   posting_id: z.nullable(z.string()), formula_version: z.string(),
   content_digest: z.string().check(z.regex(/^[a-f0-9]{64}$/)),

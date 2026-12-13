@@ -14,6 +14,7 @@ import { Evidence } from "../report/Evidence";
 import { comparePath } from "../report/library";
 import { searchStopLabel } from "../report/marketData";
 import type { Project, Update } from "./api";
+import { AskMarkets } from "./AskMarkets";
 
 type Controls = { item: Project; busy: boolean; change: (action: Update) => void };
 
@@ -73,6 +74,8 @@ export function Board({ item, change, busy }: Controls) {
     setRemove("");
   };
   return <>
+    <AskMarkets key={item.markets.map(m => m.run_id).join(":")} item={item}
+      reports={results.map(r => r.isSuccess ? r.data : undefined)} change={change} busy={busy} />
     <div className="market-switch">
       <label className="field">Selected market
         <select className="control" value={id} onChange={e => choose(e.target.value, undefined, false)}>

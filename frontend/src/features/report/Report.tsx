@@ -124,6 +124,8 @@ function Overview({ report, onInspect }: { report: MarketBrief; onInspect: (id: 
 function BriefBody({ report, source }: { report: MarketBrief; source: Source }) {
   const [params, setParams] = useSearchParams();
   const target = report.insights.find(f => f.id === params.get("finding"));
+  const cited = params.get("digest");
+  const posting = params.get("posting");
   const [tab, saveTab] = useDraft("tab:" + source + report.run_id, "findings");
   const [saved, saveFinding] = useDraft("finding:" + source + report.run_id, report.insights[0]?.id ?? "");
   const active = target ? "evidence" : tab;
@@ -143,6 +145,9 @@ function BriefBody({ report, source }: { report: MarketBrief; source: Source }) 
     window.requestAnimationFrame(() => evidenceSelect.current?.focus());
   };
 
+  if (cited && (target?.reference?.content_digest !== cited || (posting && !target.posting_ids.includes(posting)))) {
+    return <Notice error>This citation changed or is unavailable. Return to the project and ask again.</Notice>;
+  }
   return <article className="surface report">
     <div className="report-summary">
       <div>
@@ -167,7 +172,7 @@ function BriefBody({ report, source }: { report: MarketBrief; source: Source }) 
         <Findings findings={report.insights} onInspect={inspect} />
       </TabsContent>
       <TabsContent value="evidence">
-        <Evidence source={source} id={report.run_id} findings={report.insights} selected={selected}
+        <Evidence source={source} id={report.run_id} findings={report.insights} selected={selected} posting={target && cited ? posting : null}
           onSelect={setSelected} selectRef={evidenceSelect} />
       </TabsContent>
       <TabsContent value="notes"><RunNotes notes={report.run_notes} currency={report.scope.currency} /></TabsContent>

@@ -1,0 +1,39 @@
+.ask-markets {
+  background: linear-gradient(118deg, #241d18, #161616 80%);
+  border: 1px solid #53473b; padding: var(--space); border-radius: var(--radius);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+}
+.ask-heading, .ask-heading h3, .ask-compose, .ask-link, .ask-prompts {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.ask-heading { justify-content: space-between; }
+.ask-heading svg { color: var(--copper); }
+.ask-heading span, .ask-prompts button { color: #ffd4b8; font-size: .86rem; }
+.ask-markets > p { color: #d1c5ba; font-size: .93rem; }
+.ask-markets form { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); }
+.ask-scopes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,225px),1fr)); gap: 8px; min-width: 0; }
+.ask-scopes legend { margin-bottom: 7px; font-size: .86rem; }
+.ask-scopes label {
+  padding: 11px 12px; display: flex; align-items: center; gap: 10px; border-radius: 7px;
+  border: 1px solid #60534a; cursor: pointer; transition: background var(--quick);
+}
+.ask-scopes label[data-active=true] { background: #33271f; border-color: #e89964; }
+.ask-scopes input { accent-color: var(--copper); width: 17px; height: 17px; flex: none; }
+.ask-scopes small { display: block; color: #e0cdc0; font-size: .8rem; }
+.ask-prompts button { padding: 6px 10px; border: 1px solid #736356; border-radius: 24px; }
+.ask-prompts button:hover { background: #382a21; }
+.ask-compose { align-items: end; }
+.ask-compose .field { flex: 1 1 360px; }
+.ask-compose textarea.control { background: var(--ivory); color: var(--ink); min-width: 0; width: 100%; }
+.ask-compose textarea::placeholder { color: var(--shade); }
+.ask-result { padding: clamp(14px,2.2vw,28px); display: grid; gap: 12px; }
+.ask-result h4 { font-size: 1.05rem; font-weight: 720; }
+.ask-result article { border-top: 1px solid var(--stone); padding-top: 12px; }
+.ask-result .button { justify-self: start; white-space: normal; }
+.ask-link { font-size: .86rem; color: #8d350d; gap: 6px; margin-top: 8px; min-height: 30px; }
+.ask-link span { text-decoration: underline; text-underline-offset: 3px; min-width: 0; }
+.ask-link svg { flex: none; }
+@media (max-width: 520px) {
+  .ask-link { display: grid; grid-template-columns: auto minmax(0,1fr) auto; }
+  .ask-compose .button { width: 100%; }
+}
