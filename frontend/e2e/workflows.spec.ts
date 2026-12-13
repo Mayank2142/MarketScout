@@ -17,6 +17,23 @@ async function checkAccess(page: Page) {
     ({ id, nodes: nodes.map((node) => node.target) })))).toEqual([]);
 }
 
+test("applies seniority, remote-only and an explicit window to fixture evidence", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Hiring request").fill("Senior Data Analyst, Austin, Texas, remote only, past 14 days");
+  await page.getByRole("checkbox", { name: "Review search plan before fetching jobs" }).check();
+  await page.getByRole("button", { name: "Start search" }).click();
+  const plan = page.getByRole("region", { name: "Review search plan" });
+  await expect(plan.getByText("senior", { exact: true })).toBeVisible();
+  await expect(plan.getByText("remote", { exact: true })).toBeVisible();
+  await expect(plan.getByText("14 days before search begins")).toBeVisible();
+  await plan.getByRole("button", { name: "Approve and search" }).click();
+  await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
+  await expect(page.getByText("Insufficient sample", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Run notes" }).click();
+  await expect(page.getByText(/The search found 1 of 50 targeted relevant postings/)).toBeVisible();
+  await expect(page.getByText("3 of 3 retrieved, 3 exhausted")).toBeVisible();
+});
+
 test("saves currency, edits a checkpointed search plan, and shows the approved scope", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto("/");

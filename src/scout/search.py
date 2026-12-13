@@ -57,6 +57,40 @@ def propose_search(scope: HiringRequest, target_ads: int) -> SearchPlan:
     )
 
 
+def page_status(receipts: list[dict]) -> tuple[bool, bool]:
+    """Return (exhausted, incomplete) for the pages of one query in cursor order."""
+    last = receipts[-1]
+    ids = last["posting_ids"]
+    repeated = bool(ids) and any(page["posting_ids"] == ids for page in receipts[:-1])
+    empty = last["returned_rows"] == 0
+    exhausted = last["exhausted"] or empty
+    incomplete = repeated
+    total = last["provider_total"]
+    if total is not None:
+        seen = {pid for page in receipts for pid in page["posting_ids"]}
+        stable = all(page["provider_total"] in (None, total) for page in receipts)
+        exhausted |= stable and len(seen) >= total
+        incomplete |= empty and len(seen) < total
+    return exhausted and not incomplete, incomplete
+
+
+def query_counts(plan: SearchPlan, pages: list[dict]) -> dict[str, int]:
+    approved = {fingerprint(q.model_dump(mode="json")) for group in plan.rounds for q in group}
+    receipts: dict[str, list[dict]] = {}
+    for page in pages:
+        key = fingerprint(page["query"])
+        if key in approved:
+            receipts.setdefault(key, []).append(page)
+    return {
+        "approved_queries": len(approved),
+        "retrieved_queries": len(receipts),
+        "exhausted_queries": sum(
+            page_status(group)[0] and not any(p["invalid_rows"] for p in group)
+            for group in receipts.values()
+        ),
+    }
+
+
 class SearchWorkflow:
     def __init__(
         self, store: EvidenceStore, adapters: SearchAdapters, limits: Limits, *, review_enabled=False,
@@ -89,6 +123,10 @@ class SearchWorkflow:
                     "search_approved": [item.model_dump(mode="json") for item in eligible],
                     "pending_tool_calls": [], "tool_repair_count": 0, "tool_repair_feedback": None,
                 }
+        planned = plan or propose_search(scope, self.limits.target)
+        coverage = query_counts(planned, self.store.pages(state["run_id"]))
+        if coverage["exhausted_queries"] != coverage["approved_queries"]:
+            return self._stop(state, "search_coverage_incomplete", incomplete=True)
         return self._stop(state, "approved_scope_exhausted")
 
     @staticmethod
@@ -294,34 +332,24 @@ class SearchWorkflow:
         target = plan["target_ads"] if plan else self.limits.target
         if observed >= target:
             return self._stop(state, "accepted_target" if self.review_enabled else "candidate_target")
-        ids = receipt["posting_ids"]
         prior_variant = [
             row for row in self.store.pages(run_id)
             if row["query"] == receipt["query"] and row["page"] < cursor
         ]
-        repeated = bool(ids) and any(row["posting_ids"] == ids for row in prior_variant)
-        incomplete = state.get("search_incomplete", False) or bool(receipt["invalid_rows"])
-        empty = receipt["returned_rows"] == 0
-        exhausted = receipt["exhausted"] or empty
-        total = receipt["provider_total"]
-        if total is not None:
-            observed_ids = set(ids)
-            for row in prior_variant:
-                observed_ids.update(row["posting_ids"])
-            unchanged_total = all(row["provider_total"] in (None, total) for row in prior_variant)
-            exhausted |= unchanged_total and len(observed_ids) >= total
-            incomplete |= empty and len(observed_ids) < total
-        if not exhausted and not repeated and cursor < self.limits.pages_per_variant:
+        exhausted, invalid = page_status([*prior_variant, receipt])
+        incomplete = state.get("search_incomplete", False) or invalid or bool(receipt["invalid_rows"])
+        if not exhausted and not invalid and cursor < self.limits.pages_per_variant:
             return {"stage": "fetch_page", "search_route": "fetch", "search_page": cursor + 1,
                     "search_incomplete": incomplete}
-        incomplete |= repeated or not exhausted
+        incomplete |= not exhausted
         if variant + 1 < len(state["pending_tool_calls"]):
             return {"stage": "fetch_page", "search_route": "fetch", "search_page": 1,
                     "search_variant_index": variant + 1, "search_incomplete": incomplete}
         return {"stage": "fetch_page", "search_route": "broaden", "search_incomplete": incomplete}
 
     def broaden(self, state: ScoutState) -> dict:
-        return self.prepare(state, first_round=state["search_round"] + 1)
+        # Selection may return a subset. Finish this round before widening.
+        return self.prepare(state, first_round=state["search_round"])
 
     def _stop(
         self, state: ScoutState, reason: str, *, failure: bool = False, incomplete: bool = False,

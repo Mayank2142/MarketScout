@@ -3,32 +3,9 @@
 import re
 
 from .contracts import HiringRequest
+from .geography import COUNTRIES, US_REGIONS
 from .grounding import contains, location_aliases, normalized
 
-US_REGIONS = {
-    "al": "alabama", "ak": "alaska", "az": "arizona", "ar": "arkansas", "ca": "california",
-    "co": "colorado", "ct": "connecticut", "de": "delaware", "fl": "florida", "ga": "georgia",
-    "hi": "hawaii", "id": "idaho", "il": "illinois", "in": "indiana", "ia": "iowa",
-    "ks": "kansas", "ky": "kentucky", "la": "louisiana", "me": "maine", "md": "maryland",
-    "ma": "massachusetts", "mi": "michigan", "mn": "minnesota", "ms": "mississippi",
-    "mo": "missouri", "mt": "montana", "ne": "nebraska", "nv": "nevada", "nh": "new hampshire",
-    "nj": "new jersey", "nm": "new mexico", "ny": "new york", "nc": "north carolina",
-    "nd": "north dakota", "oh": "ohio", "ok": "oklahoma", "or": "oregon", "pa": "pennsylvania",
-    "ri": "rhode island", "sc": "south carolina", "sd": "south dakota", "tn": "tennessee",
-    "tx": "texas", "ut": "utah", "vt": "vermont", "va": "virginia", "wa": "washington",
-    "wv": "west virginia", "wi": "wisconsin", "wy": "wyoming", "dc": "district of columbia",
-}
-US_REGIONS.update({name: name for name in US_REGIONS.values()})
-
-_COUNTRIES = {
-    "us": {"us", "usa", "united states", "united states of america"},
-    "gb": {"gb", "uk", "united kingdom", "great britain"},
-    "in": {"in", "india"},
-    "ca": {"canada"}, "au": {"australia"}, "nz": {"new zealand"}, "de": {"germany"},
-    "fr": {"france"}, "it": {"italy"}, "nl": {"netherlands"}, "es": {"spain"},
-    "at": {"austria"}, "be": {"belgium"}, "pl": {"poland"}, "br": {"brazil"},
-    "sg": {"singapore"}, "za": {"south africa"}, "mx": {"mexico"}, "ch": {"switzerland"},
-}
 _REGIONS = {
     "gb": {"england", "scotland", "wales", "northern ireland"},
     "in": {
@@ -52,12 +29,12 @@ def _words(text: str) -> str:
 
 _ADMIN = {
     *(name for name in US_REGIONS if len(name) > 2),
-    *(name for values in _COUNTRIES.values() for name in values if len(name) > 2),
+    *(name for values in COUNTRIES.values() for name in values if len(name) > 2),
     *(name for values in _REGIONS.values() for name in values),
 }
 _ADMIN_PATTERN = "|".join(re.escape(name) for name in sorted(_ADMIN, key=lambda name: (-len(name), name)))
 _COUNTRY_PATTERN = "|".join(
-    re.escape(name) for name in sorted(set().union(*_COUNTRIES.values()) - {"in"}, key=lambda name: (-len(name), name))
+    re.escape(name) for name in sorted(set().union(*COUNTRIES.values()) - {"in"}, key=lambda name: (-len(name), name))
 )
 _ADMIN_MENTION = re.compile(rf"\b(?:in|near|across|from|around|for) (?:the )?({_ADMIN_PATTERN})\b")
 _PLACE_WORD = r"(?:[^\W\da-z_][^\W_]*(?:[-'’][^\W_]+)*)"
@@ -68,7 +45,7 @@ _PROPER_PLACE = re.compile(
 
 class MarketScope:
     def __init__(self, scope: HiringRequest):
-        self.country = _COUNTRIES.get(scope.country, {scope.country})
+        self.country = COUNTRIES.get(scope.country, {scope.country})
         parts = [_words(part) for part in scope.location.split(",") if _words(part)]
         self.parts = [part for part in parts if part not in self.country] or parts
         self.locality = set(location_aliases(self.parts[0])) if self.parts else set()

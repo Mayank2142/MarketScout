@@ -13,8 +13,8 @@ from .analysis import AnalysisWorkflow
 from .config import Limits
 from .contracts import CurrencySource, HiringRequest, Intake, ScopeRevision
 from .evidence import EvidenceStore, fingerprint
-from .grounding import location_aliases, normalized
-from .market_scope import US_REGIONS
+from .geography import COUNTRIES, US_REGIONS
+from .grounding import contains, location_aliases, normalized
 from .models import ModelCallable, ModelError, ModelResult
 from .ports import ProviderError
 from .report import ReportWorkflow
@@ -36,9 +36,17 @@ _SCOPE_QUESTION = re.compile(
 )
 _GEOGRAPHY = re.compile(r"\b(?:city|location|region|country|state|jurisdiction)\b", re.IGNORECASE)
 _SCOPE_CHANGE = re.compile(r"\b(?:statewide|instead|broaden|widen|across (?:the|all of)|whole state)\b", re.IGNORECASE)
-_FIXTURE_CURRENCY = re.compile(
-    r"(?:^|,\s*|\b(?:report|pay|salary)\s+in\s+|\bcurrency\s*[:=]?\s*)([A-Z]{3})\s*[.!]?\s*$",
+_DAYS = re.compile(r"\b(\d{1,4})[ -]+days?\b")
+_SENIORITY = re.compile(r"\b(senior|junior|mid|principal|staff|lead|sr|jr)\b")
+_MODE = re.compile(r"\b(remote|hybrid|on[ -]?site)\b")
+_CURRENCY = re.compile(
+    r"(?:^|[,;]\s*|\b(?:report|pay|salary)\s+in\s+|\bcurrency\s*[:=]?\s*)"
+    r"(" + "|".join(sorted(set(CURRENCIES.values()))) + r")(?=\s*(?:[,;.!]|$))",
     re.IGNORECASE,
+)
+_FIXTURE_RETRY = (
+    "This fixture supports one role and market, one work arrangement, seniority, currency and 1–90 days. "
+    "Which supported request should replace it? Try Senior Data Analyst, Austin, Texas, remote only, past 14 days."
 )
 
 
@@ -76,13 +84,11 @@ def _has_explicit_scope(request: str, scope: HiringRequest) -> bool:
 
 def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState) -> HiringRequest:
     """Keep a user-supplied city and state when the model drops one of them."""
-    parts = [part.strip() for part in request.split(",")]
-    if len(parts) == 4 and normalized(parts[-1]) in {"us", "usa", "united states"}:
-        parts.pop()
-    if scope.country != "us" or len(parts) != 3:
+    parts = [part.strip() for part in re.split(r"[,;]", request)]
+    if scope.country != "us" or len(parts) < 3:
         return scope
-    role, city, region = parts
-    if not city or normalized(role) != normalized(scope.role):
+    role, city, region = parts[:3]
+    if not city or not contains(role, scope.role):
         return scope
     named_state = US_REGIONS.get(normalized(region))
     resolved = normalized(scope.location)
@@ -94,6 +100,60 @@ def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState
                for ident, answer in exchange["answers"].items()):
             return scope
     return scope.model_copy(update={"location": f"{city}, {named_state.title()}"})
+
+
+def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) -> list[str]:
+    """A well-formed model response still needs evidence for its role and market."""
+    answers = [reply for turn in exchanges for reply in turn["answers"].values()]
+    text = normalized(" ".join([request, *answers]))
+    questions = []
+    role = normalized(scope.role)
+    # A discipline may be supplied separately in a clarification.
+    supported_role = contains(text, role) or (answers and all(contains(text, word) for word in role.split()))
+    if not supported_role or role in {"engineer", "analyst", "developer", "manager"}:
+        questions.append("Which specific role or discipline should the search cover?")
+
+    countries = COUNTRIES.get(scope.country, {scope.country})
+    parts = [normalized(p) for p in scope.location.split(",") if p.strip()]
+    places = [p for p in parts if p not in countries]
+    regions = US_REGIONS if scope.country == "us" else {}
+    for part in places or parts:
+        aliases = location_aliases(part)
+        if part in regions:
+            aliases = tuple(key for key, value in regions.items() if value == regions[part])
+        if not any(contains(text, alias) for alias in aliases):
+            questions.append("Which city, state or region should the search cover?")
+            break
+    if len(places) == 1 and places[0] in regions and not (
+        _SCOPE_CHANGE.search(text) or any(normalized(a) in regions for a in answers)
+    ):
+        questions.append("Which city should I use, or should I search statewide?")
+    named_country = next((answer for answer in reversed(answers)
+                          if any(normalized(answer) in names for names in COUNTRIES.values())), None)
+    if any(contains(named_country or text, name) for code, names in COUNTRIES.items() if code != scope.country
+           for name in names if len(name) > 2):
+        questions.append("Which country should the search cover?")
+    if not re.search(r"\b(?:not|except|optional|any|or|no)\b", text):
+        explicit = _explicit_filters(normalized(request))
+        for reply in answers:
+            explicit.update(_explicit_filters(normalized(reply)))
+        if any(normalized(str(getattr(scope, field))) != normalized(str(value))
+               for field, value in explicit.items()):
+            questions.append("Which seniority, work arrangement, currency and time window should apply?")
+    return questions[:3]
+
+
+def _explicit_filters(text: str) -> dict:
+    filters = {}
+    if match := _SENIORITY.search(text):
+        filters["seniority"] = {"sr": "senior", "jr": "junior"}.get(match[1], match[1])
+    if match := _MODE.search(text):
+        filters["work_mode"] = "onsite" if match[1].startswith("on") else match[1]
+    if match := _DAYS.search(text):
+        filters["days"] = int(match[1])
+    if match := _CURRENCY.search(text):
+        filters["currency"] = match[1].upper()
+    return filters
 
 
 def build_graph(
@@ -190,6 +250,8 @@ def build_graph(
             for question in questions
         ):
             questions = []
+        if scope and not questions:
+            questions = _scope_questions(scope, payload["request"], payload["exchanges"])
         # A complete scope and unresolved questions cannot both authorize retrieval.
         if questions:
             scope = None
@@ -421,6 +483,8 @@ def fixture_intake(payload: dict) -> ModelResult:
     """Deterministic, offline example adapter. It only recognizes fixture scopes."""
     parts = [payload["request"]]
     for exchange in payload["exchanges"]:
+        if exchange["questions"][0]["text"] == _FIXTURE_RETRY:
+            parts.clear()
         parts.extend(exchange["answers"].values())
     text = normalized(" ".join(parts))
     scope = None
@@ -434,11 +498,24 @@ def fixture_intake(payload: dict) -> ModelResult:
     elif "mechanical" in text and "austin" in text and "texas" in text:
         scope = HiringRequest(role="Mechanical Engineer", location="Austin, Texas", country="us")
     if scope is not None:
-        for part in reversed(parts):
-            match = _FIXTURE_CURRENCY.search(part)
-            if match and (code := match[1].upper()) in CURRENCIES.values():
-                scope = scope.model_copy(update={"currency": code})
-                break
+        filters = _explicit_filters(text)
+        # A preference about industry experience is separate from the report currency.
+        remaining = re.sub(r"\bprefer(?:red)?\s+[\w -]+?\s+experience\b", "", text)
+        for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY):
+            remaining = pattern.sub(" ", remaining)
+        remaining = re.sub(
+            r"\b(?:data analyst|mechanical engineer|mechanical|engineer|texas|austin|denver|colorado|"
+            r"bengaluru|bangalore|india|united states|us|usa|in|for|only|the|past|last|currency|"
+            r"salary|pay|report|level|fully|hire|hiring|a|an|of|over|with|days)\b", " ", remaining,
+        )
+        if (
+            not 1 <= filters.get("days", 30) <= 90
+            or any(len(set(pattern.findall(text))) > 1 for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY))
+            or re.search(r"\w", remaining)
+            or len(set(re.findall(r"\b(?:austin|denver|bengaluru|bangalore)\b", text))) > 1
+        ):
+            return ModelResult({"questions": [_FIXTURE_RETRY]})
+        scope = scope.model_copy(update=filters)
     questions = [] if scope else [
         "Which role or engineering discipline are you hiring for?",
         "Which city or region should the search cover?",

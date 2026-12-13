@@ -16,6 +16,10 @@ Requested skills require exact, verified positive context. Counts use one canoni
 
 ## Compensation and comparison
 
+The base-pay verifier checks the full snippet before counting an amount. In the controlled 15-posting regression a USD 6,000 annual training budget contributes zero disclosures. Adding an explicit USD 90,000 base salary to each ad produces a USD 90,000 median. Required and preferred skill labels also need a matching cue within the skill's own clause. A compound quote that requires SQL and explicitly denies using Python contributes only SQL to the requested skills. [Report regressions](../tests/test_reports.py) · [Skill regressions](../tests/test_metrics.py)
+
+Run Notes show how many distinct approved queries returned a page and how many exhausted their results. An empty page with unseen provider results, a repeated page, or a truncated query cannot prove exhaustion. The selector gets the remaining queries from the same round before widening. Historical briefs lacking these counts remain readable and have numeric comparisons withheld. New runs record formula version `v2`. A previous clarification or plan pause can upgrade before the search cutoff is frozen. The configuration guard blocks mixing versions in an interrupted search with an existing cutoff. [Search logic](../src/scout/search.py) · [Comparison rules](../src/scout/compare.py)
+
 The same server-side policy governs the dashboard, Findings, assistant and Markdown and JSON exports. Median and quartile findings show **Insufficient sample** below five comparable annual base-pay observations in one currency. Individual posting amounts remain available through evidence details. The dashboard shows the comparable share beside the median. A visible estimate is directional when the report is partial, confidence is low, fewer than 15 postings support it, or coverage is below 50%.
 
 The Denver fixture exercises a supported pay estimate with 20 comparable annual postings. It also shows a complete, below-target search with 20 of 50 relevant postings and two attempted expansions. [Reproduce the supported-pay fixture](pay-evidence-fixture.md)

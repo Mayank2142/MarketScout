@@ -92,6 +92,15 @@ class EvidenceStore:
                 raise KeyError(run_id)
             return json.loads(row[0])
 
+    def upgrade_pending_manifest(self, run_id: str, original: dict, upgraded: dict) -> None:
+        with self.connect() as db:
+            changed = db.execute(
+                "UPDATE runs SET manifest_json=? WHERE run_id=? AND manifest_json=? AND as_of_utc IS NULL",
+                (serialize(upgraded), run_id, serialize(original)),
+            )
+            if not changed.rowcount:
+                raise RuntimeError("The run changed before its pre-search upgrade.")
+
     def has_run(self, run_id: str) -> bool:
         with self.connect() as db:
             return db.execute("SELECT 1 FROM runs WHERE run_id=?", (run_id,)).fetchone() is not None

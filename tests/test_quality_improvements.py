@@ -50,6 +50,11 @@ def test_market_quotes_check_literal_places_and_ignore_a_saved_scope_echo():
 def test_comparison_rejects_directional_pay_and_unmatched_search_execution():
     suite = Holdout.model_validate_json(HOLDOUT.read_bytes())
     left = suite.briefs["springfield_ma"]
+    legacy = compare_briefs(left, left)
+    assert legacy.median_difference is None and legacy.disclosure_difference is None
+    assert any("receipts" in reason for reason in legacy.blockers)
+    queries = len({(p["query"]["title"], p["query"]["days"]) for p in left.run_notes.searches})
+    left.run_notes.counts.update(approved_queries=queries, retrieved_queries=queries, exhausted_queries=queries)
     right = left.model_copy(deep=True)
     right.scope.location = "Pittsfield, Massachusetts"
     assert compare_briefs(left, right).median_difference == 0

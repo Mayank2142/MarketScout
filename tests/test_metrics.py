@@ -182,6 +182,17 @@ def test_requested_skills_keep_the_strongest_grounded_alias_and_exclude_negated_
     assert any("Python was mentioned" in item.statement for item in result.findings)
 
 
+@pytest.mark.parametrize(("text", "expected"), [
+    ("SQL is required and this role does not use Python.", ["SQL"]),
+    ("SQL is required and Python is preferred.", ["SQL"]),
+    ("SQL and Python are required.", ["Python", "SQL"]),
+])
+def test_skill_requirement_cues_are_local_to_the_named_skill(text, expected):
+    posting, review = row(1, description=text)
+    review.skills = [SkillMention(label=name, quote=text, requirement="required") for name in ("SQL", "Python")]
+    assert market([(posting, review)]).recommendations.skills == expected
+
+
 def test_representative_title_ties_and_scope_fallback():
     roles = [
         row(1, title="Data Analyst - Insights"), row(2, title="Data Analyst - Insights"),

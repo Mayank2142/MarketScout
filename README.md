@@ -36,9 +36,12 @@ Open the [local workspace](http://127.0.0.1:8765/) and select **Synthetic fixtur
 | Try | What to expect |
 | --- | --- |
 | `Data Analyst, Austin, Texas` | A saved report with skill findings, pay evidence and both exports. |
+| `Senior Data Analyst, Austin, Texas, remote only, past 14 days` | Enable plan review to see the three filters. One synthetic posting qualifies. The report withholds a pay benchmark and shows three exhausted queries. |
 | `Engineer, Texas` | A clarification pause. Answer **Mechanical Engineer** and **Austin, Texas** to resume. |
 | `Data Analyst, Bengaluru` | A second synthetic market. Open **Saved briefs** and compare it with Austin to see how the app handles different currencies. |
 | `Data Analyst, Denver, Colorado` | A supported pay band from 20 comparable postings, title and skill recommendation evidence, and an explicit below-target explanation. [Reproduction and expected values](docs/pay-evidence-fixture.md) |
+
+Fixtures accept one seniority level, one arrangement (remote, hybrid or onsite), a window of 1–90 days and an optional currency such as `, USD`. Unsupported combinations can prompt for a replacement request. An explicit window stays fixed through title expansion. Use the original Austin request to see the six-posting cohort alongside the single filtered result.
 
 For frontend development, keep the API running and start `npm --prefix frontend run dev`. Open the [Vite workspace](http://127.0.0.1:5173/). The [frontend environment example](frontend/.env.example) shows how to change the proxy target.
 
@@ -178,7 +181,8 @@ MarketScout/
 ## Known limitations
 
 - One jobs provider supplies an observed sample within search and provider limits. Snippet length, missing dates, and unclear work arrangements can reduce usable coverage.
-- A requested work arrangement requires explicit evidence. Run Notes report excluded arrangements and unclear eligibility. The outlook estimates demand pressure from postings and employer activity.
+- The agent asks for clarification when the proposed role or market lacks support in the request and answers. A city match requires locality evidence. Mandatory office attendance and temporary remote arrangements can disqualify an otherwise remote-looking listing.
+- Run Notes distinguish approved queries, those with retrieved pages and those with verified exhaustion. Early target stops and incomplete coverage limit numeric comparisons. Historical briefs without these counts can still be inspected side by side.
 - Pay benchmarks require comparable annual base-pay in the same currency. A thin sample can still support demand or skill findings while withholding pay estimates.
 - A single shared process admits one active action per source. Simultaneous reviewer submissions may receive a busy response. [Shared pilot results](docs/shared-pilot-results.md)
 

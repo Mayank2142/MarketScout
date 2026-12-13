@@ -16,7 +16,7 @@ flowchart LR
     E -->|Approve| F
     F --> G[Filter postings and merge reviews]
     G --> H{Enough verified evidence?}
-    H -->|Eligible expansion| F
+    H -->|Remaining query or eligible expansion| F
     H -->|Finish| I[Calculate and save brief]
 ```
 
@@ -28,7 +28,7 @@ Ambiguous requests pause for clarification. Reviewers can also opt into pre-fetc
 
 ## Failure modes
 
-A malformed intake gets one bounded repair. Work-mode filters require explicit evidence, and Run Notes count exclusions. Thin samples and sparse disclosures limit what the agent can report. Both live briefs had one comparable annual pay observation and withheld the benchmark. [Live samples](../samples/) · [Pay fixture](pay-evidence-fixture.md)
+A malformed intake gets one repair. Unsupported role and location choices trigger clarification. The agent checks locality and work schedules before counting jobs, ties each skill to its own requirement, and separates base pay from benefits. Run Notes count approved, retrieved and exhausted queries. Both live briefs withheld pay benchmarks because each had one comparable annual observation. [Live samples](../samples/) · [Pay fixture](pay-evidence-fixture.md)
 
 ## What comes next
 

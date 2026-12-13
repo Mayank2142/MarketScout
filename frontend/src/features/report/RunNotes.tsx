@@ -20,6 +20,10 @@ export function RunNotes({ notes, currency }: { notes: MarketBrief["run_notes"];
         <div><dt>Provider</dt><dd>{notes.provider}</dd></div>
         <div><dt>Reporting cutoff (UTC)</dt><dd className="mono">{notes.as_of_utc}</dd></div>
         <div><dt>Pages retrieved</dt><dd className="mono">{notes.retrieved_pages}</dd></div>
+        {notes.counts.approved_queries != null && <div>
+          <dt>Approved queries</dt>
+          <dd>{notes.counts.retrieved_queries} of {notes.counts.approved_queries} retrieved, {notes.counts.exhausted_queries} exhausted</dd>
+        </div>}
         <div><dt>Postings reviewed</dt><dd className="mono">{notes.analysed_ads}</dd></div>
         <div><dt>Relevant postings</dt><dd className="mono">{notes.accepted_ads}</dd></div>
         {coverage && <>

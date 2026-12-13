@@ -22,6 +22,56 @@ def answers(snapshot, first, second):
     return dict(zip((q.id for q in snapshot.pending_questions), (first, second), strict=True))
 
 
+@pytest.mark.parametrize(("request_text", "role", "place"), [
+    ("Engineer, Texas", "Mechanical Engineer", "Austin, Texas"),
+    ("Data Analyst, Austin, Texas", "Data Analyst", "Dallas, Texas"),
+    ("Data Analyst, Springfield, Illinois", "Data Analyst", "Springfield, Massachusetts"),
+])
+def test_unconfirmed_market_pauses_before_jobs_even_with_valid_model_output(tmp_path, request_text, role, place):
+    fetched = []
+
+    def intake(payload):
+        if payload["exchanges"]:
+            return ModelResult({"scope": {"role": "Data Analyst", "location": "Austin, Texas", "country": "us"}})
+        return ModelResult({"scope": {"role": role, "location": place, "country": "us"}})
+
+    def fetch(scope, _):
+        fetched.append(scope.location)
+        return FetchOutcome("ok")
+
+    with service(tmp_path, intake=intake, fetch=fetch) as runs:
+        pause = runs.start(request_text)
+        assert pause.status == "waiting_input" and 1 <= len(pause.pending_questions) <= 3
+        assert not fetched
+    with service(tmp_path, intake=intake, fetch=fetch) as reopened:
+        reply = {q.id: "Data Analyst, Austin, Texas" for q in pause.pending_questions}
+        result = reopened.resume(pause.run_id, pause.interrupt_id, reply)
+        assert result.run_id == pause.run_id and fetched == ["Austin, Texas"]
+
+
+def test_unsupported_fixture_window_can_be_corrected_before_retrieval(tmp_path):
+    with service(tmp_path) as runs:
+        paused = runs.start("Data Analyst, Austin, Texas, past 120 days")
+        assert paused.status == "waiting_input" and paused.progress_counts["jobs_calls"] == 0
+        question = paused.pending_questions[0]
+        assert "fixture" in question.text
+        ready = runs.resume(paused.run_id, paused.interrupt_id, {
+            question.id: "Senior Data Analyst, Austin, Texas, remote only, past 14 days",
+        })
+        assert ready.scope.days == 14 and ready.scope.seniority == "senior"
+        assert ready.scope.work_mode == "remote"
+
+
+def test_pending_pre_search_run_can_resume_under_new_pay_rules(tmp_path):
+    with service(tmp_path) as runs:
+        runs._configuration["formula_version"] = "v1"
+        paused = runs.start("Engineer, Texas")
+    with service(tmp_path) as runs:
+        result = runs.resume(paused.run_id, paused.interrupt_id, answers(paused, "Mechanical", "Austin, Texas"))
+        assert result.status == "ready_to_search"
+        assert runs.store.manifest(result.run_id)["formula_version"] == "v2"
+
+
 def test_clear_request_and_repeated_start(tmp_path):
     calls = []
 

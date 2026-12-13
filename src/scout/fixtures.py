@@ -42,6 +42,9 @@ class FixtureJobs:
             locations=["Out of scope fixture region"], employer="Fixture Employer",
             posted_at=date,
         ))
+        if query.location == "Austin, Texas" and not mechanical:
+            postings[0].title = "Senior Data Analyst"
+            postings[0].description = "Fully remote role. " + postings[0].description
         return ProviderPage(
             postings=postings, total=len(postings), returned_rows=len(postings), exhausted=True,
         )

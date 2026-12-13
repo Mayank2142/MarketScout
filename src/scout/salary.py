@@ -56,14 +56,16 @@ _PAY = re.compile(
 )
 _CUE = re.compile(
     r"\b(?:(?P<period>annual|yearly|monthly|hourly)\s+)?"
-    r"(?:base salary|salary|base pay|pay|hourly rate|wage)"
+    r"(?:base salary|salary|base pay|base compensation|pay|hourly rate|wages?)"
     r"(?:\s+(?:range|of|is|between))*\s*[:=]?\s*$"
 )
-_NON_BASE = re.compile(
-    r"\b(?:bonus|commission|ote|equity|allowance|relocation|budget|revenue|benefits?)"
-    r"(?:\s+(?:range|of|is|between|up to|from))*\s*[:=]?\s*$"
+_NON_BASE = (
+    r"(?:bonus(?:es)?|commission|ote|equity|allowance|relocation|budget|revenue|benefits?"
+    r"|stipend|reimbursement|training|tuition|insurance|expenses?|incentives?|grants?)"
 )
-_NON_BASE_SUFFIX = re.compile(r"^\s*(?:in\s+)?(?:bonus|commission|equity|allowance)\b")
+_NON_BASE_SUFFIX = re.compile(rf"^\s*(?:(?:in|for|towards?|of|as|a|an|annual)\s+)*{_NON_BASE}\b")
+_BASE_SUFFIX = re.compile(r"^\s*(?:in |as )?(?:base )?(?:salary|pay|wages?)\b")
+_CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|,\s+|\b(?:plus|and)\b")
 _HOURS = re.compile(r"(?<![\d\-])\b([1-9]\d?(?:\.\d+)?)\s*hours?\s*(?:per|/|a)\s*week\b")
 _PART_TIME = re.compile(r"\bpart[- ]time\b")
 _FULL_TIME = re.compile(r"\bfull[- ]time\b")
@@ -124,9 +126,15 @@ def _match_pay(match: re.Match[str], snippet: str, country: str) -> tuple[PayEvi
     left = snippet[max(0, start - 65):start]
     cue = _CUE.search(left)
     period_token = match["period"]
-    if (not cue and not period_token) or _NON_BASE.search(left):
+    suffix = snippet[match.end():]
+    base_suffix = _BASE_SUFFIX.match(suffix)
+    if _NON_BASE_SUFFIX.search(suffix):
         return None
-    if _NON_BASE_SUFFIX.search(snippet[match.end():]):
+    clause = _CLAUSE_BREAK.split(snippet[:start])[-1].strip()
+    if re.search(rf"\b{_NON_BASE}\b", clause) and not (cue and "base" in cue[0]):
+        return None
+    # Accept standalone pay lines. A period alone cannot classify money in prose.
+    if not cue and not base_suffix and (not period_token or clause):
         return None
 
     labels = {
@@ -162,7 +170,7 @@ def _match_pay(match: re.Match[str], snippet: str, country: str) -> tuple[PayEvi
     if cue and "hourly rate" in cue.group(0) and period is None:
         period = "hourly"
     # A bare duration or quantity is insufficient without a salary cue or a currency-like unit.
-    if not cue and not (labels or period_token == "lpa"):
+    if not cue and not base_suffix and not (labels or period_token == "lpa"):
         return None
     if not high_raw:
         if match["bound"] in {"up to", "maximum"}:
@@ -170,7 +178,8 @@ def _match_pay(match: re.Match[str], snippet: str, country: str) -> tuple[PayEvi
         elif match["bound"] in {"from", "starting at", "at least", "minimum"}:
             high = None
     quote_start = max(0, start - 65) + cue.start() if cue else start
-    return PayEvidence(low, high, currency, period, "text"), snippet[quote_start:match.end()].strip()
+    quote_end = match.end() + (base_suffix.end() if base_suffix else 0)
+    return PayEvidence(low, high, currency, period, "text"), snippet[quote_start:quote_end].strip()
 
 
 def explicit_pay(text: str, country: str) -> tuple[PayEvidence, str] | None:
@@ -235,8 +244,8 @@ def _annual_bounds(
 def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayObservation:
     sources: list[PayEvidence] = []
     if extraction.pay_quote and normalized(extraction.pay_quote) in normalized(posting.description):
-        matches = explicit_pay(extraction.pay_quote, country)
-        if matches:
+        matches = explicit_pay(posting.description, country)
+        if matches and matches[1] in normalized(extraction.pay_quote):
             sources.append(matches[0])
     if provider := _provider_pay(posting):
         sources.append(provider)

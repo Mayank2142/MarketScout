@@ -85,7 +85,7 @@ class RunService:
             "mode": "live_intake" if paid_intake else "fixture",
             "countries": sorted(countries),
             "prompt_version": "intake-v1",
-            "formula_version": "v1",
+            "formula_version": "v2",
             "limits": asdict(limits),
         }
         if search_adapters is not None:
@@ -330,7 +330,14 @@ class RunService:
             active = self._interrupts(checkpoint)
             if len(active) != 1 or active[0].id != interrupt_id:
                 raise ServiceError("stale_interrupt")
-            self._same_configuration(self.store.manifest(run_id))
+            manifest = self.store.manifest(run_id)
+            if manifest.get("formula_version") == "v1" and not checkpoint.values.get("as_of_utc"):
+                # Paused intake and approval have no job evidence to reclassify.
+                upgraded = {**manifest, "formula_version": "v2"}
+                self._same_configuration(upgraded)
+                self.store.upgrade_pending_manifest(run_id, manifest, upgraded)
+            else:
+                self._same_configuration(manifest)
             prompt = active[0].value
             is_plan = prompt.get("kind") == "search_plan"
             if not cancel and is_plan != (decision is not None):

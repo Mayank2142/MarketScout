@@ -21,6 +21,7 @@ from .render import (
     source_markdown,
 )
 from .report import brief_summary, search_coverage, search_receipts
+from .search import propose_search, query_counts
 
 Journey = Literal["clear", "ambiguous"]
 
@@ -101,6 +102,15 @@ def _audit(store: EvidenceStore, brief: MarketBrief) -> dict:
             raise ReportUnavailable("sample_integrity_failed")
     if notes.search_plan is not None and notes.search_plan.approved.scope != brief.scope:
         raise ReportUnavailable("sample_integrity_failed")
+    if store.manifest(run_id).get("formula_version") == "v2":
+        approved = (notes.search_plan.approved if notes.search_plan else
+                    propose_search(brief.scope, store.manifest(run_id)["limits"]["target"]))
+        counts = query_counts(approved, pages)
+        if any(notes.counts.get(key) != value for key, value in counts.items()):
+            raise ReportUnavailable("sample_integrity_failed")
+        if (notes.search_stop_reason == "approved_scope_exhausted"
+                and counts["approved_queries"] != counts["exhausted_queries"]):
+            raise ReportUnavailable("sample_integrity_failed")
     if any(revision.after_clarifications > len(notes.exchanges) for revision in notes.scope_revisions):
         raise ReportUnavailable("sample_integrity_failed")
     return _evidence_index(brief, rows, pages)

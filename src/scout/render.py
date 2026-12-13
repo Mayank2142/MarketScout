@@ -178,6 +178,11 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
         f"- Reviewed {notes.analysed_ads} postings and accepted {notes.accepted_ads}.",
         f"- Retrieved {notes.retrieved_pages} pages.",
     ])
+    if "approved_queries" in notes.counts:
+        lines.append(
+            f"- **Approved queries** {notes.counts['retrieved_queries']} of {notes.counts['approved_queries']} "
+            f"retrieved, {notes.counts['exhausted_queries']} exhausted."
+        )
     if coverage := notes.search_coverage:
         if coverage.target_ads is not None:
             lines.append(f"- **Relevant-posting target** {coverage.target_ads}")

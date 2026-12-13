@@ -3,12 +3,7 @@ import unicodedata
 from datetime import UTC, datetime, timedelta
 
 from .contracts import Extraction, HiringRequest, Posting, SkillMention, WorkMode
-
-_COUNTRY_ALIASES = {
-    "us": {"us", "usa", "united states", "united states of america"},
-    "gb": {"uk", "gb", "united kingdom", "great britain"},
-    "in": {"india", "in"},
-}
+from .geography import COUNTRIES, US_REGIONS
 
 CITY_ALIASES = {
     "bengaluru": ("bengaluru", "bangalore"),
@@ -113,10 +108,12 @@ _NEGATED_REQUIREMENT = re.compile(
     r"\b(?:not|never)\s+(?:(?:an?|strictly|necessarily|explicitly)\s+)*"
     r"(?:required|a requirement|requirement|necessary|needed|essential|mandatory)\b"
     r"|\b(?:no|without)\b[^.;!?]{0,70}\b(?:experience|knowledge|proficiency|requirement|needed|required)\b"
-    r"|\boptional\b",
+    r"|\b(?:optional|unused|unnecessary|not used|no need for)\b"
+    r"|\b(?:does not|do not|doesn't|don't|never|won't|will not)\s+(?:use|need|require)\b",
 )
 _COMPLETED_CUE = re.compile(
-    r"(\b(?:required|needed|necessary|essential|mandatory|preferred|desirable|optional|a plus)\b)\s*,",
+    r"(\b(?:required|needed|necessary|essential|mandatory|preferred|desirable|optional|a plus)\b)"
+    r"\s*(?:,|\band\b)",
 )
 _SKILL_CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|\b(?:but|whereas|however)\b")
 
@@ -124,9 +121,16 @@ _SKILL_CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|\b(?:but|whereas|however)\b"
 def _verified_requirement(skill: SkillMention, quote: str, contexts: list[str]) -> SkillMention:
     cue = _SKILL_REQUIREMENT.get(skill.requirement)
     quote = quote.rstrip(" .!?;,")
-    if cue is not None and (not cue.search(quote) or not any(
-        quote in context and not _NEGATED_REQUIREMENT.search(context) for context in contexts
-    )):
+    aliases = SKILL_ALIASES.get(skill.label, (skill.label,))
+    # A single model quote can span multiple requirements. Verify the shared
+    # phrase against the enclosing source clause so a shorter quote cannot hide a denial.
+    phrases = _SKILL_CLAUSE_BREAK.split(_COMPLETED_CUE.sub(r"\1;", quote))
+    if cue is not None and not any(
+        cue.search(phrase) and _grounded_skill(context, phrase, aliases)
+        and not _NEGATED_REQUIREMENT.search(context)
+        for phrase in phrases if phrase.strip()
+        for context in contexts if phrase in context
+    ):
         return skill.model_copy(update={"requirement": "mentioned"})
     return skill
 
@@ -149,14 +153,33 @@ def location_aliases(value: str) -> tuple[str, ...]:
     return (value,)
 
 
-def location_matches(request: HiringRequest, posting: Posting) -> bool:
-    parts = [p.strip() for p in request.location.split(",") if p.strip()]
-    country_aliases = _COUNTRY_ALIASES.get(request.country, {request.country})
-    required = [p for p in parts if normalized(p) not in country_aliases]
-    return bool(parts) and all(
-        any(contains(loc, alias) for alias in location_aliases(part) for loc in posting.locations)
-        for part in required
-    )
+def _location_rejection(request: HiringRequest, posting: Posting) -> str | None:
+    countries = COUNTRIES.get(request.country, {request.country})
+    parts = [normalized(p) for p in request.location.split(",") if p.strip()]
+    required = [p for p in parts if p not in countries]
+    area = [normalized(part) for part in posting.location_area if part]
+    fields = {normalized(p) for value in posting.locations for p in value.split(",") if p.strip()}
+    fields.update(area)
+    if not fields or not parts:
+        return "location_unverified"
+    if area and any(area[0] in names for names in COUNTRIES.values()) and area[0] not in countries:
+        return "location_mismatch"
+    if not required:
+        return None if fields & countries else "location_unverified"
+    regions = US_REGIONS if request.country == "us" else {}
+    qualifiers = {regions.get(field, field) for field in fields}
+    if len(required) == 1 and required[0] in regions:
+        return None if regions[required[0]] in qualifiers else "location_mismatch"
+    # Adzuna's area runs from broad to narrow. A county name cannot prove a city.
+    aliases = set(location_aliases(required[0]))
+    if area and area[-1] not in aliases:
+        return "location_unverified" if area[-1] in regions or area[-1] in countries else "location_mismatch"
+    if not aliases.intersection(fields):
+        return "location_mismatch"
+    for part in required[1:]:
+        if regions.get(part, part) not in qualifiers:
+            return "location_mismatch" if part in regions and fields & regions.keys() else "location_unverified"
+    return None
 
 
 _MODE_TERMS: dict[WorkMode, str] = {
@@ -201,11 +224,23 @@ _REMOTE_REGION_ONLY = re.compile(
     r"\bremote(?:\s+(?:work|position|role|job))?\s+(?:in|within|from)\s+"
     r"(?:the\s+)?([^.!?;]{1,80}?)\s+only\b",
 )
+_REQUIRED_ATTENDANCE = re.compile(
+    r"\b(?:must|required to|expected to)\s+(?:work|be|come|report)\s+"
+    r"(?:on[ -]?site|(?:in|to|at) (?:the |our )?office)\b"
+    r"|\b(?:on[ -]?site|in (?:the )?office)\s+(?:for )?(?:[1-7]|one|two|three|four|five) days?\b"
+    r"|\b(?:[1-7]|one|two|three|four|five) days?\s+(?:(?:a|per) week )?(?:on[ -]?site|in (?:the )?office)\b"
+)
+_TEMPORARY_REMOTE = re.compile(
+    r"\b(?:remote(?: work)?|work from home)\b[^.;!?]{0,50}\b(?:only (?:during|for|until)|temporar(?:y|ily))\b"
+    r"|\b(?:temporary|temporarily) remote\b"
+)
 
 
 def _work_mode_rejection(posting: Posting, scope: HiringRequest, mode: WorkMode) -> str | None:
     title = normalized(posting.title)
     description = normalized(posting.description)
+    if mode == "remote" and (_REQUIRED_ATTENDANCE.search(description) or _TEMPORARY_REMOTE.search(description)):
+        return "work_mode_unverified"
     clauses = [title, *_MODE_CLAUSE_BREAK.split(description)]
     asserted: set[WorkMode] = set()
     denied: set[WorkMode] = set()
@@ -226,7 +261,7 @@ def _work_mode_rejection(posting: Posting, scope: HiringRequest, mode: WorkMode)
     if mode not in asserted:
         return "work_mode_unverified"
     if mode == "remote":
-        geography = _COUNTRY_ALIASES.get(scope.country, {scope.country})
+        geography = COUNTRIES.get(scope.country, {scope.country})
         restrictions = _REMOTE_REGION_ONLY.findall(title) + _REMOTE_REGION_ONLY.findall(description)
         if any(not contains(scope.location, place) and place not in geography for place in restrictions):
             return "work_mode_region_unverified"
@@ -234,8 +269,8 @@ def _work_mode_rejection(posting: Posting, scope: HiringRequest, mode: WorkMode)
 
 
 def exclude_reason(posting: Posting, scope: HiringRequest, cutoff: datetime, days: int) -> str | None:
-    if not location_matches(scope, posting):
-        return "location_unverified"
+    if reason := _location_rejection(scope, posting):
+        return reason
     date = parse_date(posting.posted_at)
     if date and date > cutoff:
         return "future_date"

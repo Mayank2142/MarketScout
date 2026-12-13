@@ -8,7 +8,7 @@
 | --- | --- |
 | `run_id` | The service sets the stable UUID at start and uses it as the checkpoint thread and evidence key. |
 | `raw_request` | The service records the submitted hiring request. A scope revision replaces the current text and starts intake again. |
-| `scope` | Intake stores the validated hiring request, including market, filters and any explicit currency or time window. A missing scope routes to clarification. |
+| `scope` | Intake verifies the proposed role, market and explicit filters against the request and answers before planning. Unresolved scope routes to clarification on the same thread. |
 | `clarification_round` | The service initializes the counter. The merge node increments it after applying a clarification, up to two rounds. |
 | `question_candidates` | Intake stores the unresolved questions for the next pause or the final unresolved response. |
 | `questions` | The question node assigns IDs to the current questions. The pause exposes them to the browser and CLI. |
@@ -30,7 +30,7 @@
 | `search_rounds_attempted` | A fetch records a round after a committed page or a jobs-call reservation. It counts distinct rounds, including a provider error on an attempted round. Budget stops before admission add no round. |
 | `search_approved` | Search preparation writes the server-approved tool arguments for the current round. |
 | `pending_tool_calls` | The selector stores the model's validated subset of the approved queries. |
-| `searched_query_keys` | The selector tracks stable query keys across rounds to avoid selecting an earlier query again. |
+| `searched_query_keys` | These keys prevent repeat selection. The selector can choose a subset, so the next pass offers the remaining approved queries in that round. Only saved page receipts can establish exhaustion. |
 | `search_variant_index` | Selection and page advancement track the active query in `pending_tool_calls`. |
 | `search_page` | Page advancement tracks the current page within that query. |
 | `tool_repair_count` | The selector limits the number of repairs for invalid tool proposals in the current round. |
@@ -48,7 +48,7 @@
 | `status` | The workflow records the lifecycle state, including waiting for input, complete, partial and failed. |
 | `stage` | Each node records its progress label for the CLI and web API. |
 | `search_route` | Search nodes choose the next conditional branch, such as fetching, reviewing, broadening or composing. |
-| `search_stop_reason` | The stop node records why search ended, such as scope exhaustion, target reached or provider failure. |
+| `search_stop_reason` | The stop node records an early target, budget or provider stop, incomplete coverage, or verified exhaustion. Run Notes compare distinct approved queries with the retrieved and exhausted counts from saved pages. |
 | `search_incomplete` | Fetch, page advancement and search stop preserve incomplete coverage. Composition also checks remaining candidates and invalid reviews before saving a result. |
 | `provider_fatal` | Fetch or search stop records provider failure for routing and recovery decisions. |
 | `error_code` | Intake and search failure branches record a safe code for the API and CLI. |

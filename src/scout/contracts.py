@@ -124,6 +124,8 @@ class Posting(Contract):
     title: str
     description: str = ""
     locations: list[str] = Field(default_factory=list)
+    location_area: list[str] = Field(default_factory=list)
+    location_display: str | None = None
     employer: str | None = None
     posted_at: str | None = None
     contract_time: str | None = None

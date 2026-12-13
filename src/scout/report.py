@@ -14,11 +14,12 @@ from .contracts import (
 from .evidence import EvidenceStore
 from .grounding import normalized, parse_date
 from .metrics import analyse_market
-from .search import DEFAULT_SEARCH_WINDOW_DAYS
+from .search import DEFAULT_SEARCH_WINDOW_DAYS, propose_search, query_counts
 from .state import ScoutState
 
 _STOP_LABELS = {
     "approved_scope_exhausted": "The approved search scope was exhausted",
+    "search_coverage_incomplete": "Some approved queries could not be fully retrieved",
     "accepted_target": "The relevant-posting target was reached",
     "candidate_target": "The candidate target was reached",
     "page_budget_exhausted": "The page limit was reached",
@@ -142,6 +143,19 @@ class ReportWorkflow:
         if len(rows) < 15:
             limitations.append("This small observed sample supports directional conclusions.")
         manifest = self.store.manifest(run_id)
+        plan = (SearchPlanReview(proposed=state["proposed_plan"], approved=state["approved_plan"])
+                if state.get("approved_plan") else None)
+        approved = plan.approved if plan else propose_search(scope, manifest["limits"]["target"])
+        coverage_counts = query_counts(approved, pages)
+        geography_counts = {
+            reason: counts.get(f"reason:{reason}", 0)
+            for reason in ("location_unverified", "location_mismatch")
+        }
+        if any(geography_counts.values()):
+            limitations.append(
+                f"Excluded {geography_counts['location_mismatch']} postings outside the requested market "
+                f"and {geography_counts['location_unverified']} with unverified locations."
+            )
         provider = manifest.get("provider", "Jobs provider")
         status = "partial" if incomplete else "complete"
         brief = MarketBrief(
@@ -170,14 +184,13 @@ class ReportWorkflow:
                     "duplicate_url_ads": counts.get("duplicate", 0),
                     "duplicate_source_rows": sum(page["repeated_source_ids"] for page in pages),
                     "invalid_provider_rows": sum(page["invalid_rows"] for page in pages),
+                    **coverage_counts,
+                    **geography_counts,
                     **mode_counts,
                     **market.counts,
                 },
                 limitations=limitations, usage=self.store.usage(run_id), fixture=self.fixture,
-                search_plan=(
-                    SearchPlanReview(proposed=state["proposed_plan"], approved=state["approved_plan"])
-                    if state.get("approved_plan") else None
-                ),
+                search_plan=plan,
                 scope_revisions=state.get("scope_revisions", []),
                 currency_source=state.get("currency_source"),
                 search_stop_reason=state.get("search_stop_reason"),

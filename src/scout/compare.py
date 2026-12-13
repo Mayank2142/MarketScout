@@ -43,6 +43,14 @@ def compare_briefs(left: MarketBrief, right: MarketBrief, *, same_source: bool =
         blockers.append("Incomplete search or review coverage")
     if any(notes.search_stop_reason != "approved_scope_exhausted" for notes in (a, b)):
         blockers.append("Both searches must exhaust their approved scope before comparing differences")
+    elif any(
+        not notes.counts.get("approved_queries")
+        or notes.counts.get("exhausted_queries") != notes.counts["approved_queries"]
+        or notes.counts.get("retrieved_queries") != len(shape)
+        or len(shape) != notes.counts["approved_queries"]
+        for notes, shape in ((a, shape_a), (b, shape_b))
+    ):
+        blockers.append("The saved receipts cannot verify complete approved query coverage")
     if shape_a != shape_b:
         blockers.append("Different executed title variants or variant windows")
 

@@ -6,7 +6,9 @@ from uuid import uuid4
 import pytest
 
 from scout import cli
+from scout.adzuna import Adzuna
 from scout.analysis import review_batches
+from scout.compare import compare_briefs
 from scout.config import Limits, Settings
 from scout.contracts import (
     ApprovePlan,
@@ -71,12 +73,79 @@ def accept_review(payload):
     ]})
 
 
-def run_service(tmp_path, provider, *, review=accept_review, limits=None, intake=fixture_intake, **options):
+def run_service(tmp_path, provider, *, review=accept_review, limits=None, intake=fixture_intake,
+                selector=fixture_select, **options):
     return RunService(
         tmp_path, intake, countries=provider.countries, model_version="phase4-test",
-        search_adapters=SearchAdapters(fixture_select, provider, pause=lambda _: None),
+        search_adapters=SearchAdapters(selector, provider, pause=lambda _: None),
         analysis_adapter=review, limits=limits, **options,
     )
+
+
+@pytest.mark.parametrize("budget", [3, 5])
+def test_subset_selection_finishes_the_current_round_or_reports_missing_coverage(tmp_path, budget):
+    def select(payload):
+        return ModelResult(fixture_select(payload).payload[:1])
+
+    def handler(query, _):
+        return page(ad("alternate")) if query.title == "Analytics Analyst" else page()
+
+    provider = Jobs(handler)
+    with run_service(tmp_path, provider, selector=select, limits=Limits(target=2, jobs_calls=budget)) as service:
+        pause = service.start(REQUEST, review_search_plan=True)
+        assert not provider.calls
+        run = service.review_plan(pause.run_id, pause.interrupt_id, ApprovePlan(action="approve"))
+        brief = service.brief(run.run_id)
+        notes = brief.run_notes
+        assert notes.accepted_ads == 1 and notes.counts["approved_queries"] == 5
+        assert notes.counts["retrieved_queries"] == notes.counts["exhausted_queries"] == budget
+        assert len(provider.calls) == budget
+        assert [q.days for q, _ in provider.calls] == [30, 30, 30, 60, 60][:budget]
+        assert f"{budget} of 5 retrieved" in service.export(run.run_id, "md")
+        if budget == 3:
+            assert brief.status == "partial" and notes.search_stop_reason == "jobs_budget_exhausted"
+            assert compare_briefs(brief, brief).blockers
+        else:
+            assert brief.status == "complete" and notes.search_stop_reason == "approved_scope_exhausted"
+            assert notes.search_coverage.expansion_rounds == 2
+            assert not compare_briefs(brief, brief).blockers
+
+
+def test_provider_county_name_cannot_supply_a_city_match(tmp_path):
+    def posting(city, county):
+        return Adzuna._parse({
+            "id": city, "title": "Data Analyst",
+            "location": {"area": ["United States", "Texas", county, city],
+                         "display_name": f"{city}, {county}"},
+        }, "us")
+
+    austin = posting("Austin", "Travis County")
+    bellville = posting("Bellville", "Austin County")
+    statewide = SCOPE.model_copy(update={"location": "Texas"})
+    assert exclude_reason(bellville, statewide, datetime.now(UTC), 30) is None
+    with run_service(tmp_path, Jobs(lambda *_: page(austin, bellville))) as service:
+        brief = service.brief(service.start(REQUEST).run_id)
+        assert brief.insights[0].posting_ids == [austin.posting_id]
+        assert brief.run_notes.counts["location_mismatch"] == 1
+
+
+@pytest.mark.parametrize("base", [False, True])
+def test_training_budget_is_excluded_before_pay_aggregation_and_export(tmp_path, base):
+    text = "Benefits include a training budget worth USD 6,000 per year."
+    if base:
+        text = "Base salary is USD 90,000 per year. " + text
+    rows = [ad(i, snippet=text, employer=f"Employer {i}") for i in range(15)]
+    with run_service(tmp_path, Jobs(lambda *_: page(*rows)), limits=Limits(target=15)) as service:
+        run = service.start(REQUEST)
+        report = MarketBrief.model_validate_json(service.export(run.run_id, "json"))
+        markdown = service.export(run.run_id, "md")
+        assert report.run_notes.counts["disclosed_pay_ads"] == (15 if base else 0)
+        assert report.pay_benchmark.status == ("supported" if base else "insufficient")
+        assert "USD 6,000" not in markdown
+        assert ("USD 90,000" in markdown) == base
+        for item in report.insights:
+            if item.id in {"pay_q1", "pay_median", "pay_q3"}:
+                assert item.value == (90_000 if base else None)
 
 
 def test_target_is_checked_after_review_and_same_variant_continues(tmp_path):
@@ -107,6 +176,9 @@ def test_target_is_checked_after_review_and_same_variant_continues(tmp_path):
     ("remote", "Data Analyst", "Hybrid schedule. Work from home on Fridays.", "work_mode_mismatch"),
     ("remote", "Data Analyst (Non-Remote)", "", "work_mode_mismatch"),
     ("remote", "Remote Data Analyst", "Remote work isn’t available.", "work_mode_unverified"),
+    ("remote", "Remote Data Analyst", ("You must work on-site five days a week. "
+     "Remote work is available only during onboarding."), "work_mode_unverified"),
+    ("remote", "Remote Data Analyst", "Remote work only during onboarding.", "work_mode_unverified"),
     ("remote", "Data Analyst", "Work from home may be available.", "work_mode_unverified"),
     ("remote", "Remote Sensing Analyst", "", "work_mode_unverified"),
     ("remote", "Data Analyst", "", "work_mode_unverified"),

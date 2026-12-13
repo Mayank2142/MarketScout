@@ -48,7 +48,9 @@ export function SearchForm() {
     <div className="search-intro">
       <div className="search-icon" aria-hidden="true"><Database size={21} strokeWidth={1.6} /></div>
       <h2 id="search-title">Start a search</h2>
-      <p>Include the role and location. Add seniority or a time window if it matters.</p>
+      <p>{source === "fixture"
+        ? "Try Senior Data Analyst, Austin, Texas, remote only, past 14 days."
+        : "Include the role and location. Add seniority or a time window if it matters."}</p>
     </div>
     <form className="intake-form" noValidate onSubmit={handleSubmit((values) => {
       if (submitting.current) return;

@@ -163,14 +163,15 @@ class Adzuna:
         location = location if isinstance(location, dict) else {}
         area = location.get("area")
         locations = [_plain(value, 150) for value in area[:12]] if isinstance(area, list) else []
-        locations.append(_plain(location.get("display_name"), 200))
+        display = _plain(location.get("display_name"), 200)
         company = row.get("company")
         employer = company.get("display_name") if isinstance(company, dict) else None
         period = row.get("salary_period")
         # The search examples expose amounts without a period. Retain unknown units for auditing.
         return Posting(
             posting_id=f"adzuna:{country}:{source}", source_id=f"{country}:{source}", title=title,
-            description=_plain(row.get("description"), 2400), locations=[x for x in locations if x],
+            description=_plain(row.get("description"), 2400), locations=[x for x in [*locations, display] if x],
+            location_area=locations, location_display=display or None,
             employer=_plain(employer, 180) or None, posted_at=_plain(row.get("created"), 80) or None,
             contract_time=_plain(row.get("contract_time"), 40) or None,
             url=safe_source_url(row.get("redirect_url")),
