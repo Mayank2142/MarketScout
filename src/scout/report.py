@@ -226,6 +226,7 @@ class ReportWorkflow:
                 scope_revisions=state.get("scope_revisions", []),
                 currency_source=state.get("currency_source"),
                 filter_sources=state.get("filter_sources", {}),
+                filter_evidence=state.get("filter_evidence", {}),
                 search_stop_reason=state.get("search_stop_reason"),
                 source_attribution=(
                     AdzunaAttribution() if provider == Adzuna.name and not self.fixture else None

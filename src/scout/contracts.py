@@ -305,6 +305,7 @@ class RunNotes(Contract):
     scope_revisions: list[ScopeRevision] = Field(default_factory=list)
     currency_source: CurrencySource | None = None
     filter_sources: dict[str, str] = Field(default_factory=dict)
+    filter_evidence: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
 
 
 class MarketBrief(Contract):

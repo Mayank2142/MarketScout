@@ -86,6 +86,7 @@ class ScoutState(TypedDict, total=False):
     question_candidates: list[str]
     question_fields: dict[str, str]
     filter_sources: dict[str, str]
+    filter_evidence: dict[str, str]
     questions: list[dict[str, str]]
     resume_payload: dict | None
     exchanges: Annotated[list[AnsweredExchange], merge_exchanges]

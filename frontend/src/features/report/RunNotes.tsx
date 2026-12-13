@@ -45,7 +45,7 @@ export function RunNotes({ notes, currency }: { notes: MarketBrief["run_notes"];
         </>}
         {outcome && <div><dt>Search outcome</dt><dd>{outcome}</dd></div>}
         {notes.filter_sources && Object.entries(notes.filter_sources).map(([name, origin]) =>
-          <div key={name}><dt>{name.replaceAll("_", " ")} source</dt><dd>{origin}</dd></div>)}
+          <div key={name}><dt>{name.replaceAll("_", " ")} source</dt><dd>{origin}{notes.filter_evidence?.[name] && <> · “{notes.filter_evidence[name]}”</>}</dd></div>)}
         {notes.currency_source && currency && <div><dt>Report currency</dt>
           <dd>{currency} ({notes.currency_source === "preference" ? "saved preference" : "request"})</dd>
         </div>}
