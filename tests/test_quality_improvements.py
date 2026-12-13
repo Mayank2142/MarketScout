@@ -56,6 +56,8 @@ def test_comparison_rejects_directional_pay_and_unmatched_search_execution():
     queries = len({(p["query"]["title"], p["query"]["days"]) for p in left.run_notes.searches})
     left.run_notes.counts.update(approved_queries=queries, retrieved_queries=queries, exhausted_queries=queries)
     right = left.model_copy(deep=True)
+    assert "Select two distinct saved searches" in compare_briefs(left, right).blockers
+    right.run_id = "00000000-0000-4000-8000-000000000001"
     right.scope.location = "Pittsfield, Massachusetts"
     assert compare_briefs(left, right).median_difference == 0
     right.recommendations.salary_band.currency = "CAD"

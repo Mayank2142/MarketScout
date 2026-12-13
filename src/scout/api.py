@@ -632,6 +632,12 @@ def create_app(
     def saved_brief(web: WebRuntime, source: Source, run_id: UUID) -> MarketBrief:
         return read_report(web.store(source), str(run_id), "read", source=source)
 
+    def verify_delivery(http: Request, source: Source, run_id: UUID, expected: MarketBrief) -> None:
+        # Preparing a response may overlap a revocation, sign-out or report replacement.
+        current = saved_brief(authorized_run(http, source, run_id), source, run_id)
+        if current != expected:
+            raise SharedError("citation_changed", 409)
+
     def signal_view(http: Request, source: Source, run_id: UUID, verdict: Verdict | None = None):
         web = authorized_run(http, source, run_id)
         store = web.store(source)
@@ -663,7 +669,9 @@ def create_app(
     def brief(http: Request, source: Source, run_id: UUID) -> PublishedBrief:
         web = authorized_run(http, source, run_id)
         report = saved_brief(web, source, run_id)
-        return publish_brief(report, manifest=web.store(source).manifest(str(run_id)))
+        result = publish_brief(report, manifest=web.store(source).manifest(str(run_id)))
+        verify_delivery(http, source, run_id, report)
+        return result
 
     def project_workspace(http: Request) -> tuple[Projects, str]:
         return http.app.state.projects, authenticated(http)[1] or "@local"
@@ -922,11 +930,14 @@ def create_app(
             reports.append(report)
             public.append(publish_brief(report, manifest=manifest))
         memo = decide(body, reports, public)
+        content = decision_markdown(memo) if kind == "md" else memo.model_dump_json(indent=2) + "\n"
+        for ref, report in zip(body.markets, reports, strict=True):
+            verify_delivery(http, ref.source, ref.id, report)
         headers = {}
         if kind in {"md", "json"}:
             headers["Content-Disposition"] = f'attachment; filename="market-decision.{kind}"'
         return Response(
-            decision_markdown(memo) if kind == "md" else memo.model_dump_json(indent=2) + "\n",
+            content,
             media_type="text/markdown" if kind == "md" else "application/json", headers=headers,
         )
 
@@ -934,10 +945,14 @@ def create_app(
     def compare(http: Request, left_source: Source, left_id: UUID, right_source: Source, right_id: UUID) -> Comparison:
         left = authorized_run(http, left_source, left_id)
         right = authorized_run(http, right_source, right_id)
-        return compare_briefs(
-            saved_brief(left, left_source, left_id), saved_brief(right, right_source, right_id),
+        a, b = saved_brief(left, left_source, left_id), saved_brief(right, right_source, right_id)
+        result = compare_briefs(
+            a, b,
             same_source=left_source == right_source,
         )
+        verify_delivery(http, left_source, left_id, a)
+        verify_delivery(http, right_source, right_id, b)
+        return result
 
     @app.post(API + "/{source}/runs/{run_id}/questions")
     def question(http: Request, source: Source, run_id: UUID, body: AskBriefRequest) -> QuestionAnswer:
@@ -947,8 +962,7 @@ def create_app(
             report, body.question, use_ai=body.use_ai and source == "live" and live_allowed(),
             reserve_model_call=language_budget(http),
         )
-        # An account may be revoked while the model is running.
-        authorized_run(http, source, run_id)
+        verify_delivery(http, source, run_id, report)
         return answer
 
     @app.get(API + "/{source}/runs/{run_id}/evidence/{finding_id}")
@@ -956,15 +970,19 @@ def create_app(
         http: Request, source: Source, run_id: UUID, finding_id: str,
     ) -> EvidenceResponse:
         store = authorized_run(http, source, run_id).store(source)
-        return EvidenceResponse.model_validate(finding_evidence(store, str(run_id), finding_id, source=source))
+        report = read_report(store, str(run_id), "evidence", source=source)
+        response = EvidenceResponse.model_validate(finding_evidence(store, str(run_id), finding_id, source=source))
+        verify_delivery(http, source, run_id, report)
+        return response
 
     @app.get(API + "/{source}/runs/{run_id}/export/{format_name}", response_class=Response)
     def export(
         http: Request, source: Source, run_id: UUID, format_name: Literal["md", "json"],
     ) -> Response:
-        content = render_export(
-            authorized_run(http, source, run_id).store(source), str(run_id), format_name, source=source,
-        )
+        store = authorized_run(http, source, run_id).store(source)
+        report = read_report(store, str(run_id), "export", source=source)
+        content = render_export(store, str(run_id), format_name, source=source)
+        verify_delivery(http, source, run_id, report)
         mime = "text/markdown" if format_name == "md" else "application/json"
         return Response(
             content, media_type=mime,

@@ -1,5 +1,7 @@
 """Compare two observed samples using the same rules for the UI and market study."""
 
+from math import isclose
+
 from .contracts import Contract, MarketBrief
 from .grounding import normalized, parse_date
 from .policy import check_report
@@ -35,6 +37,10 @@ def compare_briefs(left: MarketBrief, right: MarketBrief, *, same_source: bool =
     left, right = publish_brief(left), publish_brief(right)
     blockers: list[str] = []
     a, b = left.run_notes, right.run_notes
+    if left.run_id == right.run_id and same_source:
+        blockers.append("Select two distinct saved searches")
+    if a.versions != b.versions or a.versions.unknown_before_resume:
+        blockers.append("Different or incomplete analysis versions")
     if not same_source or a.fixture != b.fixture or normalized(a.provider) != normalized(b.provider):
         blockers.append("Different data sources")
     if any(normalized(getattr(left.scope, key) or "") != normalized(getattr(right.scope, key) or "")
@@ -86,6 +92,16 @@ def compare_briefs(left: MarketBrief, right: MarketBrief, *, same_source: bool =
     if any(item is None or item.value is None or item.denominator < MIN_COMPARISON_OBSERVATIONS
            for item in (disclosure_a, disclosure_b)):
         disclosure_blockers.append("Disclosure differences require at least 15 eligible postings in each brief")
+    elif any(
+        item.denominator != notes.accepted_ads or item.unit != "ratio"
+        or item.support_count != len(item.posting_ids) or len(set(item.posting_ids)) != item.support_count
+        or "observed_postings" not in findings
+        or len(set(findings["observed_postings"].posting_ids)) != item.denominator
+        or not set(item.posting_ids).issubset(findings["observed_postings"].posting_ids)
+        or not isclose(item.value, item.support_count / item.denominator)
+        for item, notes, findings in ((disclosure_a, a, by_id_a), (disclosure_b, b, by_id_b))
+    ):
+        disclosure_blockers.append("Disclosure counts do not match the saved posting sample")
     if disclosure_a and disclosure_b and (
         disclosure_a.formula_version == "unknown" or disclosure_a.formula_version != disclosure_b.formula_version
     ):

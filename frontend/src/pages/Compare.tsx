@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, FileText, Printer } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link, useSearchParams } from "react-router-dom";
 import { z } from "zod/mini";
@@ -23,7 +23,10 @@ const market = z.object({
   median: z.nullable(z.number()), currency: z.nullable(z.string()),
   disclosure: z.nullable(z.number()), disclosed: z.nullable(z.number()),
   conclusion: z.string(), uncertainties: z.array(z.string()),
-  evidence: z.array(z.object({ label: z.string(), path: z.string().check(z.regex(/^\/runs\/(fixture|live)\/[\da-f-]+\?finding=/)) })),
+  evidence: z.array(z.object({
+    label: z.string(), digest: z.string().check(z.regex(/^[0-9a-f]{64}$/)),
+    path: z.string().check(z.regex(/^\/runs\/(fixture|live)\/[\da-f-]+\?finding=[\w-]+&digest=[a-f0-9]{64}$/)),
+  })),
 });
 const decision = z.object({
   question: z.string(), notes: z.string(), follow_up: z.string(), markets: z.array(market),
@@ -89,6 +92,20 @@ function Comparison({ entries }: { entries: BriefRef[] }) {
   const [question, setQuestion] = useDraft("question:" + key, "");
   const [notes, setNotes] = useDraft("notes:" + key, "");
   const [print, setPrint] = useState<Memo | null>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
+  const restore = useMutation({
+    gcTime: 0,
+    mutationFn: async (file: File) => {
+      if (file.size > 1024 * 1024) throw new Error("oversize");
+      const saved = decision.parse(JSON.parse(await file.text()));
+      if (saved.question.length > 500 || saved.notes.length > 4000) throw new Error("oversize");
+      // Never send file contents to the server or trust imported evidence or links.
+      const fresh = await scoutJson("/decision/preview", decision, { body: { markets: entries } });
+      const evidence = (memo: Memo) => JSON.stringify([memo.markets, memo.pairs, memo.follow_up]);
+      if (evidence(saved) !== evidence(fresh)) throw new Error("different evidence");
+      return { question: saved.question, notes: saved.notes };
+    },
+  });
   const query = useQuery({
     queryKey: ["decision", key], gcTime: 0, refetchInterval: 30_000,
     queryFn: ({ signal }) => scoutJson("/decision/preview", decision, { signal, body: { markets: entries } }),
@@ -121,17 +138,35 @@ function Comparison({ entries }: { entries: BriefRef[] }) {
     <section className="surface memo-editor">
       <h2><FileText size={21} aria-hidden /> Decision memo</h2>
       <p>Based on saved evidence. Your question and notes provide context and do not change the calculations.</p>
+      <p>Save a private copy with Memo JSON. Reopen it here with the same briefs in the same order. Keep the file private.</p>
       <label className="field">Decision question
-        <input className="control" maxLength={500} placeholder={data.question} value={question}
+        <input className="control" disabled={restore.isPending} maxLength={500} placeholder={data.question} value={question}
           onChange={e => setQuestion(e.target.value)} /></label>
       <label className="field">Human notes
-        <textarea className="control" maxLength={4000} rows={2} value={notes} onChange={e => setNotes(e.target.value)} /></label>
+        <textarea className="control" disabled={restore.isPending} maxLength={4000} rows={2} value={notes} onChange={e => setNotes(e.target.value)} /></label>
       <div className="board-actions">
         <Button variant="primary" disabled={download.isPending} onClick={() => download.mutate("md")}>Memo Markdown</Button>
         <Button disabled={download.isPending} onClick={() => download.mutate("json")}>Memo JSON</Button>
+        <input hidden type="file" ref={filePicker} accept=".json,application/json" aria-label="Saved memo file"
+          onChange={e => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = "";
+            if (file) restore.mutate(file, { onSuccess: value => {
+              setQuestion(value.question);
+              setNotes(value.notes);
+            } });
+          }} />
+        <Button disabled={restore.isPending} onClick={() => {
+          if ((!question && !notes) || window.confirm("Replace your current question and notes with the saved copy?")) {
+            filePicker.current?.click();
+          }
+        }}>Reopen saved memo</Button>
         <Button disabled={download.isPending} onClick={() => download.mutate("print")}><Printer size={16} aria-hidden />Print memo</Button>
       </div>
       {download.isPending && <p role="status">Checking export access…</p>}
+      {restore.isPending && <p role="status">Checking saved evidence…</p>}
+      {restore.isSuccess && <p role="status">Restored question and notes from the matching memo.</p>}
+      {restore.isError && <Notice error>Could not restore this memo. Check the JSON file, brief order, access and evidence versions. Your draft is unchanged.</Notice>}
       {download.isError && <Notice error>{errorMessage(download.error)}</Notice>}
     </section>
     {print && <section><h2>{print.question}</h2><p>Human notes · {print.notes || "None"}</p></section>}

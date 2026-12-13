@@ -40,6 +40,24 @@ test("decision board keeps three-market differences and posting detail consisten
   expect(json.notes).toBe("Validate independently");
   expect(json.pairs).toEqual(decision.pairs);
   expect(md).toContain(json.notes);
+  expect(json.markets[0].evidence[0].path).toContain("&digest=" + json.markets[0].evidence[0].digest);
+  await page.reload();
+  await expect(page.getByLabel("Human notes")).toHaveValue("");
+  const reopen = async (memo: unknown) => {
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Reopen saved memo" }).click();
+    await (await chooser).setFiles({
+      name: "private.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(memo)),
+    });
+  };
+  const changed = structuredClone(json);
+  changed.markets[0].median = 999;
+  await reopen(changed);
+  await expect(page.getByText(/Could not restore this memo/)).toBeVisible();
+  await expect(page.getByLabel("Human notes")).toHaveValue("");
+  await reopen(json);
+  await expect(page.getByLabel("Human notes")).toHaveValue(json.notes);
+  await expect(page.getByLabel("Decision question")).toHaveValue(json.question);
   for (const [i, pair] of json.pairs.entries()) {
     if (i > 0) {
       expect(pair.result.median_difference).toBeNull();

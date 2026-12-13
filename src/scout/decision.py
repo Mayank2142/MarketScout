@@ -84,7 +84,8 @@ def _snapshot(ref: Participant, brief: PublishedBrief) -> Market:
         if finding and finding.reference:
             links.append(Citation(
                 label=finding.statement, digest=finding.reference.content_digest,
-                path=f"/runs/{ref.source}/{ref.id}?finding={quote(ident, safe='')}",
+                path=(f"/runs/{ref.source}/{ref.id}?finding={quote(ident, safe='')}"
+                      f"&digest={finding.reference.content_digest}"),
             ))
     concerns = list(notes.limitations)
     if pay.status == "insufficient":

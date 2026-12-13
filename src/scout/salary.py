@@ -21,11 +21,14 @@ def pay_benchmark(brief: MarketBrief) -> PayBenchmark:
     band = brief.recommendations.salary_band
     count = median.support_count if median else brief.run_notes.counts.get("comparable_pay_ads", 0)
     eligible = brief.run_notes.accepted_ads
+    observed = next((item for item in brief.insights if item.id == "observed_postings"), None)
     status = "insufficient"
     if (median and median.value is not None and band and distribution.keys() == PAY_DISTRIBUTION_IDS
             and MIN_PAY_OBSERVATIONS <= count <= eligible
             and band.observations == count and median.denominator == eligible
             and len(set(median.posting_ids)) == count == len(median.posting_ids)
+            and observed and len(set(observed.posting_ids)) == eligible == len(observed.posting_ids)
+            and set(median.posting_ids).issubset(observed.posting_ids)
             and brief.run_notes.counts.get("comparable_pay_ads", count) == count
             and band.low <= median.value <= band.high
             and distribution["pay_q1"].value == band.low and distribution["pay_q3"].value == band.high

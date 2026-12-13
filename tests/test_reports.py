@@ -108,7 +108,7 @@ def test_subset_selection_finishes_the_current_round_or_reports_missing_coverage
         else:
             assert brief.status == "complete" and notes.search_stop_reason == "approved_scope_exhausted"
             assert notes.search_coverage.expansion_rounds == 2
-            assert not compare_briefs(brief, brief).blockers
+            assert compare_briefs(brief, brief).blockers == ["Select two distinct saved searches"]
 
 
 def test_provider_county_name_cannot_supply_a_city_match(tmp_path):

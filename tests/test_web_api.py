@@ -75,6 +75,36 @@ def test_three_market_decision_parity_and_sparse_memo(tmp_path):
             assert web.post(url + kind, headers=HEADERS, json=data).status_code == 404
 
 
+@pytest.mark.parametrize("render", ["render_export", "finding_evidence", "compare_briefs", "decide"])
+def test_release_blocks_revocation_during_render(tmp_path, monkeypatch, render):
+    from scout import api
+
+    with client(tmp_path) as web:
+        path = start(web, CLEAR)
+        first = finished(web, path)["run"]["run_id"]
+        second = finished(web, start(web, "Data Analyst, Denver, Colorado"))["run"]["run_id"]
+        original = getattr(api, render)
+
+        def revoke(*args, **kwargs):
+            result = original(*args, **kwargs)
+            assert web.app.state.scout.store("fixture").revoke_report(first)
+            return result
+
+        monkeypatch.setattr(api, render, revoke)
+        if render == "compare_briefs":
+            response = web.get("/api/v1/compare", params={
+                "left_source": "fixture", "right_source": "fixture", "left_id": first, "right_id": second,
+            })
+        elif render == "decide":
+            response = web.post("/api/v1/decision/json", headers=HEADERS, json={
+                "markets": [{"source": "fixture", "id": ident} for ident in (first, second)],
+            })
+        else:
+            response = web.get(path + ("/export/md" if render == "render_export" else "/evidence/observed_postings"))
+        assert response.status_code == 404
+        assert "Austin" not in response.text
+
+
 def test_project_question_rechecks_revoked_grant_before_delivery(tmp_path, monkeypatch):
     from scout.retrieval import answer as routing
 
@@ -279,6 +309,9 @@ def _saved_live_report(tmp_path):
     brief.run_notes.source_attribution = AdzunaAttribution()
     store = EvidenceStore(tmp_path / "evidence.db")
     store.start(run_id, {"mode": "live_intake", "provider": "Adzuna", "policy_version": "adzuna-research-v1"})
+    with store.connect() as db:
+        db.execute("ATTACH DATABASE ? AS seed", (str(tmp_path / "mock-input/evidence.db"),))
+        db.execute("INSERT INTO main.postings SELECT * FROM seed.postings WHERE run_id=?", (run_id,))
     store.save_brief(brief)
     return brief, store.usage(run_id)
 
@@ -607,6 +640,10 @@ def test_read_live_report_when_providers_unconfigured(tmp_path, monkeypatch):
         assert web.get(live + "/brief").status_code == 200
         assert web.get(live + "/export/md").status_code == 200
         assert web.get(live + "/evidence/observed_postings").status_code == 200
+        with web.app.state.scout.store("live").connect() as db:
+            db.execute("DELETE FROM postings WHERE run_id=?", (result.run_id,))
+        missing = web.get(live + "/evidence/observed_postings")
+        assert missing.status_code == 500 and missing.json()["error"]["code"] == "invalid_saved_brief"
         response = web.post(live + "/recover", json={}, headers=HEADERS)
         assert response.status_code == 503
         assert response.json() == {"error": {"code": "live_unavailable"}}

@@ -309,6 +309,9 @@ def finding_evidence(store: EvidenceStore, run_id: str, finding_id: str, *, sour
         ]
         row["reference"] = _reference(brief, finding, row).model_dump(mode="json")
         postings.append(row)
+    if (len(allowed) != len(finding.posting_ids) or len(postings) != len(allowed)
+            or {row["posting_id"] for row in postings} != allowed):
+        raise ReportUnavailable("invalid_saved_brief")
     return {
         "run_id": run_id, "finding": finding.model_dump(mode="json"), "postings": postings,
         "currency": currency, "captured": notes.as_of_utc, "relevant": notes.accepted_ads,
