@@ -39,6 +39,10 @@ def test_private_project_lifecycle_and_revision_checks(tmp_path):
         link = {"run_id": run_id, "revision": 1}
         assert client.post(path + "/runs", json=link, headers=HEADERS).json()["revision"] == 2
         ask = path + "/questions"
+        studio = path + "/studio/markets/" + run_id
+        cohort = client.get(studio)
+        assert cohort.status_code == 200 and "no-store" in cohort.headers["cache-control"]
+        assert len(cohort.json()["observations"]) == report["run_notes"]["accepted_ads"]
         question = {"run_ids": [run_id], "question": "How many postings?", "use_ai": True}
         assert client.post(ask, json=question).status_code == 403
         response = client.post(ask, json=question, headers=HEADERS)
@@ -61,6 +65,7 @@ def test_private_project_lifecycle_and_revision_checks(tmp_path):
         _login(client, bob_key)
         assert client.get(url).json() == []
         assert client.get(path).status_code == 404
+        assert client.get(studio).status_code == 404
         assert client.post(ask, json=question, headers=HEADERS).status_code == 404
         body = {"markets": [{"source": "fixture", "id": run_id}, {"source": "fixture", "id": str(uuid4())}]}
         for kind in ("preview", "json", "md", "print"):
@@ -77,6 +82,7 @@ def test_private_project_lifecycle_and_revision_checks(tmp_path):
         target = path + "/runs/" + run_id
         assert client.request("DELETE", target, json={"revision": 5}).status_code == 403
         assert client.request("DELETE", target, json={"revision": 5}, headers=HEADERS).json()["markets"] == []
+        assert client.get(studio).status_code == 404
         assert client.post(ask, json=question, headers=HEADERS).status_code == 404
         assert client.get(run + "/brief").json() == report
 

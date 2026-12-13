@@ -32,7 +32,8 @@ from .contracts import (
 )
 from .decision import DecisionRequest, decide, decision_markdown
 from .evidence import InvalidSavedBrief, fingerprint
-from .india import CITIES, GROUPS, ROLES
+from .grounding import SKILL_ALIASES
+from .india import CITIES, CITY_NAMES, GROUPS, ROLES
 from .library import LibraryPage, list_briefs, list_needs_input
 from .models import ModelError
 from .policy import check_origin, check_report
@@ -52,6 +53,7 @@ from .shared import (
     single_web_worker,
 )
 from .state import RunSnapshot
+from .studio import Cohort, Drafts, SavedDocument, SaveDocument, cohort
 from .web_runtime import STORAGE_ERRORS, Activity, WebRuntime
 
 API = "/api/v1"
@@ -205,7 +207,9 @@ def _check_mutation(request: Request, *, shared: bool = False) -> JSONResponse |
     size = request.headers.get("content-length", "")
     if not size.isascii() or not size.isdecimal():
         return _error("length_required", 411)
-    if len(size) > 6 or int(size) > _MUTATION_LIMIT:
+    # A saved studio document can contain 30,000 Unicode characters across its fields.
+    limit = 192_000 if request.url.path.endswith("/studio") else _MUTATION_LIMIT
+    if len(size) > 6 or int(size) > limit:
         return _error("body_too_large", 413)
     return None
 
@@ -266,6 +270,7 @@ def create_app(
             accounts = Accounts(root / "accounts.db") if shared is not None else None
             app.state.accounts = accounts
             app.state.projects = Projects(root / "projects.db")
+            app.state.studio = Drafts(root / "projects.db")
             app.state.scout = WebRuntime(
                 root, journal_path=accounts.path if accounts is not None else None,
                 reserve_outbound=reserve_outbound if accounts is not None else None,
@@ -608,8 +613,29 @@ def create_app(
         db.get(current, ident, board.revision)
         return draft
 
-    @app.post(API + "/projects/{ident}/questions")
-    def ask_markets(http: Request, ident: UUID, body: Question) -> Answer:
+    @app.get(API + "/studio/vocabulary")
+    def studio_vocabulary(http: Request):
+        authenticated(http)
+        return {"skills": SKILL_ALIASES, "cities": CITY_NAMES}
+
+    def private_draft(http: Request, ident: UUID, **kwargs):
+        db, owner = project_workspace(http)
+        db.get(owner, ident)
+        return http.app.state.studio.access(owner, ident, **kwargs)
+
+    @app.get(API + "/projects/{ident}/studio")
+    def studio_read(http: Request, ident: UUID) -> SavedDocument | None:
+        return private_draft(http, ident)
+
+    @app.post(API + "/projects/{ident}/studio")
+    def studio_save(http: Request, ident: UUID, body: SaveDocument) -> SavedDocument:
+        return private_draft(http, ident, save=body)
+
+    @app.delete(API + "/projects/{ident}/studio/{version}")
+    def studio_delete(http: Request, ident: UUID, version: UUID) -> None:
+        private_draft(http, ident, delete=version)
+
+    def project_samples(http: Request, ident: UUID, runs: list[UUID]):
         db, owner = project_workspace(http)
         board = db.get(owner, ident)
         source = board.source
@@ -619,12 +645,12 @@ def create_app(
             if (user or "@local") != owner:
                 raise SharedError("project_not_found", 404)
             current = db.get(owner, ident, board.revision)
-            for run in body.run_ids:
+            for run in runs:
                 current.market(run)
                 if accounts is not None and accounts.owner_of(source, str(run)) != user:
                     raise SharedError("run_not_found", 404)
             samples = []
-            for run in body.run_ids:
+            for run in runs:
                 store = authorized_run(http, source, run).store(source)
                 key = str(run)
                 report = read_report(store, key, "answer", source=source)
@@ -640,6 +666,18 @@ def create_app(
             if permitted_samples() != samples:
                 raise SharedError("citation_changed", 409)
 
+        return samples, recheck
+
+    @app.get(API + "/projects/{ident}/studio/markets/{run}")
+    def studio_market(http: Request, ident: UUID, run: UUID) -> Cohort:
+        samples, recheck = project_samples(http, ident, [run])
+        result = cohort(samples[0])
+        recheck()
+        return result
+
+    @app.post(API + "/projects/{ident}/questions")
+    def ask_markets(http: Request, ident: UUID, body: Question) -> Answer:
+        samples, recheck = project_samples(http, ident, body.run_ids)
         result = answer(body.question, samples, validate=recheck)
         if body.use_ai:
             result.fallback = "External inference is disabled. Only verified local evidence was used."
