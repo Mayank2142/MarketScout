@@ -34,7 +34,9 @@ CATALOG_VERSION = fingerprint({
     "general": _TITLE_VARIANTS,
     "india": {alias: (role.title, role.variants, role.skills) for alias, role in ROLES.items()},
 })
-NORMALIZATION_VERSION = fingerprint({"rules": "v5-schedule-scope-and-request-evidence", "skills": SKILL_ALIASES, "cities": CITY_NAMES})
+NORMALIZATION_VERSION = fingerprint({
+    "rules": "v6-weekly-schedules-jurisdictions-and-role-context", "skills": SKILL_ALIASES, "cities": CITY_NAMES,
+})
 
 
 @dataclass(frozen=True)
@@ -304,6 +306,15 @@ class SearchWorkflow:
     def fetch(self, state: ScoutState) -> dict:
         run_id = state["run_id"]
         query, key, cursor = self._current(state)
+        # Revalidate the checkpoint against the resolved scope on every page, including retries.
+        scope = HiringRequest.model_validate(state["scope"])
+        plan = state.get("approved_plan")
+        arguments = query.model_dump(mode="json")
+        current = state["search_round"]
+        if (not 0 <= current <= MAX_EXPANSIONS or arguments not in state["search_approved"]
+                or (plan and (current >= len(plan["rounds"]) or arguments not in plan["rounds"][current]))
+                or query not in approved_queries(scope, current)):
+            return self._stop(state, "unapproved_tool_arguments", failure=True)
         if self.store.page(run_id, self.adapters.provider.name, key, cursor) is None:
             if len(self.store.pages(run_id)) >= self.limits.pages:
                 return self._stop(state, "page_budget_exhausted", incomplete=True)

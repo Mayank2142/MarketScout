@@ -65,6 +65,10 @@ def _filter_text(message: str) -> str:
         return f"{amount * (7 if match[2].startswith('week') else 1)} days"
 
     text = normalized(message)
+    text = re.sub(r"\b(?:(?:past|last|previous) )?(?:a )?fortnight\b", "14 days", text)
+    text = re.sub(r"\b(\d{1,5})[ -]*(?:hours?|hrs?|h)\b",
+                  lambda m: f"{int(m[1]) // 24} days" if int(m[1]) % 24 == 0 else m[0], text)
+    text = re.sub(r"\bposted within (?:the )?(?=(?:last |past )?\d+ days\b)", "", text)
     for value, pattern in _FILTER_PHRASES.items():
         text = re.sub(r"\b" + pattern + r"\b", value, text)
     for value, pattern in _MONEY_NAMES.items():
@@ -73,6 +77,27 @@ def _filter_text(message: str) -> str:
     text = re.sub(r"\b(?:past|last|previous) month\b", "30 days", text)
     text = re.sub(r"\b(?:salary|report|pay)\s+in\s*,", ",", text)
     return _DURATION.sub(duration, text)
+
+
+_MODE_EXCLUSION = re.compile(
+    r"\b(?:(?:not|except|without|exclude|excluding|no|never) (?:an? )?(?:fully |purely |any )?|non[ -]?)"
+    r"(?:remote|hybrid|on[ -]?site)\b"
+    r"|\b(?:remote|hybrid|on[ -]?site)\s+(?:work |roles? |jobs? )?(?:is |are )?(?:not|unacceptable|excluded)\b"
+)
+_MODE_RETRY = (
+    "Which role, market and work arrangement should I use? Specify onsite, hybrid or remote, "
+    "or request all arrangements. Include any other filters to keep."
+)
+_PARTIAL_DAY = re.compile(r"\b\d+[ -]*(?:hours?|hrs?|h)\b")
+_DAY_RETRY = "Which role, market and whole-day search period should I use? Include any other filters to keep."
+
+
+def _unsupported_constraint(text: str) -> str | None:
+    if _MODE_EXCLUSION.search(text):
+        return _MODE_RETRY
+    if _PARTIAL_DAY.search(text):
+        return _DAY_RETRY
+    return None
 
 
 _INDIA_RETRY = (
@@ -129,7 +154,7 @@ def _country_qualifiers(message: str) -> set[str]:
         token = part.strip(" .?!")
         if token in {"uk", "gb", "us"}:
             found.add("gb" if token == "uk" else token)
-    if re.search(r"\b(?:gb|uk)\s*[.?!]?$", text):
+    if re.search(r"(?<!new )(?<!south )\b(?:england|wales|scotland|northern ireland|gb|uk)\s*(?=[,;.!?]|$)", text):
         found.add("gb")
     if re.search(r"\bUS\s*[.?!]?$", message):
         found.add("us")
@@ -137,14 +162,44 @@ def _country_qualifiers(message: str) -> set[str]:
 
 
 def _explicit_us_state(message: str) -> str | None:
-    # The first two comma-separated fields are occupation and locality.
+    """Recognize both 'role, city, state' and 'role in city, state'."""
     fields = [normalized(p).strip(" .?!") for p in re.split(r"[,;]", message)]
-    return US_REGIONS.get(fields[2]) if len(fields) >= 3 else None
+    if len(fields) >= 3 and fields[2] in US_REGIONS:
+        return US_REGIONS[fields[2]]
+    if (len(fields) >= 2 and fields[1] in US_REGIONS
+            and (re.search(r"\b(?:in|near|around|for)\s+.+", fields[0])
+                 or fields[1] not in {"new york", "washington"})):
+        return US_REGIONS[fields[1]]
+    return None
+
+
+_UNRESOLVED_MARKET = re.compile(
+    r"(?:(?:i )?(?:don'?t know|do not know|have no preference|am unsure)|"
+    r"not sure|any(?:where| city| location| place)?|whatever|wherever|unsure|no preference|"
+    r"you (?:decide|choose|pick)|up to you|doesn'?t matter|not decided|unknown|idk|n/a)"
+)
+
+
+def _vague_market(value: str) -> bool:
+    return bool(_UNRESOLVED_MARKET.fullmatch(normalized(value).strip(" .?!")))
 
 
 def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState) -> HiringRequest:
     """Keep a user-supplied city and state when the model drops one of them."""
     parts = [part.strip() for part in re.split(r"[,;]", request)]
+    turns = state.get("exchanges", [])[state.get("scope_exchange_start", 0):]
+    if scope.country == "us" and turns and len(parts) >= 2:
+        # Accept a city-only model response only when the requester supplied that city.
+        named_region = US_REGIONS.get(normalized(parts[1]))
+        turn = turns[-1]
+        for question in turn["questions"]:
+            if (turn.get("fields", {}).get(question["id"]) == "market"
+                    or _GEOGRAPHY.search(question["text"])):
+                reply = turn["answers"][question["id"]].strip(" .?!")
+                if (named_region and "," not in reply and not _vague_market(reply)
+                        and normalized(reply) == normalized(scope.location)
+                        and normalized(reply) not in US_REGIONS and not _SCOPE_CHANGE.search(reply)):
+                    return scope.model_copy(update={"location": f"{reply}, {named_region.title()}"})
     if scope.country != "us" or len(parts) < 3:
         return scope
     role, city, region = parts[:3]
@@ -154,7 +209,7 @@ def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState
     resolved = normalized(scope.location)
     if not named_state or (US_REGIONS.get(resolved) != named_state and resolved not in location_aliases(city)):
         return scope
-    for exchange in state.get("exchanges", [])[state.get("scope_exchange_start", 0):]:
+    for exchange in turns:
         questions = {question["id"]: question["text"] for question in exchange["questions"]}
         if any(_GEOGRAPHY.search(questions.get(ident, "")) or _SCOPE_CHANGE.search(answer)
                for ident, answer in exchange["answers"].items()):
@@ -164,7 +219,8 @@ def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState
 
 def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) -> list[str]:
     """A well-formed model response still needs evidence for its role and market."""
-    for index, turn in enumerate(exchanges):
+    for index in reversed(range(len(exchanges))):
+        turn = exchanges[index]
         if turn.get("questions") and _purpose(turn) == "replace":
             request = " ".join(turn["answers"].values())
             exchanges = exchanges[index + 1:]
@@ -185,6 +241,15 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
     countries = COUNTRIES.get(scope.country, {scope.country})
     parts = [normalized(p) for p in scope.location.split(",") if p.strip()]
     places = [p for p in parts if p not in countries]
+    if any(_vague_market(p) for p in places):
+        questions.append(_MARKET_QUESTION)
+    for turn in reversed(exchanges):
+        replies = [turn["answers"][q["id"]] for q in turn["questions"]
+                   if turn.get("fields", {}).get(q["id"]) == "market" or _GEOGRAPHY.search(q["text"])]
+        if replies:
+            if any(_vague_market(a) for a in replies):
+                questions.append(_MARKET_QUESTION)
+            break
     if scope.country == "in":
         named = {CITY_NAMES[m[0]] for m in CITY_PATTERN.finditer(text.replace("delhi-ncr", "delhi ncr"))}
         if named and (not places or named != {CITY_NAMES.get(places[0])}):
@@ -207,6 +272,8 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
         specified = _country_qualifiers(message)
         if specified:
             explicit = specified
+        elif _explicit_us_state(message):
+            explicit = {"us"}
     if explicit and explicit != {scope.country}:
         questions.append("Which country should the search cover?")
     if any(_country_qualifiers(part) - {scope.country} for part in parts if part not in regions):
@@ -228,13 +295,15 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
         if (city and not any(_SCOPE_CHANGE.search(a) or "," in a for a in answers)
                 and city not in US_REGIONS and not any(p in location_aliases(city) for p in places)):
             questions.append("Which city and country should the search cover?")
+    if clarification := _unsupported_constraint(text):
+        questions.append(clarification)
     if re.search(r"\b(?:remote|hybrid|on[ -]?site)\s+(?:preferred|optional|if possible)\b"
                  r"|\b(?:prefer|preferably)\s+(?:remote|hybrid|on[ -]?site)\b", text):
         questions.append(_FIXTURE_RETRY)
     if re.search(r"\b(?:past|last|previous)\s+(?:\w+ )?(?:months?|years?|weeks?)\b", text):
         questions.append(_FIXTURE_RETRY)
     if re.search(r"\b(?:not|except|without|exclude|excluding|no)\s+(?:fully\s+)?"
-                 r"(?:remote|hybrid|on[- ]?site|senior|junior|mid|principal|lead|staff)\b", text):
+                 r"(?:senior|junior|mid|principal|lead|staff)\b", text):
         questions.append(_FIXTURE_RETRY)
     if any(len(set(pattern.findall(_filter_text(message)))) > 1
            for message in [request, *answers] for pattern in (_MODE, _DAYS, _SENIORITY, _CURRENCY)):
@@ -662,6 +731,7 @@ _QUESTION_FIELDS = {
     _ROLE_QUESTION: "role", _INDIA_ROLE: "india_role",
     _MARKET_QUESTION: "market", _MARKET_FORMAT: "market",
     _INDIA_RETRY: "replace", _FIXTURE_RETRY: "replace",
+    _MODE_RETRY: "replace", _DAY_RETRY: "replace",
 }
 
 
@@ -677,9 +747,9 @@ def _complete_market(previous: str, reply: str) -> str:
         return reply
     fields = [normalized(p).strip(" .?!") for p in previous.split(",")]
     region = next((US_REGIONS[f] for f in fields[1:] if f in US_REGIONS), None)
-    if normalized(reply) in {"anywhere", "any", "whatever", "unsure", "not sure"}:
+    if _vague_market(reply):
         return region or reply
-    if region and normalized(reply) in {"statewide", "whole state", "the whole state"}:
+    if region and re.fullmatch(r"(?:search )?(?:statewide|(?:the )?whole state)(?: instead)?[.!]?", normalized(reply)):
         return f"{region} statewide"
     if region and normalized(reply) not in US_REGIONS and not _SCOPE_CHANGE.search(reply):
         return f"{reply}, {region.title()}"
@@ -694,7 +764,7 @@ def catalog_intake(payload: dict) -> ModelResult:
     for exchange in payload["exchanges"]:
         field = _purpose(exchange)
         answers = [exchange["answers"][q["id"]] for q in exchange["questions"]]
-        previous = " ".join(parts)
+        previous = ", ".join(parts)
         if field == "replace":
             parts = answers
         elif field == "role":
@@ -714,6 +784,8 @@ def catalog_intake(payload: dict) -> ModelResult:
         else:
             parts.extend(answers)
     text = _filter_text(" ".join(parts))
+    if clarification := _unsupported_constraint(text):
+        return ModelResult({"questions": [clarification]})
     if CITY_PATTERN.search(text) or re.search(r"\bindia\b", text):
         return _india_catalog(text)
     return _international_catalog(text)
@@ -724,7 +796,7 @@ _US_MARKET = re.compile(
     rf"^(?P<city>[a-z][a-z .'-]{{0,65}}?),\s*(?P<region>{_REGION_PATTERN})"
     r"(?:,\s*(?:us|usa|united states(?: of america)?))?$"
 )
-_UK_MARKET = re.compile(r"^([a-z][a-z .'-]{0,65}?),\s*(?:gb|uk|united kingdom|great britain)$")
+_UK_MARKET = re.compile(r"^([a-z][a-z .'-]{0,65}?),\s*(?:gb|uk|united kingdom|great britain|england|scotland|wales|northern ireland)$")
 
 
 def _international_catalog(text: str) -> ModelResult:
@@ -759,6 +831,8 @@ def _international_catalog(text: str) -> ModelResult:
     elif match := _UK_MARKET.fullmatch(market):
         city = match[1]
         location, country = city.title(), "gb"
+    if location and _vague_market(city):
+        location = None
     if location and re.search(r"\b(?:or|and|except|not|without|exclude|any|in|for)\b", city):
         return ModelResult({"questions": [_FIXTURE_RETRY]})
     questions = []
