@@ -51,6 +51,8 @@ The worker stores accepted actions in `accounts.db` alongside ownership and admi
 
 ## Operations
 
+Use [decision rooms and recovery](team-review.md) for account-bound review access, health checks, profiles and the current backup procedure. The restore tool disables accounts, removes grants and invalidates existing sessions.
+
 - Back up the entire shared directory as a consistent set, including the account database with its action journal, `projects.db`, evidence and checkpoints. Test restoring it on an isolated host. Set retention and deletion procedures before onboarding users.
 - [Projects](projects.md) are private to an account. Anyone with the same reviewer key shares its saved notes and boards. Use distinct accounts for separate users.
 - Configure proxy rate limits and session auditing for the deployment. Track storage growth, provider usage and service availability with the safe outcome codes and counters.
