@@ -58,8 +58,10 @@ From the repository root with the locked Python environment installed, run
 
 ```sh
 uv run --locked python scripts/evaluate_markets.py --output development.json
-uv run --locked python scripts/evaluate_markets.py --split holdout --output recheck.json
+uv run --locked python scripts/evaluate_markets.py --split holdout --output recheck.json --review-pack review.json
 uv run --locked pytest tests/test_project_questions.py tests/test_web_api.py tests/test_shared_workspace.py
 ```
 
-To compare all four methods, use an isolated Python 3.11 environment with the application and `numpy==2.2.6`, `onnxruntime==1.22.1`, `tokenizers==0.21.4` and `psutil==7.0.0`. Obtain the [pinned multilingual-e5-small files](https://huggingface.co/intfloat/multilingual-e5-small/tree/614241f622f53c4eeff9890bdc4f31cfecc418b3) under the model's MIT terms. Place `tokenizer.json` and `onnx/model_qint8_avx512_vnni.onnx` (renamed `model.onnx`) together in a local folder. Run `python scripts/evaluate_markets.py --encoder /path/to/folder --split holdout --output cpu.json` there from the repository root. Both SHA-256 digests are verified before loading. No weights are bundled or downloaded at request time.
+The scripts invoke offline pytest and require the development dependencies. Use fresh file names. Give independent reviewers only `review.json`, which contains the synthetic briefs, snippets, selected market letters and empty label fields. Keep `recheck.json` and the original benchmark private until reviewers finish. Reconcile disagreements and freeze the reviewed labels before scoring. These questions have already informed development. Use fresh markets and unseen questions for a prospective accuracy estimate.
+
+To compare all four methods, use an isolated Python 3.11 environment with the application, pytest and `numpy==2.2.6`, `onnxruntime==1.22.1`, `tokenizers==0.21.4` and `psutil==7.0.0`. Obtain the [pinned multilingual-e5-small files](https://huggingface.co/intfloat/multilingual-e5-small/tree/614241f622f53c4eeff9890bdc4f31cfecc418b3) under the model's MIT terms. Place `tokenizer.json` and `onnx/model_qint8_avx512_vnni.onnx` (renamed `model.onnx`) together in a local folder. Run `python scripts/evaluate_markets.py --encoder /path/to/folder --split holdout --output cpu.json` there from the repository root. Both SHA-256 digests are verified before loading. No weights are bundled or downloaded at request time.

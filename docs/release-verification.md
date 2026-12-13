@@ -1,5 +1,7 @@
 # Release verification
 
+For the expansion phases, see the [current release audit](release-audit.md). The assessment results below describe earlier builds.
+
 ## Assessment follow-up
 
 - Re-exported the two original live samples from their stored evidence and unchanged run IDs. The audit reconciled 22 findings per run, preserved the original questions and answers, and confirmed both stopped after reaching the frozen target of 50 with zero expansions.

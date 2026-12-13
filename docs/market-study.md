@@ -18,7 +18,7 @@ Each request starts with the default 30-day window and no seniority or work-mode
 
 ## Capture and read results locally
 
-New captures use full live review. They require the [model transfer permission](evidence-and-permissions.md) in addition to credentials. Existing saved results can still be read without that permission.
+New captures use Adzuna. Without [model transfer permission](evidence-and-permissions.md), local catalog intake and title review run under `local-title-v1`. Authorized Gemini review requires a key and explicit transfer clearance. The runner checks the analysis method against the previous wave before searching. Preserve the original baseline and use separate directories for each method.
 
 The original OpenAI baseline cannot be continued with Gemini. Preserve it. For a new series, supply `--data-dir data/market-study-gemini` on every command, starting with the baseline. Never relabel previous results.
 

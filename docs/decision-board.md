@@ -18,9 +18,11 @@ Pay distributions need at least five comparable observations and internally cons
 
 Enter a decision question and optional human notes. They provide context for the memo. Conclusions come from published evidence. **Memo Markdown**, **Memo JSON** and **Print memo** each request a fresh authorized snapshot. Human notes stay separate and should be reviewed before sharing. The editor retains drafts for this signed-in tab. Exported files persist independently. Evidence links are relative to the originating workspace and require access there.
 
+To resume after a reload, keep the private **Memo JSON** file. Select the same briefs in the same order and choose **Reopen saved memo**. The browser checks the file against a new authorized preview, including the comparison rules and evidence digests. Only the question and notes are restored. A stale, reordered, inaccessible or altered evidence set leaves the draft unchanged. A matching file does not authenticate the author of its human notes. Earlier exports without digest links remain readable as documents and must be regenerated for import.
+
 ## Reproduce the comparison
 
-Use synthetic fixtures for these three searches on the same UTC day. The amounts are deliberately constructed test data.
+For a credential-free review, build the frontend and run `npm --prefix frontend run test:e2e -- decision.spec.ts --headed` with Chrome installed. Playwright opens a temporary offline pytest workspace, creates three synthetic searches, then compares the saved briefs and reopens the private memo. The amounts below are test data. The ordinary app only searches Adzuna and the hosted reviewer profile cannot run searches.
 
 1. Data Analyst, Pune, India, INR
 2. Data Analyst, Indore, India, INR

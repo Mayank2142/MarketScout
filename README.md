@@ -8,6 +8,8 @@ Talent Market Scout turns a hiring request into a saved market brief backed by j
 
 ## What you can do
 
+See the [release audit](docs/release-audit.md) for the phase-by-phase checks, rollback results and limits on public use. You can [save and reopen a private comparison memo](docs/decision-board.md) using a local JSON file. The app checks the original markets and evidence before restoring your notes.
+
 - **[Review a hiring decision](docs/team-review.md).** Open **Projects**, select a project and choose **Decision room**. Write a separate memo, cite its sections, and record decisions. An enabled HTTPS workspace can grant viewer or editor access and issue expiring, account-bound links. Saved briefs and project notes remain private.
 
 - **[Explore the Signal lab](docs/signal-lab.md).** Open a saved brief and choose **Signal lab**. Inspect related catalog roles, trace skill pairs to postings, and label borderline title matches or possible reposts privately. Watchlists flag unusual changes after five comparable prior weeks. Classifier experiments run offline only. Forecasts remain disabled.
