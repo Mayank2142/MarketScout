@@ -105,10 +105,11 @@ def verified_records(payload: object, expected: set[str]) -> dict[str, Extractio
     return records
 
 
-def ground_review(record: Extraction, posting: Posting, country: str) -> Extraction:
+def ground_review(record: Extraction, posting: Posting, country: str,
+                  rejected: dict[str, int] | None = None) -> Extraction:
     if not record.relevant:
         return Extraction(posting_id=posting.posting_id, relevant=False)
-    checked = ground(record, posting)
+    checked = ground(record, posting, rejected)
     skills = {item.label: item for item in pre_extract_skills(posting.description, posting.title)}
     for item in checked.skills:
         before = skills.get(item.label)
@@ -124,11 +125,25 @@ def ground_review(record: Extraction, posting: Posting, country: str) -> Extract
     )
 
 
+def _other_occupation(scope: HiringRequest, ad: Posting) -> bool:
+    """Veto obvious mismatches without requiring a literal title for model decisions."""
+    expected = ROLES.get(title_key(scope.role))
+    title = title_key(normalized(ad.title))
+    observed = ROLES.get(title)
+    if expected and observed and expected != observed:
+        # A general product manager request can include a technical product manager.
+        return not contains(title, title_key(expected.title))
+    return (title.endswith((" recruiter", " recruitment consultant", " instructor", " trainer"))
+            and contains(title, title_key(scope.role)))
+
+
 def local_review(scope: HiringRequest, ad: Posting) -> Extraction:
     role = ROLES.get(title_key(scope.role))
     titles = (scope.role, *role.variants) if role else (scope.role,)
     observed = title_key(normalized(ad.title))
-    relevant = any(contains(observed, title_key(title)) for title in titles)
+    relevant = not _other_occupation(scope, ad) and any(
+        contains(observed, title_key(title)) for title in titles
+    )
     return ground_review(Extraction(posting_id=ad.posting_id, relevant=relevant), ad, scope.country)
 
 
@@ -165,11 +180,15 @@ class AnalysisWorkflow:
 
         verified = verified_records(result.payload, expected)
         by_id = {item.posting.posting_id: item.posting for item in items}
+        rejections: dict[str, int] = {}
         grounded = {
-            posting_id: ground_review(record, by_id[posting_id], scope.country)
+            posting_id: (Extraction(posting_id=posting_id, relevant=False)
+                         if _other_occupation(scope, by_id[posting_id])
+                         else ground_review(record, by_id[posting_id], scope.country, rejections))
             for posting_id, record in verified.items()
         }
         self.store.finish_call(run_id, key, "ok", {
+            "skill_rejections": rejections,
             "records": [grounded[posting_id].model_dump(mode="json") for posting_id in sorted(grounded)],
             "input_tokens": result.input_tokens,
             "output_tokens": result.output_tokens,

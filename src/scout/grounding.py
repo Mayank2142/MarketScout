@@ -83,7 +83,8 @@ _SKILL_PATTERNS = [
 
 
 def pre_extract_skills(description: str, title: str = "") -> list[SkillMention]:
-    source = normalized(description)
+    original = normalized(description)
+    source = _resolve_contrast(original)
     matches = [
         (match.start(), match.end(), skill, match.group(0))
         for skill, pattern in _SKILL_PATTERNS
@@ -112,7 +113,8 @@ def pre_extract_skills(description: str, title: str = "") -> list[SkillMention]:
                 and any(clause in context for context in clauses)):
             cues = [key for key, pattern in _SKILL_REQUIREMENT.items() if pattern.search(clause)]
             if len(cues) == 1 and _direct_request(clause, quote, cues[0]):
-                mention = SkillMention(label=skill, quote=clause, requirement=cues[0])
+                mention = SkillMention(label=skill, quote=original[boundaries[index]:ends[index]].strip(" ,"),
+                                       requirement=cues[0])
         if skill not in seen or SKILL_STRENGTH[mention.requirement] > SKILL_STRENGTH[seen[skill].requirement]:
             seen[skill] = mention
     return list(seen.values())
@@ -128,9 +130,18 @@ def _grounded_skill(source: str, quote: str, aliases: tuple[str, ...]) -> bool:
     )
 
 
+def _resolve_contrast(text: str) -> str:
+    """Preserve quote offsets when the same subject is optional but explicitly preferred."""
+    return re.sub(
+        r"\b(?:is |are )?not (?:mandatory|required|essential|necessary)\s*,?\s*(?:but|yet)\s+"
+        r"(?=(?:(?:is|are|still|would be|highly) )*(?:preferred|desirable|desired|a plus|a bonus|beneficial)\b)",
+        lambda m: " " * len(m[0]), text,
+    )
+
+
 SKILL_STRENGTH = {"mentioned": 0, "preferred": 1, "required": 2}
 _SKILL_REQUIREMENT = {
-    "preferred": re.compile(r"\b(?:prefer(?:red)?|preferable|desirable|advantageous|an advantage|a benefit|a bonus|beneficial|nice[ -]to[ -]have|a plus)\b"),
+    "preferred": re.compile(r"\b(?:prefer(?:red)?|preferable|desirable|desired|should have|advantageous|an advantage|a benefit|a bonus|beneficial|nice[ -]to[ -]have|a plus)\b"),
     "required": re.compile(r"\b(?:we need|requires?|required|requirements?(?=\s*:)|must|essential|mandatory|necessary|needed)\b"),
 }
 _NEGATED_REQUIREMENT = re.compile(
@@ -142,6 +153,12 @@ _NEGATED_REQUIREMENT = re.compile(
     r"|\b(?:optional|unused|unnecessary|not used|no need for)\b"
     r"|\b(?:for (?:an? |the |our )?(?:other|another|different|separate|previous|former) (?:teams?|roles?|jobs?|positions?|vacanc(?:y|ies))|"
     r"not (?:this|your|the current) (?:role|job|position)|no longer (?:needed|required|mandatory))\b"
+    r"|\b(?:was|were|previously|formerly|used to be|will be|may be|might be|could be) "
+    r"(?:(?:a|an|once|previously|formerly|only|soon) )?(?:required|mandatory|essential|preferred|needed|necessary|must)\b"
+    r"|\b(?:(?:only )?(?:after|upon) (?:a |your )?(?:promotion|probation|onboarding|training)|"
+    r"only (?:needed |required )?for (?:internal|external) (?:hires|transfers|applicants)|"
+    r"in (?:our |the )?(?:previous|old|former) (?:stack|role|team)|in (?:the )?future|"
+    r"(?:required|needed|mandatory|essential) (?:only )?(?:if|when|unless|once))\b"
     r"|\b(?:only if|if assigned|if promoted|if applying|unless assigned|depending on the role)\b"
     r"|\b(?:not (?:for|in) (?:this|the current|your) (?:role|job|position)|"
     r"only (?:needed |required )?for (?:the |our )?(?:team leads?|managers?|other roles?|another team)|"
@@ -219,14 +236,14 @@ def _direct_request(clause: str, alias: str, requirement: str) -> bool:
             gap = clause[cue.end():span.start()] if before else clause[span.end():cue.start()]
             if not before and cue[0] == "must" and not re.search(r"\ba\s+$", gap):
                 continue
-            if not before and cue[0] in {"require", "requires"}:
+            if not before and cue[0] in {"require", "requires", "should have"}:
                 continue
-            if before and cue[0] == "must" and not re.match(r"\s+(?:have|know|use|be proficient)", gap):
+            if before and cue[0] == "must" and not re.match(r"\s+(?:have|know|use|be proficient|be comfortable)", gap):
                 continue
             gap = re.sub(r"\b(?:at least |minimum of |over )?(?:\d{1,2}(?:\s*[-+]\s*\d{0,2})?|"
                          r"one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:years?|yrs?|months?)\b'?", " ", gap)
             gap = re.sub(r"\b(?:candidates?|applicants?)\s+(?=with|who have|having)", " ", gap)
-            gap = re.sub(r"\b(?:is|are|was|be|a|an|strong|have|know|use|skills?|with|in|of|knowledge|"
+            gap = re.sub(r"\b(?:is|are|be|a|an|include|includes|comfortable|highly|still|strong|have|know|use|skills?|with|in|of|knowledge|"
                          r"experience|proficient|proficiency|and|or|expertise|working|prior|professional|"
                          r"would|will|considered|seen as|who have|having)\b", " ", gap)
             if all(not item.strip() or canonical_skill(item.strip()) in SKILL_ALIASES
@@ -237,7 +254,7 @@ def _direct_request(clause: str, alias: str, requirement: str) -> bool:
 
 def _verified_requirement(skill: SkillMention, quote: str, contexts: list[str]) -> SkillMention:
     cue = _SKILL_REQUIREMENT.get(skill.requirement)
-    quote = quote.rstrip(" .!?;,")
+    quote = _resolve_contrast(quote.rstrip(" .!?;,"))
     aliases = SKILL_ALIASES.get(skill.label, (skill.label,))
     # A single model quote can span multiple requirements. Verify the shared
     # phrase against the enclosing source clause so a shorter quote cannot hide a denial.
@@ -282,6 +299,10 @@ def _location_rejection(request: HiringRequest, posting: Posting) -> str | None:
         return "location_unverified"
     if area and any(area[0] in names for names in COUNTRIES.values()) and area[0] not in countries:
         return "location_mismatch"
+    if (len(area) >= 3 and request.country == "us" and area[1] in US_REGIONS
+            and any(US_REGIONS.get(part, US_REGIONS[area[1]]) != US_REGIONS[area[1]]
+               for label in posting.locations for part in map(normalized, label.split(",")[1:]))):
+        return "location_mismatch"
     if not required:
         return None if fields & countries else "location_unverified"
     if request.country == "in" and (target := CITY_NAMES.get(required[0])):
@@ -303,6 +324,15 @@ def _location_rejection(request: HiringRequest, posting: Posting) -> str | None:
         return None
     regions = US_REGIONS if request.country == "us" else {}
     qualifiers = {regions.get(field, field) for field in fields}
+    if regions:
+        # A city display label cannot override a conflicting provider hierarchy.
+        target = next((regions[x] for x in reversed(required) if x in regions), None)
+        if target and len(area) >= 2 and area[1] in regions and regions[area[1]] != target:
+            return "location_mismatch"
+        if target and len(required) > 1 and any(
+            regions[x] != target for x in fields if x in regions and x != required[0]
+        ):
+            return "location_mismatch"
     if len(required) == 1 and required[0] in regions:
         return None if regions[required[0]] in qualifiers else "location_mismatch"
     # Adzuna's area runs from broad to narrow. A county name cannot prove a city.
@@ -319,7 +349,7 @@ def _location_rejection(request: HiringRequest, posting: Posting) -> str | None:
 
 _MODE_TERMS: dict[WorkMode, str] = {
     "remote": r"remote",
-    "onsite": r"(?:on[ -]?site|in[ -]office|office[ -]based)",
+    "onsite": r"(?:on[ -]?site|in[ -]office|in[ -]person|office[ -]based)",
     "hybrid": r"hybrid",
 }
 _MODE_CUES = {
@@ -330,7 +360,7 @@ _MODE_CUES = {
     "onsite": re.compile(
         rf"\b(?:(?:fully|100%)\s+{_MODE_TERMS['onsite']}|{_MODE_TERMS['onsite']}\s+(?:only|job|position|role)"
         r"|work(?:ing)?\s+(?:at|from)\s+(?:the|our|an?)\s+[^.!?;]{0,35}\boffice"
-        r"|(?:position|role|work)\s+(?:is|will be)\s+(?:on[ -]?site|office[ -]based))\b",
+        r"|(?:position|role|work)\s+(?:is|will be)\s+(?:on[ -]?site|in[ -]person|office[ -]based))\b",
     ),
     "hybrid": re.compile(
         r"\b(?:hybrid\s+(?:job|position|role|schedule|work\b|arrangement|model)"
@@ -371,6 +401,28 @@ _TEMPORARY_REMOTE = re.compile(
 )
 
 
+_RESIDENCY = re.compile(
+    r"\b(?:(?:must|need to|required to|have to|should) (?:currently )?"
+    r"(?:live|reside|be (?:based|located|resident|living)) (?:in|within)|"
+    r"(?:only (?:open |available )?to |(?:eligible|open|available) only (?:to|for) )?"
+    r"residents? of|residency (?:is )?required in)\s+(?:the )?([^.;!?\n]{1,90})"
+    r"|\b(?:only )?([a-z][a-z -]{0,45}?) residents? (?:only|are eligible|may apply)\b"
+)
+
+
+def _residence_matches(place: str, scope: HiringRequest) -> bool:
+    place = re.sub(r"^(?:only |for |open to |eligible |restricted to )+", "", place.strip())
+    place = re.sub(r"\s+(?:only|to (?:qualify|apply|be eligible)|at the time of application)$", "", place)
+    allowed = {normalized(p) for p in scope.location.split(",")}
+    allowed.update(COUNTRIES.get(scope.country, {scope.country}))
+    if scope.country == "us":
+        allowed.update(US_REGIONS.get(p, p) for p in tuple(allowed))
+        place = US_REGIONS.get(place, place)
+    if scope.country == "in" and (city := CITY_NAMES.get(normalized(scope.location))):
+        allowed.add(normalized(CITIES[city]))
+    return place in allowed
+
+
 def _work_mode_rejection(posting: Posting, scope: HiringRequest, mode: WorkMode) -> str | None:
     title = normalized(posting.title)
     description = normalized(posting.description)
@@ -396,7 +448,6 @@ def _work_mode_rejection(posting: Posting, scope: HiringRequest, mode: WorkMode)
     if mode not in asserted:
         return "work_mode_unverified"
     if mode == "remote":
-        geography = COUNTRIES.get(scope.country, {scope.country})
         if scope.country == "in" and normalized(scope.location) == "india":
             wide = re.search(r"\b(?:pan[- ]india|india[- ]wide|anywhere (?:in|across) india|"
                              r"across (?:all of )?india|all over india)\b", title + ". " + description)
@@ -404,7 +455,10 @@ def _work_mode_rejection(posting: Posting, scope: HiringRequest, mode: WorkMode)
                                      title + ". " + description):
                 return "work_mode_region_unverified"
         restrictions = _REMOTE_REGION_ONLY.findall(title) + _REMOTE_REGION_ONLY.findall(description)
-        if any(not contains(scope.location, place) and place not in geography for place in restrictions):
+        residence = [a or b for a, b in _RESIDENCY.findall(f"{title}. {description}")]
+        if any(not _residence_matches(place, scope) for place in residence):
+            return "work_mode_region_unverified"
+        if any(not _residence_matches(place, scope) for place in restrictions):
             return "work_mode_region_unverified"
     return None
 
@@ -422,7 +476,7 @@ def exclude_reason(posting: Posting, scope: HiringRequest, cutoff: datetime, day
     if scope.seniority:
         levels = {
             "senior": ("senior", "sr", "sr."),
-            "junior": ("junior", "jr", "jr.", "entry level", "entry-level"),
+            "junior": ("junior", "jr", "jr.", "entry level", "entry-level", "fresher", "new grad", "new graduate"),
             "lead": ("lead",), "principal": ("principal",), "staff": ("staff",),
             "mid": ("mid", "mid-level", "intermediate"),
         }
@@ -431,26 +485,41 @@ def exclude_reason(posting: Posting, scope: HiringRequest, cutoff: datetime, day
             for level in levels.get(normalized(scope.seniority), (scope.seniority,))
         ):
             return "seniority_unverified"
+    if scope.work_mode is None and re.search(r"\bremote\b", normalized(posting.description + " " + posting.title)):
+        source = normalized(posting.title + ". " + posting.description)
+        if any(not _residence_matches(a or b, scope) for a, b in _RESIDENCY.findall(source)):
+            return "work_mode_region_unverified"
+        if any(not _residence_matches(place, scope) for place in _REMOTE_REGION_ONLY.findall(source)):
+            return "work_mode_region_unverified"
     if scope.work_mode:
         return _work_mode_rejection(posting, scope, scope.work_mode)
     return None
 
 
-def ground(record: Extraction, posting: Posting) -> Extraction:
+def ground(record: Extraction, posting: Posting, rejected: dict[str, int] | None = None) -> Extraction:
+    def reject(reason: str) -> None:
+        if rejected is not None:
+            rejected[reason] = rejected.get(reason, 0) + 1
+
     source = normalized(posting.description)
     grounded: dict[str, SkillMention] = {}
-    contexts = _requirement_contexts(source, posting.title)
+    contexts = _requirement_contexts(_resolve_contrast(source), posting.title)
     for skill in record.skills[:25]:
         name = canonical_skill(skill.label)
         quote = normalized(skill.quote)
         if not name or not quote or len(name) > 70 or len(quote) > 200 or quote not in source:
+            reject("invalid_skill_or_quote")
             continue
         aliases = SKILL_ALIASES.get(name, (name,))
         if _grounded_skill(source, quote, aliases):
             checked = _verified_requirement(skill.model_copy(update={"label": name}), quote, contexts)
+            if checked.requirement != skill.requirement:
+                reject("request_not_supported_in_context")
             previous = grounded.get(name)
             if previous is None or SKILL_STRENGTH[checked.requirement] > SKILL_STRENGTH[previous.requirement]:
                 grounded[name] = checked
+        else:
+            reject("skill_missing_from_quote")
     pay = record.pay_quote
     if not pay or len(pay) > 200 or normalized(pay) not in source:
         pay = None
