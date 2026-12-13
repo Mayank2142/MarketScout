@@ -54,7 +54,7 @@ def test_unsupported_fixture_window_can_be_corrected_before_retrieval(tmp_path):
         paused = runs.start("Data Analyst, Austin, Texas, past 120 days")
         assert paused.status == "waiting_input" and paused.progress_counts["jobs_calls"] == 0
         question = paused.pending_questions[0]
-        assert "fixture" in question.text
+        assert "1–90 days" in question.text and "replace" in question.text
         ready = runs.resume(paused.run_id, paused.interrupt_id, {
             question.id: "Senior Data Analyst, Austin, Texas, remote only, past 14 days",
         })

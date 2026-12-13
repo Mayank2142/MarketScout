@@ -9,9 +9,9 @@ from scout.retrieval.search import Sample, fuse, lexical, project, search, terms
 from scout.runtime import open_runtime
 
 
-@pytest.fixture(scope="module")
-def samples(tmp_path_factory):
-    with open_runtime(tmp_path_factory.mktemp("markets"), live=False, search=True) as service:
+@pytest.fixture
+def samples(tmp_path, offline_evidence):
+    with open_runtime(tmp_path / "markets", live=False, search=True) as service:
         values = []
         for request in ["Data Analyst, Pune, India, INR", "Data Analyst, Indore, India, INR",
                         "Senior Data Analyst, Mumbai, India, remote only, INR"]:
