@@ -37,3 +37,11 @@
   .ask-link { display: grid; grid-template-columns: auto minmax(0,1fr) auto; }
   .ask-compose .button { width: 100%; }
 }
+.ask-translate {
+  display: grid;
+  justify-items: start;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.ask-translate small { display: block; }
+.ask-translate button { max-width: 100%; white-space: normal; height: auto; }

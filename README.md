@@ -18,7 +18,7 @@ Talent Market Scout turns a hiring request into a saved market brief backed by j
 - **Inspect and export a brief.** Follow findings back to postings, sample sizes, confidence and caveats. The dashboard and both export formats withhold unsupported median and quartile figures. Posting-level pay remains available in the evidence view.
 - **Find and compare earlier research.** Search completed and partial briefs by role, location or run ID. See why each search stopped and which figures support a direct comparison.
 - **Remember a default report currency.** Save or clear it under **Settings**. Each account’s setting persists across runs. An explicit currency in a hiring request takes precedence for that run.
-- **Ask the brief a question.** Get answers from saved findings with links to evidence. Live briefs offer optional OpenAI-assisted selection of relevant findings.
+- **Ask the brief a question.** Get answers from saved findings with links to evidence. Live briefs offer optional Gemini-assisted selection of relevant findings.
 - **Explore the interface in 3D.** The desktop instrument has separate Demand, Pay and Skills layers. Reports also have data-driven coverage tiles that open the matching evidence. Mobile, reduced-motion and non-WebGL browsers use a static hero.
 - **Choose an operating mode.** Use synthetic fixtures locally, configure live providers for private research, or enable the single-host shared workspace with accounts, run ownership and daily allowances.
 
@@ -74,13 +74,21 @@ Copy [`.env.example`](.env.example) to a private `.env` for live searches. Set t
 
 | Setting | Purpose |
 | --- | --- |
-| `OPENAI_API_KEY` | Opt-in live intake, tool selection, review and brief questions. |
-| `OPENAI_MODEL` | Configured chat model. The example uses `gpt-4.1-mini`. |
+| `GEMINI_API_KEY` | Server-only key for live intake, tool selection, review, optional translation and brief questions. |
+| `GEMINI_MODEL` | Configured chat model. The example uses `gemini-3.5-flash-lite`. |
 | `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` | Live job search credentials. |
 | `ADZUNA_COUNTRIES` | Allowed provider markets. The default list is `us,gb,in`. |
 | `SCOUT_ADZUNA_MODEL_TRANSFER` | Defaults to `0`. Set to `1` only after confirming permission to send Adzuna evidence to the model. Full live reports and AI answers about real evidence require this clearance. Saved reports and local question matching work without it. |
 | `SCOUT_DATA_DIR` | Optional web data directory. Live runs use the parent folder, and fixture runs use its `search-fixtures/` subfolder. |
 | `SCOUT_SHARED_ORIGIN` | Enables shared mode at an exact HTTPS origin. See the [shared workspace setup](docs/shared-workspace.md) for account provisioning and limits. |
+
+### Gemini setup
+
+Create a [Gemini API key](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY` in the private server `.env`. Restart the server. The default is [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite). The adapter uses the native [GenerateContent REST API](https://ai.google.dev/api/generate-content) with structured JSON and validated function proposals. Only the application executes approved job searches. No OpenAI key or fallback is used.
+
+In a live project, choose **Translate to English with Gemini** to preview an English question. Only the question is sent for translation. Review the result and select **Use translation**, then **Ask markets**. Regular project answers are computed locally. Fixture projects never send language requests. Each translation or AI-assisted brief question consumes one model attempt and may incur provider charges.
+
+Existing exports and sample results keep their original model provenance. Runs with a different model configuration cannot resume under Gemini. Start a separate run or a new [study baseline](docs/market-study.md). Gemini integration tests use mocked HTTP responses. Historical benchmark scores do not evaluate Gemini.
 
 Run one server process per data directory. Keep the action journal, evidence and checkpoint databases together for recovery. Saved local live briefs can be read and exported when provider credentials are unavailable.
 
@@ -106,9 +114,9 @@ flowchart TD
     Review -->|"Commit verified posting records"| Evidence
     Workflow <-->|"Store pages, reviews and findings"| Evidence
     Workflow -->|"Bounded job retrieval"| Jobs["Synthetic fixtures or Adzuna"]
-    Workflow -.->|"Structured intake, query selection and review in live mode"| OpenAI["OpenAI"]
+    Workflow -.->|"Structured intake, query selection and review in live mode"| Gemini["Gemini"]
     Assistant -->|"Finding catalogue"| Evidence
-    Assistant -.->|"Opt-in evidence selection"| OpenAI
+    Assistant -.->|"Opt-in evidence selection"| Gemini
 ```
 
 1. Intake resolves the requested role and location. Clarification saves a resumable checkpoint before any jobs calls.
@@ -127,6 +135,7 @@ Open the [OpenAPI contract](http://127.0.0.1:8765/api/openapi.json) after starti
 | --- | --- |
 | [Project boards](docs/projects.md) | `GET` or `POST /projects`, `GET` or `PATCH /projects/{id}`, `POST /projects/{id}/open` |
 | Markets and citations | `POST /projects/{id}/runs`, `DELETE /projects/{id}/runs/{run_id}`, `POST /projects/{id}/pins` |
+| Translation preview | `POST /projects/{id}/translate` with `question` (live projects only) |
 | [Ask my markets](docs/ask-my-markets.md) | `POST /projects/{id}/questions` with `question` and 1–3 distinct `run_ids` |
 | Session and capabilities | `GET /session`, `POST /session`, `POST /session/end`, `GET /settings` |
 | Currency preference | `GET /settings/preferences`, `POST /settings/preferences` |
@@ -147,7 +156,7 @@ Browser mutations use JSON and the `X-Scout-Request: 1` header. The background r
 | Frontend | React 19, TypeScript, Vite, React Router, TanStack Query, Zod |
 | UI, motion and visualization | Tailwind CSS, Radix UI, Recharts, Three.js, React Three Fiber, Drei, Motion, GSAP |
 | API and CLI | Python, FastAPI, Uvicorn, Pydantic, HTTPX |
-| Agent workflow | LangGraph, LangChain tool binding, OpenAI structured outputs |
+| Agent workflow | LangGraph, LangChain tools, Gemini function calling and structured outputs |
 | Jobs and persistence | Adzuna API, synthetic job fixtures, SQLite evidence and checkpoints, SQLite-backed LangGraph Store |
 | Reviewer hosting | Docker Compose, Caddy and one Uvicorn worker with persistent SQLite |
 | Build and testing | uv, npm, Ruff, pytest, ESLint, Vitest, Playwright, axe, GitHub Actions |
@@ -212,7 +221,7 @@ MarketScout/
 
 ## Verification
 
-The locked Python and frontend suites, production build and Chromium workflows run for pushes to `main` and pull requests. The quality report records the published-sample regression, the separate held-out OpenAI evaluation, and what the live market samples support. [GitHub Actions checks](https://github.com/Mayank2142/MarketScout/actions/workflows/checks.yml) · [Quality report](docs/quality-validation.md)
+The locked Python and frontend suites, production build and Chromium workflows run for pushes to `main` and pull requests. The quality report records the published-sample regression, the historical held-out OpenAI evaluation, and what the live market samples support. [GitHub Actions checks](https://github.com/Mayank2142/MarketScout/actions/workflows/checks.yml) · [Quality report](docs/quality-validation.md)
 
 ```sh
 uv run --locked ruff check src tests
@@ -224,7 +233,7 @@ npm --prefix frontend run test:e2e
 uv run --locked python -m scout.evaluate_questions
 ```
 
-The browser suite starts a loopback server using a separate fixture directory. Use the installed Chrome by default, or install Playwright Chromium and set `SCOUT_BROWSER_CHANNEL=bundled`. For Firefox or WebKit, install that engine and set `SCOUT_TEST_BROWSER`. Run `uv run --locked python -m scout.evaluate_questions --suite holdout --live` to exercise the configured OpenAI model on synthetic briefs.
+The browser suite starts a loopback server using a separate fixture directory. Use the installed Chrome by default, or install Playwright Chromium and set `SCOUT_BROWSER_CHANNEL=bundled`. For Firefox or WebKit, install that engine and set `SCOUT_TEST_BROWSER`. Run `uv run --locked python -m scout.evaluate_questions --suite holdout --live` to exercise the configured Gemini model on synthetic briefs.
 
 Run `uv run --locked python scripts/benchmark_batch_review.py` to compare the serial and parallel review paths with simulated model latency. [Recorded fixture measurements](benchmarks/parallel-review-fixture.json)
 

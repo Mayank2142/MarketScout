@@ -20,7 +20,9 @@ Each request starts with the default 30-day window and no seniority or work-mode
 
 New captures use full live review. They require the [model transfer permission](evidence-and-permissions.md) in addition to credentials. Existing saved results can still be read without that permission.
 
-The runner caps each wave at 24 Adzuna attempts and 42 OpenAI attempts. It pins the configured model after the baseline and leaves existing weekly data intact when re-run. Keep the data directory and aggregate results on the local workstation. Provider credentials and raw observations are stored outside the public repository.
+The original OpenAI baseline cannot be continued with Gemini. Preserve it. For a new series, supply `--data-dir data/market-study-gemini` on every command, starting with the baseline. Never relabel previous results.
+
+The runner caps each wave at 24 Adzuna attempts and 42 Google Gemini attempts. It pins the configured model after the baseline and leaves existing weekly data intact when re-run. Keep the data directory and aggregate results on the local workstation. Provider credentials and raw observations are stored outside the public repository.
 
 ```sh
 uv run --locked python -m scout.market_study --capture baseline

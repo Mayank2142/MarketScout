@@ -24,7 +24,7 @@ Public app hosting, trend analytics and production operating checks are future s
 ## Brief assistant contract
 
 - `POST /api/v1/{source}/runs/{id}/questions` accepts a trimmed question of up to 700 characters and an optional `use_ai` boolean. The response contains up to three finding IDs from that brief, its selection mode, and a fallback reason when applicable. The app supplies every displayed number and source link from the saved brief.
-- Built-in English question patterns work with fixture data or without credentials. For a live brief, the opt-in AI path sends the question and a bounded catalogue of saved findings to OpenAI. The model selects findings within the specified scope or signals insufficient evidence. It cannot start a search or make an Adzuna call.
+- Built-in English question patterns work with fixture data or without credentials. For a live brief, the opt-in AI path sends the question and a bounded catalogue of saved findings to Google Gemini. The model selects findings within the specified scope or signals insufficient evidence. It cannot start a search or make an Adzuna call.
 - One AI question runs at a time. The process allows 10 attempts in a rolling hour, and shared accounts have a separate durable daily allowance. The assistant uses an 8-second provider timeout setting and a 300-token output cap. Saved-data questions remain available during outages or when the model allowance is spent.
 - The assistant uses finding IDs so the application can render the measured statements, windows and caveats from the saved brief. Questions and responses stay out of the run history and exports.
 

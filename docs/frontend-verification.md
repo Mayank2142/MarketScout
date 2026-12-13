@@ -65,4 +65,4 @@ The mean engineering score is **8.4/10** across the 18 categories, weighted equa
 
 ## Operating limits
 
-The release is ready for local fixture use. Live OpenAI and Adzuna verification and real assessment samples require configured provider credentials. The server uses loopback and a single worker process per data directory. Checkpoints can recover admitted work after its first durable write. An interruption before the first checkpoint can require resubmission. Shared access would require authentication, run ownership and an operational review.
+The release is ready for local fixture use. Live Gemini and Adzuna verification and real assessment samples require configured provider credentials. The server uses loopback and a single worker process per data directory. Checkpoints can recover admitted work after its first durable write. An interruption before the first checkpoint can require resubmission. Shared access would require authentication, run ownership and an operational review.

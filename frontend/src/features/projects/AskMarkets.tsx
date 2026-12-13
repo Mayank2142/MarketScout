@@ -56,7 +56,14 @@ export function AskMarkets({ item, reports, change, busy }: {
     gcTime: 0,
     retry: false,
   });
-  const pending = ask.isPending;
+  const translation = useMutation({
+    mutationFn: (text: string) => scoutJson(path(item.id) + "/translate", z.object({ question: z.string() }), {
+      body: { question: text },
+    }),
+    gcTime: 0,
+    retry: false,
+  });
+  const pending = ask.isPending || translation.isPending;
   const result = ask.data;
   const loaded = item.markets.every((m, i) => !chosen.includes(m.run_id) || !!reports[i]);
   const stale = result?.claims.some(claim => claim.citations.some(({ reference: ref }) => {
@@ -67,6 +74,7 @@ export function AskMarkets({ item, reports, change, busy }: {
   const valid = chosen.length > 0 && loaded && !!question.trim();
   function edit(value: string) {
     ask.reset();
+    translation.reset();
     setQuestion(value);
   }
   return <section className="ask-markets" aria-label="Ask my markets">
@@ -74,8 +82,14 @@ export function AskMarkets({ item, reports, change, busy }: {
       <h3><MessageCircleQuestion size={22} aria-hidden />Ask my markets</h3>
       <span>Local · {item.source === "fixture" ? "Synthetic" : "Saved live"} evidence</span>
     </div>
-    <p>Select up to three saved briefs. Questions stay in this session and never start a search.</p>
-    <form onSubmit={e => { e.preventDefault(); if (valid && !pending) ask.mutate(question.trim()); }}>
+    <p>Select up to three saved briefs. Asking uses local evidence and never starts a search.</p>
+    <form onSubmit={e => {
+      e.preventDefault();
+      if (valid && !pending) {
+        translation.reset();
+        ask.mutate(question.trim());
+      }
+    }}>
       <fieldset disabled={pending} className="ask-scopes">
         <legend>Markets to ask · {chosen.length} of 3</legend>
         {item.markets.map((m, i) => {
@@ -106,10 +120,26 @@ export function AskMarkets({ item, reports, change, busy }: {
               }
             }} /></label>
         <Button type="submit" disabled={pending || !valid} variant="primary">
-          {pending ? "Checking evidence…" : ask.isError ? "Retry question" : "Ask markets"}<SendHorizontal size={16} aria-hidden />
+          {ask.isPending ? "Checking evidence…" : ask.isError ? "Retry question" : "Ask markets"}<SendHorizontal size={16} aria-hidden />
         </Button>
       </div>
     </form>
+    {item.source === "live" && <div className="ask-translate">
+      <Button variant="quiet" disabled={pending || !question.trim()}
+        onClick={() => { ask.reset(); translation.mutate(question.trim()); }}>
+        {translation.isPending ? "Translating…" : "Translate to English with Gemini"}
+      </Button>
+      <small>Optional. Sends only your question to Google Gemini. Leave out private details.</small>
+      <div aria-live="polite">
+        {translation.isError && <Notice error>Gemini translation unavailable. Check your key or quota, or ask directly.</Notice>}
+        {translation.data && <>
+          <p dir="auto">{translation.data.question}</p>
+          <small>Check locations, skills and dates before asking.</small>
+          <Button variant="quiet" onClick={() => edit(translation.data.question)}>Use translation</Button>
+          <Button variant="quiet" onClick={() => translation.reset()}>Discard</Button>
+        </>}
+      </div>
+    </div>}
     {ask.isError && <Notice error>{errorMessage(ask.error)}</Notice>}
     <div aria-live="polite" aria-busy={pending}>
       {result && loaded && stale && <Notice error>Evidence changed. Ask again.</Notice>}

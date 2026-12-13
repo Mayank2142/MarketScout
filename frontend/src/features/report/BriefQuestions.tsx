@@ -99,7 +99,7 @@ export function BriefQuestions({ report, source, onInspect }: {
         </div>
         {canUseAi && <label className="brief-ai-toggle">
           <input type="checkbox" checked={useAi} onChange={(event) => setUseAi(event.target.checked)} />
-          <span>Let OpenAI find relevant evidence. Sends your question and saved findings to OpenAI.</span>
+          <span>Let Google Gemini find relevant evidence. Sends your question and saved findings to Google Gemini.</span>
         </label>}
       </form>
     </div>

@@ -14,7 +14,7 @@ docker compose -f ops/reviewer.compose.yml up -d --build
 docker compose -f ops/reviewer.compose.yml exec app python -m scout.shared --data-dir /var/lib/scout --create reviewer
 ```
 
-Send the generated workspace access key through a private channel. Use the account CLI to rotate or revoke it after review. Fixture mode starts without OpenAI or Adzuna credentials, and the profile rejects live submissions. It uses its own data volume. [Account management](shared-workspace.md#provision-an-account) · [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)
+Send the generated workspace access key through a private channel. Use the account CLI to rotate or revoke it after review. Fixture mode starts without Google Gemini or Adzuna credentials, and the profile rejects live submissions. It uses its own data volume. [Account management](shared-workspace.md#provision-an-account) · [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)
 
 For a loopback smoke test, set `SCOUT_REVIEWER_ORIGIN=https://localhost:9443`, `SCOUT_REVIEWER_HTTPS_PORT=9443`, and `SCOUT_REVIEWER_HTTP_PORT=9080`. The default bind is `127.0.0.1`. Use the test instance’s Caddy root certificate to validate the local HTTPS connection. A remote reviewer should use the host’s publicly trusted certificate.
 

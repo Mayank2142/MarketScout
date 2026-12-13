@@ -34,7 +34,7 @@ An authenticated account can list, inspect, resume, export, and compare only run
 | `SCOUT_SHARED_LIVE_RUNS_PER_DAY` | 4 | New live runs per account, within the total allowance |
 | `SCOUT_SHARED_AI_PER_DAY` | 10 | Model question attempts per account |
 | `SCOUT_SHARED_JOBS_CALLS_PER_DAY` | 50 | Adzuna call attempts across the workspace |
-| `SCOUT_SHARED_MODEL_CALLS_PER_DAY` | 120 | OpenAI call attempts across the workspace, including brief questions |
+| `SCOUT_SHARED_MODEL_CALLS_PER_DAY` | 120 | Google Gemini call attempts across the workspace, including translation previews and brief questions |
 | `SCOUT_SHARED_LIVE` | 0 | Set to `1` when the account permits shared live use |
 
 Allowances reset at midnight UTC and persist across restarts. A retry of the same run ID and request keeps the original admission. Each live provider attempt requires a workspace slot and the applicable per-run or per-account slot. A dispatched failure or a process exit around dispatch can consume a slot. Synthetic fixture work stays outside provider allowances. Provider billing and client activity outside this shared process have their own limits.

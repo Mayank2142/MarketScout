@@ -13,6 +13,12 @@ Open **Projects → Load example project** or resume your own project. In **Ask 
 
 Follow a citation to a specific finding or posting. **Pin source finding** saves the underlying finding reference to the project. The question, generated answer and personal notes are excluded from the search index and the pin. The original **Ask this brief** remains available for one report.
 
+## Optional Gemini translation
+
+For a live project, **Translate to English with Gemini** sends only the typed question to the server for translation. Review the English draft, then discard it or copy it into the editor with **Use translation**. Asking is a separate action. Verify locations, date ranges and negation, since a translation can change meaning. If the key is missing, the quota is exhausted or a numeric token changes, the original remains editable.
+
+The separate `POST /api/v1/projects/{id}/translate` endpoint accepts only a `question` string up to 700 characters. It checks project access, shares the brief assistant's hourly limit and shared-account allowances, and checks the project revision again before returning. No saved evidence, project metadata or jobs credentials go to Gemini for this operation. The fixture reviewer cannot translate externally.
+
 ## API and trust boundaries
 
 `POST /api/v1/projects/{id}/questions` takes this JSON shape. Replace the example UUID with a run already attached to the project.
@@ -25,7 +31,7 @@ Follow a citation to a specific finding or posting. **Pin source finding** saves
 - An answer contains a status, mode, claims with citations, caveats and an optional reason or fallback. States are `answered`, `withheld`, `blocked`, `clarify`, `unsupported` and `unavailable`. Questions cannot start searches, modify projects, run model-written SQL or invoke paid tools. Even `use_ai:true` returns an explicit local fallback.
 - [Routing](../src/scout/retrieval/answer.py) resolves selected scopes and delegates to typed calculations. Unsupported time-to-hire, candidate availability and forecasts receive an explanation. Unrecognized qualifiers prompt clarification. English and a small set of Hindi and mixed-language phrases are supported. This is a limited vocabulary.
 - [Retrieval](../src/scout/retrieval/search.py) constructs temporary account-, policy- and run-scoped finding and grounded skill records. It suppresses instruction-like content and limits quotes to policy-permitted contexts. SQLite FTS5 uses bound expressions and normalized tokens. A bounded in-memory scorer works without FTS5. The search keeps up to 20 candidates per method and market, interleaving up to eight distinct examples within 4,096 characters. No persistent search database or question history is created. No private memo text is indexed.
-- The reviewer uses deterministic templates and lexical search. External generation and embedding live postings are disabled. The [optional CPU experiment](../src/scout/retrieval/experiment.py) only accepts synthetic fixture records. It caches vectors in process by partition, policy, projection version, evidence digest and encoder revision. Hybrid retrieval adds reciprocal ranks with a constant of 60.
+- The reviewer uses deterministic templates and lexical search. External generation of project answers and embedding live postings are disabled. The [optional CPU experiment](../src/scout/retrieval/experiment.py) only accepts synthetic fixture records. It caches vectors in process by partition, policy, projection version, evidence digest and encoder revision. Hybrid retrieval adds reciprocal ranks with a constant of 60.
 
 ## Evaluation and release decision
 

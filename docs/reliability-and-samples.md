@@ -29,7 +29,7 @@ uv run --locked python -m scout.cli --fixture-search sample RUN_ID --request "Da
 
 The live probes validated model tool selection and the Adzuna response in both India and the United States. Both assessment journeys passed. OpenAI exposed request and token limit headers. The Adzuna response did not expose account limits, which are shown in the developer account. [Live samples](../samples/) · [Adzuna access terms](https://developer.adzuna.com/docs/terms_of_service)
 
-To repeat the probes, add `OPENAI_API_KEY`, `ADZUNA_APP_ID`, and `ADZUNA_APP_KEY` to the local `.env`.
+To repeat the probes, add `GEMINI_API_KEY`, `ADZUNA_APP_ID`, and `ADZUNA_APP_KEY` to the local `.env`.
 
 Use a data directory dedicated to the assessment samples. Before starting each run, choose and retain its UUID so the run can be inspected or recovered if the terminal session ends. Use the exact original request again when packaging that run.
 
