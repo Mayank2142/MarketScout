@@ -50,6 +50,8 @@ For frontend development, keep the API running and start `npm --prefix frontend 
 
 Choose **Browse India roles** under the hiring request. Choose one of 32 cities or **All India**, then filter by category or title. Selecting a role fills the editable request. You can also type a request directly. The [India catalog](src/scout/india.py) includes 137 roles across 12 categories spanning software, engineering, finance, product, design, healthcare and more. It recognizes common aliases including SDE, SDET, FP&A Analyst, Bangalore and Gurgaon.
 
+The picker adds `, INR` by default for this request only. Uncheck **Use INR for this search** to use your saved currency. When typing a request, add `, INR` yourself if you have a different currency saved. The app excludes other currencies from pay calculations.
+
 India fixtures use generated employers, skills and annual INR pay. City fixtures have 18 postings across six seniority levels and three work arrangements. Nationwide fixtures include one posting per city. The same illustrative pay scale is used across roles and cities. Use these figures only to test the workflow. Live mode accepts titles beyond the catalog and uses provider evidence for the report.
 
 For terminal use, try the same fixture workflow from the repository root.

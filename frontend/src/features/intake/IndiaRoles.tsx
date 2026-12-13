@@ -15,6 +15,7 @@ type Props = { disabled: boolean; onSelect: (request: string) => void };
 export function IndiaRoles({ disabled, onSelect }: Props) {
   const [open, setOpen] = useState(false);
   const [city, setCity] = useState("Bengaluru");
+  const [useInr, setUseInr] = useState(true);
   const [category, setCategory] = useState("");
   const [filter, setFilter] = useState("");
   const catalog = useQuery({
@@ -66,13 +67,18 @@ export function IndiaRoles({ disabled, onSelect }: Props) {
             value={filter} onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
         </label>
+        <label className="checkbox-row">
+          <input type="checkbox" checked={useInr} onChange={(e) => setUseInr(e.target.checked)} />
+          Use INR for this search instead of my default currency
+        </label>
         <span role="status">{roles.length
           ? "Select a title to fill your hiring request (" + roles.length + ")"
           : "No matching titles. Try another category or a shorter keyword."}</span>
         <div className="india-results" key={category + filter}>
           {roles.map((role) => <button key={role} type="button" className="example-button"
             onClick={() => {
-              onSelect(role + (city === "India" ? ", India" : ", " + city + ", India"));
+              const market = city === "India" ? "India" : city + ", India";
+              onSelect(role + ", " + market + (useInr ? ", INR" : ""));
               setOpen(false);
             }}>{role}</button>)}
         </div>

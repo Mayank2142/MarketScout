@@ -21,11 +21,17 @@ test("browses Indian roles on mobile and opens a finance brief", async ({ page }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("button", { name: "Browse India roles" }).click();
+  await page.getByLabel("Location in India").selectOption("India");
+  await page.getByLabel(/Use INR for this search/).uncheck();
+  await page.getByRole("button", { name: "Software Engineer", exact: true }).click();
+  await expect(page.getByLabel("Hiring request")).toHaveValue("Software Engineer, India");
+  await page.getByRole("button", { name: "Browse India roles" }).click();
+  await page.getByLabel(/Use INR for this search/).check();
   await page.getByLabel("Location in India").selectOption("Mumbai");
   await page.getByRole("combobox", { name: "Category" }).selectOption("Finance, banking & accounting");
   await page.getByLabel("Filter roles").fill("finance analyst");
   await page.getByRole("button", { name: "Financial Analyst", exact: true }).click();
-  await expect(page.getByLabel("Hiring request")).toHaveValue("Financial Analyst, Mumbai, India");
+  await expect(page.getByLabel("Hiring request")).toHaveValue("Financial Analyst, Mumbai, India, INR");
   await page.getByRole("button", { name: "Start search" }).click();
   await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
   const run = page.url().split("/").at(-1);
