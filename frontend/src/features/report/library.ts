@@ -26,6 +26,8 @@ export function parseBriefKey(value: string | null): BriefRef | undefined {
   return source.success && id && !excess ? { source: source.data, id } : undefined;
 }
 
-export function comparePath([left, right]: readonly [BriefRef, BriefRef]) {
-  return "/compare?" + new URLSearchParams({ left: briefKey(left), right: briefKey(right) }).toString();
+export function comparePath([left, right, third]: readonly [BriefRef, BriefRef, BriefRef?]) {
+  const params = new URLSearchParams({ left: briefKey(left), right: briefKey(right) });
+  if (third) params.set("third", briefKey(third));
+  return "/compare?" + params.toString();
 }

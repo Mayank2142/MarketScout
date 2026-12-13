@@ -85,6 +85,14 @@ export function Board({ item, change, busy }: Controls) {
         { source: item.source, id }, { source: item.source, id: item.markets[(index + 1) % item.markets.length].run_id },
       ])}>Compare with #{(index + 1) % item.markets.length + 1}</Link></Button>}
     </div>
+    {item.markets.length >= 3 && <div className="board-actions">
+      <Button asChild><Link to={comparePath([
+        { source: item.source, id },
+        { source: item.source, id: item.markets[(index + 1) % item.markets.length].run_id },
+        { source: item.source, id: item.markets[(index + 2) % item.markets.length].run_id },
+      ])}>Compare selected market and next two</Link></Button>
+      <Link to={"/library?source=" + item.source}>Choose any three in the library →</Link>
+    </div>}
     <ul className="market-grid" aria-label="Saved markets">
       {item.markets.map(({ run_id: run }, i) => {
         const result = results[i];

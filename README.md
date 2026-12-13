@@ -8,7 +8,8 @@ Talent Market Scout turns a hiring request into a saved market brief backed by j
 
 ## What you can do
 
-- **Organize research in [private projects](docs/projects.md).** Open **Projects** on the research desk or use **Ctrl/⌘ K**. Pin markets and citations from saved briefs, inspect postings and compare two markets. **Load example project** creates two synthetic India briefs without provider credits.
+- **Organize research in [private projects](docs/projects.md).** Open **Projects** on the research desk or use **Ctrl/⌘ K**. Pin markets and citations from saved briefs, inspect postings and compare two or three markets. **Load example project** creates two synthetic India briefs without provider credits.
+- **Explore the [evidence and decision board](docs/decision-board.md).** Filter individual postings, inspect employer concentration and skill overlap, and open **Why this figure?** for calculation details. Export a decision memo in Markdown or JSON, or print it with human notes kept separate.
 - **Shortlist Indian cities.** Choose up to three cities, then fill one search at a time with role aliases, seniority, work mode, date window and optional INR. The picker asks before replacing an edited request.
 
 - **Start, clarify, and resume a market search.** An ambiguous request pauses before retrieval. Open it from **Saved briefs → Needs input** and continue on the same run ID. Recover an accepted browser action from its run page after a server restart.
@@ -90,6 +91,8 @@ flowchart TD
     API -->|"Commit action before HTTP 202"| Journal[("SQLite action journal")]
     Journal -->|"Dispatch or recover"| Worker["Background worker<br/>One active action per source"]
     API -->|"Library, findings, evidence and exports"| Evidence[("SQLite evidence and briefs")]
+    API -->|"Reauthorize selected reports"| Decision["Decision memo and pairwise comparisons"]
+    Decision -->|"Read published figures"| Evidence
     API -->|"Owner-scoped projects, notes and references"| Projects[("projects.db")]
     API -->|"Ask this brief"| Assistant["Saved-brief assistant"]
     API -.->|"Shared mode"| Accounts[("SQLite accounts, sessions and quotas")]
@@ -130,6 +133,7 @@ Open the [OpenAPI contract](http://127.0.0.1:8765/api/openapi.json) after starti
 | Find reports or paused runs | `GET /{source}/library` with optional `q`, `before` cursor and `view=briefs` or `view=needs_input` |
 | Read a brief or ask a question | `GET /{source}/runs/{run_id}/brief`, `POST /{source}/runs/{run_id}/questions` |
 | Compare two saved briefs | `GET /compare` with left and right sources and run IDs |
+| Compare two or three briefs and export a decision memo | `POST /decision/{kind}` where kind is `preview`, `md`, `json` or `print` |
 | Inspect or export saved evidence | `GET /{source}/runs/{run_id}/evidence/{finding_id}`, `GET /{source}/runs/{run_id}/export/{format}` |
 
 Browser mutations use JSON and the `X-Scout-Request: 1` header. The background run routes return `202 Accepted` after saving the action. The status endpoint can return `activity.recoverable` with a null `run` when the worker stopped before the first graph checkpoint.
@@ -176,6 +180,7 @@ MarketScout/
 │   ├── brief_questions.py        Grounded questions about one saved brief
 │   ├── library.py                Owner-scoped list of reports and paused runs
 │   ├── projects.py               Project metadata, market links and citation digests
+│   ├── decision.py               Pairwise comparisons and decision memo rendering
 │   ├── shared.py                 Accounts, sessions, ownership and daily allowances
 │   └── evaluate_questions.py     Saved-brief question evaluation
 ├── frontend/

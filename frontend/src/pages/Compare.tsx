@@ -1,89 +1,155 @@
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowLeft, ArrowUpRight, FileText, Printer } from "lucide-react";
+import { useState } from "react";
+import { flushSync } from "react-dom";
 import { Link, useSearchParams } from "react-router-dom";
+import { z } from "zod/mini";
 import { MissingPage } from "../components/RouteError";
 import { Button } from "../components/ui/button";
 import { Loading, Notice } from "../components/ui/feedback";
-import { briefQuery, comparisonQuery } from "../features/report/api";
-import type { MarketBrief } from "../features/report/contracts";
+import { comparisonSchema } from "../features/report/contracts";
 import { briefKey, parseBriefKey, type BriefRef } from "../features/report/library";
-import { payBenchmark, searchStopLabel, searchWindows } from "../features/report/marketData";
-import { errorMessage, runPath } from "../lib/api";
-import { int, payLabel, percent, utcDate } from "../lib/presentation";
+import { errorMessage, fetchScout, runPath, scoutJson } from "../lib/api";
+import { scopeSchema, sourceSchema } from "../lib/contracts";
+import { useDraft } from "../lib/drafts";
+import { payLabel, percent, utcDate } from "../lib/presentation";
 import "../styles/library.css";
+import "../styles/decision.css";
 
-function Snapshot({ report, entry }: { report: MarketBrief; entry: BriefRef }) {
-  const pay = payBenchmark(report);
-  const disclosure = report.insights.find(({ id }) => id === "pay_disclosure");
-  const windows = searchWindows(report);
+const market = z.object({
+  scope: scopeSchema, source: sourceSchema, provider: z.string(), as_of_utc: z.string(), coverage: z.string(),
+  status: z.string(), reviewed: z.number(), windows: z.array(z.number()), skills: z.array(z.string()),
+  pay: z.object({ status: z.string(), observations: z.number(), eligible: z.number() }),
+  median: z.nullable(z.number()), currency: z.nullable(z.string()),
+  disclosure: z.nullable(z.number()), disclosed: z.nullable(z.number()),
+  conclusion: z.string(), uncertainties: z.array(z.string()),
+  evidence: z.array(z.object({ label: z.string(), path: z.string().check(z.regex(/^\/runs\/(fixture|live)\/[\da-f-]+\?finding=/)) })),
+});
+const decision = z.object({
+  question: z.string(), notes: z.string(), follow_up: z.string(), markets: z.array(market),
+  pairs: z.array(z.object({
+    left: z.number(), right: z.number(), result: comparisonSchema, pay_label: z.string(), disclosure_label: z.string(),
+  })),
+});
+type Memo = z.infer<typeof decision>;
+
+function Snapshot({ report, entry, index }: { report: Memo["markets"][number]; entry: BriefRef; index: number }) {
+  const { pay, scope } = report;
   return <article className="surface compare-card">
-    <div className="compare-scope">
-      <div><h2>{report.scope.role}</h2><p>{report.scope.location}</p></div>
-      <span className="library-status" data-partial={report.status === "partial"}>{report.status === "partial" ? "Partial" : "Complete"}</span>
-    </div>
+    <div className="compare-scope"><div>
+      <h2>{index + 1} · {scope.location}</h2><p>{scope.role} · {scope.country.toUpperCase()}</p>
+      <p>{scope.seniority ?? "Any seniority"} · {scope.work_mode ?? "Any work mode"}</p>
+    </div><span className="library-status" data-partial={report.status !== "complete"}>{report.status}</span></div>
     <dl className="compare-fields">
-      <div><dt>Source</dt><dd>{entry.source === "fixture" ? "Synthetic fixture" : report.run_notes.provider}</dd></div>
-      <div><dt>Captured (UTC)</dt><dd>{utcDate(report.run_notes.as_of_utc)}</dd></div>
-      <div><dt>Search windows</dt><dd>{windows.length ? windows.join(", ") + " days" : "Unavailable"}</dd></div>
-      <div><dt>Search stopped</dt><dd>{searchStopLabel(report)}</dd></div>
-      <div><dt>Postings reviewed</dt><dd>{int.format(report.run_notes.analysed_ads)}</dd></div>
-      <div><dt>Relevant postings</dt><dd>{int.format(report.run_notes.accepted_ads)}</dd></div>
-      <div><dt>Pay disclosure</dt><dd>{disclosure?.value == null ? "Unavailable" : percent.format(disclosure.value)}
-        {disclosure && <small>{int.format(disclosure.support_count)} of {int.format(disclosure.denominator)} postings</small>}
-      </dd></div>
-      <div><dt>Median annual pay</dt><dd>{pay.usable ? payLabel(pay.band?.currency ?? null, pay.median?.value ?? null) : "Insufficient sample"}
-        <small>{pay.coverageLabel}</small>
-        {pay.directional && <small>Directional estimate</small>}
-      </dd></div>
-      <div><dt>Top requested skills</dt><dd>{report.recommendations.skills.join(", ") || "Unavailable"}</dd></div>
+      <div><dt>Source</dt><dd>{entry.source === "fixture" ? "Synthetic fixture" : report.provider === "Adzuna"
+        ? <a className="text-link" href="https://www.adzuna.co.uk/">The Adzuna API</a> : report.provider}</dd></div>
+      <div><dt>Captured (UTC)</dt><dd>{utcDate(report.as_of_utc)}</dd></div>
+      <div><dt>Search windows</dt><dd>{report.windows.length ? report.windows.join(", ") + " days" : "Unavailable"}</dd></div>
+      <div><dt>Search stopped</dt><dd>{report.coverage}</dd></div>
+      <div><dt>Postings reviewed</dt><dd>{report.reviewed}</dd></div>
+      <div><dt>Relevant postings</dt><dd>{pay.eligible}</dd></div>
+      <div><dt>Pay disclosure</dt><dd>{report.disclosure === null ? "Unavailable" : percent.format(report.disclosure)}
+        {report.disclosed !== null && <small>{report.disclosed} of {pay.eligible} postings</small>}</dd></div>
+      <div><dt>Median annual pay</dt><dd>{report.median === null ? "Insufficient sample" : payLabel(report.currency, report.median)}
+        <small>{pay.observations} of {pay.eligible} comparable · {pay.status}</small></dd></div>
+      <div><dt>Top requested skills</dt><dd>{report.skills.join(", ") || "Unavailable"}</dd></div>
     </dl>
-    <Button asChild><Link to={runPath(entry.source, entry.id)}>Open brief <ArrowUpRight size={15} aria-hidden="true" /></Link></Button>
+    <p>{report.conclusion}</p>
+    <ul className="memo-concerns">{report.uncertainties.map((item, i) => <li key={i}>{item}</li>)}</ul>
+    <div className="memo-links">{report.evidence.map(item =>
+      <Link key={item.path} className="text-link" to={item.path}>{item.label}</Link>)}</div>
+    <Button asChild><Link to={runPath(entry.source, entry.id)}>Open brief <ArrowUpRight size={15} aria-hidden /></Link></Button>
   </article>;
 }
 
-function Comparison({ left, right }: { left: BriefRef; right: BriefRef }) {
-  const first = useQuery(briefQuery(left.source, left.id));
-  const second = useQuery(briefQuery(right.source, right.id));
-  const comparison = useQuery(comparisonQuery(left, right));
-  const error = first.error ?? second.error ?? comparison.error;
-  if (error) return <Notice error>{errorMessage(error)}
-    <Button variant="quiet" onClick={() => { void first.refetch(); void second.refetch(); void comparison.refetch(); }}>Retry</Button>
-  </Notice>;
-  if (!first.data || !second.data || !comparison.data) return <Loading label="Opening both briefs…" />;
-
-  const result = comparison.data;
-  const median = result.median_difference;
-  const disclosure = result.disclosure_difference;
-  const currency = second.data.recommendations.salary_band?.currency ?? null;
+function Results({ data, entries }: { data: Memo; entries: BriefRef[] }) {
   return <>
-    <div className="compare-grid"><Snapshot report={first.data} entry={left} /><Snapshot report={second.data} entry={right} /></div>
-    <section className="surface compare-results" aria-labelledby="difference-title">
-      <h2 id="difference-title">Comparable differences</h2>
-      {result.blockers.length > 0 && <ul>{result.blockers.map((item) => <li key={item}>{item}</li>)}</ul>}
-      <dl className="compare-fields">
-        <div><dt>Median annual pay</dt><dd>{median === null
-          ? <><strong>Unavailable</strong>{result.pay_blockers.map((item) => <small key={item}>{item}</small>)}</>
-          : <strong>{median > 0 ? "+" : median < 0 ? "−" : ""}{payLabel(currency, Math.abs(median))} in {second.data.scope.location} versus {first.data.scope.location}</strong>}
-        </dd></div>
-        <div><dt>Pay disclosure</dt><dd>{disclosure === null
-          ? <><strong>Unavailable</strong>{result.disclosure_blockers.map((item) => <small key={item}>{item}</small>)}</>
-          : (disclosure * 100).toLocaleString("en-US", { maximumFractionDigits: 1, signDisplay: "exceptZero" }) + " percentage points in the second brief"}</dd></div>
-      </dl>
-      <p className="muted">Differences describe the observed samples. They can reflect which employers posted and disclosed pay.</p>
+    <div className="compare-grid">{data.markets.map((m, i) =>
+      <Snapshot key={i} report={m} entry={entries[i]} index={i} />)}</div>
+    <section className="surface compare-results" aria-label="Comparable differences">
+      <h2>Comparable differences</h2>
+      <p>Each line subtracts the earlier selection from the later one. Posting counts measure neither unique openings nor candidate supply.</p>
+      {data.pairs.map(({ left, right, result, pay_label, disclosure_label }) =>
+        <article className="pair-result" key={left + ":" + right}>
+          <h3>#{right + 1} {data.markets[right].scope.location} minus #{left + 1} {data.markets[left].scope.location}</h3>
+          <ul>{[...result.blockers, ...result.pay_blockers.map(r => "Pay · " + r),
+            ...result.disclosure_blockers.map(r => "Disclosure · " + r)].map(reason => <li key={reason}>{reason}</li>)}</ul>
+          <dl className="compare-fields">
+            <div><dt>Median annual pay</dt><dd>{pay_label}</dd></div>
+            <div><dt>Pay disclosure</dt><dd>{disclosure_label}</dd></div>
+          </dl>
+        </article>)}
+      <h3>Recommended follow-up</h3><p>{data.follow_up}</p>
     </section>
   </>;
 }
 
+function Comparison({ entries }: { entries: BriefRef[] }) {
+  const key = entries.map(briefKey).join("|");
+  const [question, setQuestion] = useDraft("question:" + key, "");
+  const [notes, setNotes] = useDraft("notes:" + key, "");
+  const [print, setPrint] = useState<Memo | null>(null);
+  const query = useQuery({
+    queryKey: ["decision", key], gcTime: 0, refetchInterval: 30_000,
+    queryFn: ({ signal }) => scoutJson("/decision/preview", decision, { signal, body: { markets: entries } }),
+  });
+  const download = useMutation({
+    gcTime: 0,
+    mutationFn: async (kind: "md" | "json" | "print") => {
+      const body = { markets: entries, question, notes };
+      if (kind === "print") {
+        const memo = await scoutJson("/decision/print", decision, { body });
+        flushSync(() => setPrint(memo));
+        try { window.print(); } finally { setPrint(null); }
+        return;
+      }
+      const blob = await fetchScout("/decision/" + kind, r => r.blob(), { body });
+      const link = document.createElement("a");
+      link.download = "market-decision." + kind;
+      link.href = URL.createObjectURL(blob);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    },
+  });
+  if (query.isError) return <Notice error>{errorMessage(query.error)}
+    <Button onClick={() => query.refetch()}>Retry</Button></Notice>;
+  if (!query.data) return <Loading label="Checking saved briefs and comparison rules…" />;
+  const data = print ?? query.data;
+  return <div className="decision-board" data-print={Boolean(print)}>
+    <section className="surface memo-editor">
+      <h2><FileText size={21} aria-hidden /> Decision memo</h2>
+      <p>Based on saved evidence. Your question and notes provide context and do not change the calculations.</p>
+      <label className="field">Decision question
+        <input className="control" maxLength={500} placeholder={data.question} value={question}
+          onChange={e => setQuestion(e.target.value)} /></label>
+      <label className="field">Human notes
+        <textarea className="control" maxLength={4000} rows={2} value={notes} onChange={e => setNotes(e.target.value)} /></label>
+      <div className="board-actions">
+        <Button variant="primary" disabled={download.isPending} onClick={() => download.mutate("md")}>Memo Markdown</Button>
+        <Button disabled={download.isPending} onClick={() => download.mutate("json")}>Memo JSON</Button>
+        <Button disabled={download.isPending} onClick={() => download.mutate("print")}><Printer size={16} aria-hidden />Print memo</Button>
+      </div>
+      {download.isPending && <p role="status">Checking export access…</p>}
+      {download.isError && <Notice error>{errorMessage(download.error)}</Notice>}
+    </section>
+    {print && <section><h2>{print.question}</h2><p>Human notes · {print.notes || "None"}</p></section>}
+    <Results data={data} entries={entries} />
+  </div>;
+}
+
 export default function Compare() {
   const [params] = useSearchParams();
-  const left = parseBriefKey(params.get("left"));
-  const right = parseBriefKey(params.get("right"));
-  if (!left || !right || briefKey(left) === briefKey(right)) return <MissingPage heading="Select two distinct saved briefs" />;
-  return <div className="shell library-page">
+  const refs = [params.get("left"), params.get("right")];
+  if (params.has("third")) refs.push(params.get("third"));
+  const entries = refs.map(parseBriefKey).filter((x): x is BriefRef => !!x);
+  if (new Set(entries.map(briefKey)).size !== refs.length) return <MissingPage heading="Select two or three distinct saved briefs" />;
+  return <div className="shell library-page decision-page">
     <div className="library-head">
-      <div><h1>Compare briefs</h1><p>Review two saved market samples side by side.</p></div>
-      <Button asChild><Link to="/library"><ArrowLeft size={16} aria-hidden="true" /> Saved briefs</Link></Button>
+      <div><h1>Compare briefs</h1><p>Market evidence in selection order</p></div>
+      <Button asChild><Link to="/library"><ArrowLeft size={16} aria-hidden /> Saved briefs</Link></Button>
     </div>
-    <Comparison left={left} right={right} />
+    <Comparison entries={entries} key={entries.map(briefKey).join("|")} />
   </div>;
 }

@@ -65,12 +65,12 @@ export default function Library() {
   };
   const toggle = (item: Selection) => setSelected((current) => {
     if (current.some((entry) => briefKey(entry) === briefKey(item))) return current.filter((entry) => briefKey(entry) !== briefKey(item));
-    return current.length < 2 ? [...current, item] : current;
+    return current.length < 3 ? [...current, item] : current;
   });
 
   return <div className="shell library-page">
     <div className="library-head">
-      <div><h1>Saved briefs</h1><p>Find a past report or select two briefs to compare their evidence.</p></div>
+      <div><h1>Saved briefs</h1><p>Select two or three briefs in comparison order to build a decision memo.</p></div>
       <Button asChild><Link to="/">New search <ArrowUpRight size={16} aria-hidden="true" /></Link></Button>
     </div>
     <section className="surface library-panel" aria-label="Brief library">
@@ -101,8 +101,8 @@ export default function Library() {
               {item.label} <X size={15} aria-hidden="true" />
             </button>
           </li>)}</ul>
-          {selected.length === 2
-            ? <Button asChild variant="primary"><Link to={comparePath([selected[0], selected[1]])}>
+          {selected.length >= 2
+            ? <Button asChild variant="primary"><Link to={comparePath([selected[0], selected[1], selected[2]])}>
               <GitCompareArrows size={17} aria-hidden="true" /> Compare briefs
             </Link></Button>
             : <span className="muted" role="status">Select one more brief.</span>}
@@ -119,7 +119,7 @@ export default function Library() {
       </div>}
       {rows.length > 0 && <ul aria-label={needsInput ? "Matching runs" : "Matching briefs"} className="library-list">
         {rows.map((item) => <LibraryRow key={item.run_id} item={item} refInfo={{ source, id: item.run_id }}
-          full={selected.length === 2} onPick={toggle}
+          full={selected.length === 3} onPick={toggle}
           selected={selected.some((entry) => entry.source === source && entry.id === item.run_id)} />)}
       </ul>}
       {library.hasNextPage && <div className="library-more">
