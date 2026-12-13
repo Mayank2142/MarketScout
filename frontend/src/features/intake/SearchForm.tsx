@@ -150,7 +150,15 @@ export function SearchForm() {
             : <ArrowRight size={18} aria-hidden="true" />}
         </Button>
       </div>
-      {liveUnavailable && <Notice>{errorMessage("live_unavailable")}</Notice>}
+      {source === "live" && !liveUnavailable && settings.data?.execution_mode && (
+        <p className="muted" role="status">
+          {settings.data.model_review
+            ? (settings.data.execution_mode === "assessment" ? "Assessment · " : "") +
+              "Gemini selects Adzuna searches and reviews posting snippets. Provider charges may apply."
+            : "Local analysis · Adzuna supplies live jobs. Local rules select searches and review postings."}
+        </p>
+      )}
+      {liveUnavailable && <Notice>{settings.data?.setup_error ?? errorMessage("live_unavailable")}</Notice>}
       {mutation.isError && <Notice error>
         {errorMessage(mutation.error)}
         {unknownSubmission && retryDraft && <Link className="text-link" to={runPath(retryDraft.source, retryDraft.id)}>

@@ -18,6 +18,15 @@ export function RunNotes({ notes, currency }: { notes: MarketBrief["run_notes"];
       <h3 id="coverage-notes">Coverage and limitations</h3>
       <dl className="definition-list">
         <div><dt>Provider</dt><dd>{notes.provider}</dd></div>
+        {notes.versions?.execution_mode && <>
+          <div><dt>Analysis</dt><dd>{notes.versions.execution_mode === "gemini" ?
+            notes.versions.model ?? "Gemini" : notes.versions.execution_mode === "local" ? "Local rules" : "Offline test"}</dd></div>
+          <div><dt>Provider attempts</dt><dd>{notes.usage.jobs_calls ?? 0} jobs · {notes.usage.model_calls ?? 0} model</dd></div>
+          {notes.versions.execution_mode === "gemini" && <>
+            <div><dt>Successful model selections</dt><dd>{notes.counts.model_selections ?? "Unknown"}</dd></div>
+            <div><dt>Successful review responses</dt><dd>{notes.counts.model_review_calls_ok ?? "Unknown"}</dd></div>
+          </>}
+        </>}
         <div><dt>Reporting cutoff (UTC)</dt><dd className="mono">{notes.as_of_utc}</dd></div>
         <div><dt>Pages retrieved</dt><dd className="mono">{notes.retrieved_pages}</dd></div>
         {notes.counts.approved_queries != null && <div>

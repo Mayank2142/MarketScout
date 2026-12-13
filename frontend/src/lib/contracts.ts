@@ -25,7 +25,12 @@ export const searchPlanSchema = z.object({
   scope: scopeSchema, target_ads: z.number(), rounds: z.array(z.array(searchQuerySchema)),
 });
 export type SearchPlan = z.infer<typeof searchPlanSchema>;
-export const settingsSchema = z.object({ live_configured: z.boolean() });
+export const settingsSchema = z.object({
+  live_configured: z.boolean(),
+  execution_mode: z.optional(z.enum(["local", "gemini", "assessment"])),
+  model_review: z.optional(z.boolean()),
+  setup_error: z.optional(z.string()),
+});
 export const preferencesSchema = z.object({
   preferred_currency: z.nullable(z.string()),
   supported_currencies: z.array(z.string()),

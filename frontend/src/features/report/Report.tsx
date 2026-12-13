@@ -100,14 +100,14 @@ function Overview({ report, onInspect }: { report: MarketBrief; onInspect: (id: 
           <p className="muted">{band.observations} comparable advertised pay observations</p>
         </div>}
         <p className="salary-note">{pay.salary_note}</p>
-        {pay.version === "v2" && <div className="recommended-skills">
+        {(pay.version === "v2" || pay.skills_note) && <div className="recommended-skills">
           <span className="qualifier">Requested skills to lead with</span>
           {pay.skills.length ? <ul>{pay.skills.map((skill, index) => {
             const evidenceId = pay.skill_finding_ids?.[index];
             return <li key={skill}>{evidenceId
               ? <button type="button" aria-label={`View ${skill} request evidence`} onClick={() => onInspect(evidenceId)}>{skill}</button>
               : skill}</li>;
-          })}</ul> : <p className="muted">No explicit skill requests were verified in the available snippets.</p>}
+          })}</ul> : <p className="muted">{pay.skills_note ?? "No explicit skill requests were verified in the available snippets."}</p>}
         </div>}
       </section>
       <section className="outlook-overview" aria-labelledby="outlook-title">

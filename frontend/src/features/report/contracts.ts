@@ -37,6 +37,7 @@ export const marketBriefSchema = z.object({
   }),
   insights: z.array(finding),
   recommendations: z.object({
+    skills_note: z.nullish(z.string()),
     title: z.string(), salary_note: z.string(), skills: z.array(z.string()),
     version: z.optional(z.enum(["v1", "v2"])),
     title_finding_id: z.optional(z.nullable(z.string())), skill_finding_ids: z.optional(z.array(z.string())),
@@ -52,6 +53,7 @@ export const marketBriefSchema = z.object({
   }),
   run_notes: z.object({
     versions: z.optional(z.object({
+      execution_mode: z.nullish(z.enum(["local", "gemini", "fixture"])), model: z.nullish(z.string()),
       catalog: z.string(), normalization: z.string(), data_policy: z.string(), formula: z.string(),
       prompts: z.nullable(z.record(z.string(), z.string())), unknown_before_resume: z.array(z.string()),
     })),
