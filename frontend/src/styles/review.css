@@ -1,0 +1,18 @@
+.memo { max-width: 980px; }
+.memo-fields { display: grid; gap: var(--space); min-width: 0; border: 0; padding: 0; }
+.memo .project-panel { display: grid; gap: 14px; overflow-wrap: anywhere; }
+.memo .project-form { margin: 0; }
+.memo .project-panel p, .memo li { line-height: 1.55; }
+.memo .memo-paper { background: linear-gradient(130deg, #fff9ef, #efe3d3); color: #291f18; }
+.memo .memo-paper h1 { font-size: clamp(2rem, 5vw, 3.7rem); margin: 0; }
+.memo .memo-paper > span { text-transform: uppercase; color: #803913; font: 700 .78rem var(--mono); letter-spacing: .06em; }
+.memo-paper ol { list-style: decimal; padding-left: 24px; }
+.memo-paper li { padding: 10px 8px; }
+.memo-paper li::marker { font-weight: bold; color: #883b16; }
+.memo .memo-events { list-style: none; padding: 0; }
+.memo-events li, .memo .project-panel .board-row { border-top: 1px solid #c7b9ac; padding-block: 13px; }
+.memo-events small { color: #685345; }
+.memo .project-panel .control { width: 100%; min-width: 0; }
+.memo .project-panel summary { cursor: pointer; }
+.memo .project-panel .field { min-width: 0; }
+@media(max-width: 600px) { .memo .project-form { grid-template-columns: minmax(0,1fr); } }

@@ -12,6 +12,7 @@ import "./styles/projects.css";
 
 const RunPage = lazy(() => import("./pages/Run"));
 const ProjectsPage = lazy(() => import("./pages/Projects"));
+const ReviewPage = lazy(() => import("./pages/Review"));
 const WatchesPage = lazy(() => import("./pages/Watches"));
 const LibraryPage = lazy(() => import("./pages/Library"));
 const ComparePage = lazy(() => import("./pages/Compare"));
@@ -35,6 +36,7 @@ export default function App() {
           <Route element={<Shell />}>
             <Route index element={<Entry />} />
             <Route path="projects/:projectId?" element={<ProjectsPage />} />
+            <Route path="review/:memoId?" element={<ReviewPage />} />
             <Route path="library" element={<LibraryPage />} />
             <Route path="watches/:watchId?" element={<WatchesPage />} />
             <Route path="compare" element={<ComparePage />} />

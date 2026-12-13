@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { Archive, ArrowUpRight, Plus, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { z } from "zod/mini";
 import { Button } from "../components/ui/button";
 import { Loading, Notice } from "../components/ui/feedback";
 import { Board } from "../features/projects/Board";
@@ -9,7 +10,7 @@ import { attach, boardQuery, createProject, mode, opened, path, projects, update
   type Details, type Project, type Update } from "../features/projects/api";
 import { listBriefs } from "../features/report/library";
 import { Studio } from "../features/studio/Studio";
-import { errorMessage } from "../lib/api";
+import { errorMessage, scoutJson } from "../lib/api";
 import { offlineTests, workspaceSource } from "../lib/contracts";
 import { useDraft } from "../lib/drafts";
 import { utcDate } from "../lib/presentation";
@@ -47,12 +48,24 @@ function Editor({ item, busy, submit }: { item?: Project; busy: boolean; submit:
 }
 
 function Directory() {
+  const inbox = useQuery({
+    queryKey: ["review-inbox"], gcTime: 0, refetchOnWindowFocus: true,
+    queryFn: ({ signal }) => scoutJson("/reviews", z.array(z.object({
+      id: z.string(), heading: z.string(), role: z.string(),
+    })), { signal }),
+  });
   const navigate = useNavigate();
   const list = useQuery(projects);
   const create = useMutation({ mutationFn: createProject, onSuccess: p => navigate(path(p.id)) });
   return <>
     <div className="board-heading"><span className="project-kicker">Research desk</span><h1>Projects</h1>
       <p>Group saved markets, compare briefs and keep evidence close.</p></div>
+    {inbox.data && !inbox.isError && inbox.data.length > 0 && <section className="project-group">
+      <h2>Shared with you</h2>
+      <div className="desk-grid">{inbox.data.map(m => <article key={m.id}>
+        <h3><Link to={"/review/" + m.id}>{m.heading} <ArrowUpRight size={16} aria-hidden /></Link></h3>
+        <p>Decision memo · {m.role}</p></article>)}</div>
+    </section>}
     <section className="surface project-panel"><h2>New project</h2>
       <Editor submit={(values, clear) => create.mutate(values, { onSuccess: clear })} busy={create.isPending} />
       {create.isError && <Notice error>{errorMessage(create.error)}</Notice>}
@@ -120,6 +133,7 @@ function ProjectPage({ id }: { id: string }) {
     <div className="board-heading">
       <div className="board-row">
         <Link to="/projects" className="project-kicker">← All projects</Link>
+        {!item.archived && <Button asChild><Link to={"/review/" + item.id}>Decision room</Link></Button>}
         <Button disabled={update.isPending} onClick={() => update.mutate({ method: "PATCH", values: { archived: !item.archived } })}>
           {item.archived ? <><Undo2 size={16} aria-hidden />Restore project</> : <><Archive size={16} aria-hidden />Archive project</>}
         </Button>

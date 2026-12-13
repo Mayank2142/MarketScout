@@ -16,6 +16,9 @@ export class ApiError extends Error {
 }
 
 const messages: Record<string, string> = {
+  review_read_only: "You have read-only access to this decision.",
+  review_limit: "Remove an existing member or review link before adding another.",
+  memo_required: "Save a private memo before granting access.",
   discovery_unclear: "Check the role and location. Try one city, one catalog role and an optional day window. Enter complex or negative filters directly in English.",
   watch_not_found: "This watch is unavailable. Check the saved briefs or choose another watch.",
   watch_paused: "Resume this watch before adding captures or setting a schedule.",
