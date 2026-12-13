@@ -8,6 +8,8 @@ services:
     environment:
       SCOUT_SHARED_ORIGIN: "${SCOUT_REVIEWER_ORIGIN:?Set the exact HTTPS reviewer origin}"
       SCOUT_SHARED_LIVE: "0"
+      SCOUT_PROFILE: reviewer
+      SCOUT_ENABLE_SHARING: "1"
       SCOUT_DATA_DIR: /var/lib/scout
     command:
       - python
@@ -21,6 +23,7 @@ services:
       - --workers
       - "1"
       - --proxy-headers
+      - --no-access-log
       - --forwarded-allow-ips
       - 172.29.114.2
     read_only: true

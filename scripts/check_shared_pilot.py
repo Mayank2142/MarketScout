@@ -12,12 +12,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 from statistics import median, quantiles
-from threading import Barrier
+from threading import Barrier, Thread
 from time import monotonic, sleep
 from uuid import uuid4
 
 import httpx
 
+from scout import policy
+from scout.recovery import Removals, backup, restore
 from scout.shared import SESSION_COOKIE, Accounts, SharedConfig
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +31,8 @@ CLEAR = "Data Analyst, Austin, Texas"
 
 def _serve() -> None:
     import uvicorn
+
+    assert policy.OFFLINE_TESTS
 
     from scout import web_runtime
     from scout.api import create_app
@@ -44,7 +48,7 @@ def _serve() -> None:
 
         def fetch_page(self, query, page):
             sleep(0.65)
-            return super().fetch_page(query, page)
+            return FixtureJobs().fetch_page(query, page)
 
     def pilot_runtime(directory, *, live, reserve_outbound=None, **options):
         if not live:
@@ -60,10 +64,19 @@ def _serve() -> None:
         return Runtime(service, resources)
 
     web_runtime.open_runtime = pilot_runtime
-    uvicorn.run(
+    server = uvicorn.Server(uvicorn.Config(
         create_app(shared=SharedConfig.from_env()), host="127.0.0.1", port=int(os.environ["SCOUT_HTTP_PORT"]),
-        proxy_headers=True, forwarded_allow_ips="127.0.0.1", log_level="warning",
-    )
+        proxy_headers=True, forwarded_allow_ips="127.0.0.1", log_level="warning", access_log=False,
+    ))
+
+    def shutdown():
+        stop = Path(os.environ["SCOUT_DATA_DIR"]) / "stop-pilot"
+        while not stop.exists():
+            sleep(.1)
+        server.should_exit = True
+
+    Thread(target=shutdown, daemon=True).start()
+    server.run()
 
 
 @contextmanager
@@ -76,6 +89,11 @@ def _process(argv, env, log: Path):
         try:
             yield process
         finally:
+            if "tests/pilot_host.py::test_proxy_backend" in argv:
+                (Path(env["SCOUT_DATA_DIR"]) / "stop-pilot").touch()
+                process.wait(timeout=30)
+                if process.returncode:
+                    raise RuntimeError("Offline backend did not exit cleanly.")
             if process.poll() is None:
                 process.terminate()
                 try:
@@ -100,7 +118,7 @@ def _wait_for(check, limit=75):
 def _phase(path, env, caddy, config, origin, authority):
     @contextmanager
     def running():
-        backend = [sys.executable, str(Path(__file__).resolve()), "--serve"]
+        backend = [sys.executable, "-m", "pytest", "-s", "-q", "tests/pilot_host.py::test_proxy_backend"]
         proxy = [str(caddy), "run", "--config", str(config), "--adapter", "caddyfile"]
         with _process(backend, env, path / "uvicorn.log"), _process(proxy, env, path / "caddy.log"):
             _wait_for(authority.is_file)
@@ -157,6 +175,28 @@ def _exercise(origin, verify, accounts, upstream_port, quota):
             assert response.status_code == 200
             assert all(flag in response.headers["set-cookie"] for flag in ("Secure", "HttpOnly", "SameSite=strict"))
 
+        first, other, third = clients[:3]
+        assert anonymous.get(API + "/ready").json() == {"ok": True}
+        assert anonymous.get(API + "/operations").status_code == 401
+        assert first.get(API + "/operations").status_code == 200
+        assert other.get(API + "/operations").status_code == 404
+        project = first.post(API + "/projects", headers=headers, json={
+            "source": "live", "name": "Private board", "notes": "hidden note",
+        }).json()["id"]
+        path = API + "/reviews/" + project
+        assert first.post(path, headers=headers, json={"revision": 0, "action": "publish", "heading": "Decision",
+                          "sections": ["Check scope."], "approved": True}).status_code == 200
+        issue = {"revision": 1, "action": "issue", "hours": 1, "account": "pilot-1"}
+        token = {"token": first.post(path, headers=headers, json=issue).json()["token"]}
+        view = API + "/reviews/open"
+        assert anonymous.post(view, headers=headers, json=token).status_code == 401
+        assert other.post(view, headers=headers, json=token).status_code == 200
+        assert third.post(view, headers=headers, json=token).status_code == 404
+        assert other.get(API + "/projects/" + project).status_code == 404
+        with closing(sqlite3.connect(accounts.path.parent / "projects.db")) as db, db:
+            db.execute("UPDATE review_links SET expires=0 WHERE project=?", (project,))
+        assert other.post(view, headers=headers, json=token).status_code == 404
+
         submissions, terminal_ms = [], []
         results = Counter()
         with ThreadPoolExecutor(max_workers=USERS) as pool:
@@ -177,7 +217,9 @@ def _exercise(origin, verify, accounts, upstream_port, quota):
                     results[view["status"]] += 1
                     if view["status"] == "complete":
                         terminal_ms.append((monotonic() - began) * 1000)
-                    assert clients[(clients.index(web) + 1) % USERS].get(target).status_code == 404
+                    neighbor = clients[(clients.index(web) + 1) % USERS]
+                    assert neighbor.get(target).status_code == 404
+                    assert neighbor.get(target + "/evidence/observed_postings").status_code == 404
         expected = USERS * BURSTS
         with accounts.connect() as db:
             timings = db.execute(
@@ -213,7 +255,10 @@ def _exercise(origin, verify, accounts, upstream_port, quota):
         assert began is not None
         exhausted = _settled(first, jobs_exhausted)
         assert exhausted["status"] == "failed" and exhausted["search_stop_reason"] == "jobs_budget_exhausted"
+        accounts.revoke_account("pilot-1")
+        assert other.get(API + "/projects").status_code == 401
         return {
+            "expired_link_denied": True, "account_revocation_verified": True,
             "dispatch": throughput, "synthetic_delay_ms": 650,
             "traffic": {"accounts": USERS, "bursts": BURSTS, "submissions": len(submissions), "outcomes": dict(results)},
             "submit_ms": _distribution(submissions), "time_to_brief_ms": _distribution(terminal_ms),
@@ -221,64 +266,70 @@ def _exercise(origin, verify, accounts, upstream_port, quota):
         }, first.cookies[SESSION_COOKIE], report, before, pause
 
 
-def _restore(source, target):
-    copied = []
-    # The primary is quiesced before taking a consistent multi-database set.
-    for path in sorted(source.rglob("*.db")):
-        relative = path.relative_to(source)
-        output = target / relative
-        output.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(path)) as primary, closing(sqlite3.connect(output)) as restore:
-            primary.backup(restore)
-            assert restore.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-        copied.append(relative.as_posix())
-    return copied
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--caddy", type=Path)
     parser.add_argument("--run-dir", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--port", type=int, default=8845)
     args = parser.parse_args()
-    if args.serve:
-        _serve()
-        return
     if not args.caddy or not args.run_dir or not args.output:
         parser.error("Specify --caddy, --run-dir and --output.")
-    path = args.run_dir.resolve()
+    env = {**os.environ, "SCOUT_PILOT_DIR": str(args.run_dir.resolve()), "SCOUT_PILOT_PORT": str(args.port),
+           "SCOUT_PILOT_CADDY": str(args.caddy.resolve()), "SCOUT_PILOT_OUTPUT": str(args.output.resolve()),
+           "PYTHON_DOTENV_DISABLED": "1"}
+    subprocess.run([sys.executable, "-m", "pytest", "-s", "-q", "tests/pilot_host.py::test_pilot"],
+                   cwd=ROOT, env=env, check=True)
+
+
+def exercise(directory, executable, output, port):
+    assert policy.OFFLINE_TESTS
+    path = Path(directory)
     path.mkdir(parents=True)
     primary, restored = path / "primary", path / "restored"
-    caddy = args.caddy.resolve(strict=True)
+    caddy = Path(executable).resolve(strict=True)
     config = path / "Caddyfile"
     config.write_text(
         "{\n\tadmin off\n\tskip_install_trust\n\tauto_https disable_redirects\n}\n"
         + (ROOT / "ops/Caddyfile").read_text(encoding="utf-8"), encoding="utf-8",
     )
-    origin = f"https://localhost:{args.port}"
+    origin = f"https://localhost:{port}"
     quota = SharedConfig(origin, jobs_calls_per_day=USERS * BURSTS + 1)
     authority = path / "caddy-data/caddy/pki/authorities/local/root.crt"
     env = {
         **os.environ, "PYTHON_DOTENV_DISABLED": "1", "GEMINI_API_KEY": "", "ADZUNA_APP_KEY": "", "ADZUNA_APP_ID": "",
         "XDG_DATA_HOME": str(path / "caddy-data"), "XDG_CONFIG_HOME": str(path / "caddy-config"),
         "SCOUT_SHARED_ORIGIN": origin, "SCOUT_PROXY_ADDRESS": origin, "SCOUT_PROXY_BIND": "127.0.0.1",
-        "SCOUT_SHARED_LIVE": "1", "SCOUT_SHARED_RUNS_PER_DAY": "30", "SCOUT_SHARED_LIVE_RUNS_PER_DAY": "20",
+        "SCOUT_SHARED_LIVE": "1", "SCOUT_ENABLE_SHARING": "1", "SCOUT_OPERATOR": "pilot-0", "SCOUT_SHARED_RUNS_PER_DAY": "30", "SCOUT_SHARED_LIVE_RUNS_PER_DAY": "20",
         "SCOUT_SHARED_JOBS_CALLS_PER_DAY": str(quota.jobs_calls_per_day), "SCOUT_SHARED_MODEL_CALLS_PER_DAY": "80",
-        "SCOUT_DATA_DIR": str(primary), "SCOUT_HTTP_PORT": str(args.port - 1),
+        "SCOUT_DATA_DIR": str(primary), "SCOUT_HTTP_PORT": str(port - 1),
     }
+    primary.mkdir()
+    if os.name == "nt":
+        env.update(APPDATA=str(path / "caddy-data"), LOCALAPPDATA=str(path / "caddy-config"))
     accounts = Accounts(primary / "shared" / "accounts.db")
     with _phase(path, env, caddy, config, origin, authority) as verify:
-        result, token, report, before, pause = _exercise(origin, verify, accounts, args.port - 1, quota)
+        result, token, report, before, pause = _exercise(origin, verify, accounts, port - 1, quota)
 
-    result["restored_databases"] = _restore(primary, restored)
-    env.update(SCOUT_DATA_DIR=str(restored), SCOUT_HTTP_PORT=str(args.port + 1))
+    began = monotonic()
+    snapshot = path / "backup"
+    backup(primary / "shared", snapshot)
+    result["restored_databases"] = restore(snapshot, restored / "shared",
+                                           Removals(runs=[], watches=[], projects=[], drafts=[]))
+    replacement = Accounts(restored / "shared/accounts.db").issue_key("pilot-0", rotate=True)
+    (restored / "shared/STOP_LIVE").unlink()
+    result["backup_restore_seconds"] = round(monotonic() - began, 2)
+    env.update(SCOUT_DATA_DIR=str(restored), SCOUT_HTTP_PORT=str(port + 1))
     with _phase(path, env, caddy, config, origin, authority) as verify:
         headers = {"Origin": origin, "X-Scout-Request": "1"}
         with httpx.Client(base_url=origin, verify=verify, timeout=8, trust_env=False) as client:
             client.cookies.set(SESSION_COOKIE, token)
-            assert client.get(API + "/session").json()["user"] == "pilot-0"
+            assert client.get(API + "/session").json()["user"] is None
+            assert client.post(API + "/session", headers=headers, json={"access_key": replacement}).status_code == 200
+            project = client.get(API + "/projects").json()[0]
+            board = client.get(API + "/reviews/" + project["id"]).json()
+            assert board["heading"] == "Decision" and not board["links"] and not board["members"]
+            result.update(restored_sessions_invalidated=True, restored_memo_private=True)
             assert client.get(API + "/settings/preferences").json()["preferred_currency"] == "GBP"
             assert client.get(report + "/export/json").content == before
             view = _settled(client, pause)
@@ -300,8 +351,8 @@ def main():
 
     result.update(restored_export_identical=True, restored_pause_resumed=True, restored_quota_enforced=True)
     result.update(restored_preferences_verified=True, restored_plan_approved=True)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    Path(output).parent.mkdir(parents=True, exist_ok=True)
+    Path(output).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
 
 
