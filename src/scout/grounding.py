@@ -89,6 +89,7 @@ def pre_extract_skills(description: str) -> list[SkillMention]:
         for skill, pattern in _SKILL_PATTERNS
         for match in pattern.finditer(source)
     ]
+    clauses = _requirement_contexts(source)
     boundaries, ends = [0], []
     for boundary in _SKILL_BOUNDARY.finditer(source):
         boundaries.append(boundary.end())
@@ -107,7 +108,8 @@ def pre_extract_skills(description: str) -> list[SkillMention]:
         # Only promote an exact, bounded clause containing this occurrence.
         index = bisect_right(boundaries, start) - 1
         clause = source[boundaries[index]:ends[index]].strip(" ,")
-        if 0 < len(clause) <= 200 and not _NEGATED_REQUIREMENT.search(clause):
+        if (0 < len(clause) <= 200 and not _NEGATED_REQUIREMENT.search(clause)
+                and any(clause in context for context in clauses)):
             cues = [key for key, pattern in _SKILL_REQUIREMENT.items() if pattern.search(clause)]
             if len(cues) == 1 and _direct_request(clause, quote, cues[0]):
                 mention = SkillMention(label=skill, quote=clause, requirement=cues[0])
@@ -137,6 +139,8 @@ _NEGATED_REQUIREMENT = re.compile(
     r"(?:required|a requirement|requirement|necessary|needed|essential|mandatory)\b"
     r"|\b(?:no|without)\b[^.;!?]{0,70}\b(?:experience|knowledge|proficiency|requirement|needed|required)\b"
     r"|\b(?:optional|unused|unnecessary|not used|no need for)\b"
+    r"|\b(?:for (?:the |our )?(?:other|another|different) (?:teams?|roles?|jobs?|positions?)|"
+    r"not (?:this|your|the current) (?:role|job|position)|no longer (?:needed|required|mandatory))\b"
     r"|\b(?:only if|if assigned|if promoted|if applying|unless assigned|depending on the role)\b"
     r"|\b(?:not (?:for|in) (?:this|the current|your) (?:role|job|position)|"
     r"only (?:needed |required )?for (?:the |our )?(?:team leads?|managers?|other roles?|another team)|"
@@ -156,6 +160,20 @@ _SKILL_BOUNDARY = re.compile(
 )
 
 
+_ROLE_DENIAL = re.compile(
+    r"^\s*[,;.!?]?\s*(?:but |however,? )?(?:(?:this|your|the current) (?:job|position|role) "
+    r"(?:does not|doesn't|will not|won't)(?=\s*(?:$|require it\b|need it\b))|not (?:for )?(?:this|your|the current) (?:job|role|position))\b"
+)
+
+
+def _requirement_contexts(source: str) -> list[str]:
+    """Use the containing clause and adjacent role denial even for a shortened model quote."""
+    clauses = _SKILL_CLAUSE_BREAK.split(_COMPLETED_CUE.sub(r"\1;", source))
+    return [clause for index, clause in enumerate(clauses)
+            if not _NEGATED_REQUIREMENT.search(clause)
+            and not (index + 1 < len(clauses) and _ROLE_DENIAL.match(clauses[index + 1]))]
+
+
 def _direct_request(clause: str, alias: str, requirement: str) -> bool:
     """Recognize direct cues and compact skill lists, avoiding unrelated job conditions."""
     for span in re.finditer(_skill_pattern(alias), clause):
@@ -169,7 +187,7 @@ def _direct_request(clause: str, alias: str, requirement: str) -> bool:
             if before and cue[0] == "must" and not re.match(r"\s+(?:have|know|use|be proficient)", gap):
                 continue
             gap = re.sub(r"\b(?:at least |minimum of |over )?(?:\d{1,2}(?:\s*[-+]\s*\d{0,2})?|"
-                         r"one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:years?|yrs?|months?)\b", " ", gap)
+                         r"one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:years?|yrs?|months?)\b'?", " ", gap)
             gap = re.sub(r"\b(?:candidates?|applicants?)\s+(?=with|who have|having)", " ", gap)
             gap = re.sub(r"\b(?:is|are|was|be|a|an|strong|have|know|use|skills?|with|in|of|knowledge|"
                          r"experience|proficient|proficiency|and|or|expertise|working|prior|professional|"
@@ -384,7 +402,7 @@ def exclude_reason(posting: Posting, scope: HiringRequest, cutoff: datetime, day
 def ground(record: Extraction, posting: Posting) -> Extraction:
     source = normalized(posting.description)
     grounded: dict[str, SkillMention] = {}
-    contexts = _SKILL_CLAUSE_BREAK.split(_COMPLETED_CUE.sub(r"\1;", source))
+    contexts = _requirement_contexts(source)
     for skill in record.skills[:25]:
         name = canonical_skill(skill.label)
         quote = normalized(skill.quote)

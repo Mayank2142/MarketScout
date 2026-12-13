@@ -166,7 +166,7 @@ def _pay_findings(
         if total else "Pay disclosure is unavailable because no relevant postings were observed.",
         disclosed, total, disclosure if total else None, "ratio", window, disclosure, ceiling,
         "Includes verified one-sided pay disclosures.",
-        formula_version="base-pay-v4",
+        formula_version="base-pay-v5",
     )]
     for ident, title, amount in zip(
         ("pay_q1", "pay_median", "pay_q3"),
@@ -180,7 +180,7 @@ def _pay_findings(
             _ratio(len(comparable), total), ceiling,
             "Fewer than five comparable postings support this estimate."
             if 0 < len(comparable) < MIN_PAY_OBSERVATIONS else None,
-            formula_version="base-pay-v4",
+            formula_version="base-pay-v5",
         ))
 
     counts = {
@@ -266,7 +266,7 @@ def _requested_skills(
             f"{name} was requested in {count} of {text_ads} available snippets "
             f"({required[name]} required, {count - required[name]} preferred).",
             ids, text_ads, count, "postings", window, _ratio(text_ads, len(rows)), ceiling,
-            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v3",
+            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v4",
         ))
     return ranked, findings
 

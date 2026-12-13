@@ -83,16 +83,20 @@ _NON_BASE = (
 _NON_BASE_SUFFIX = re.compile(rf"^\s*(?:(?:in|for|towards?|of|as|a|an|annual)\s+)*{_NON_BASE}\b")
 _BASE_SUFFIX = re.compile(r"^\s*(?:in |as )?(?:base )?(?:salary|pay|wages?)\b")
 _CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|,\s+|\b(?:plus|and)\b")
-_WEEK_UNIT = r"(?:hours?|hrs?)\s*(?:per|/|a|each)\s*(?:week|wk)\b"
-_HOURS = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*" + _WEEK_UNIT)
+_NUMBER = r"\d+(?:\.\d+)?"
+_HOUR_UNIT = r"(?:hours?|hrs?|h)"
+_WEEK_UNIT = _HOUR_UNIT + r"\s*(?:(?:per|/|a|each)\s*(?:week|wk)|weekly|work[ -]?week)\b"
+_HOURS = re.compile(rf"(?<![\d.])({_NUMBER})\s*-?\s*{_WEEK_UNIT}")
 _VARIABLE_HOURS = re.compile(
-    r"(?:\d+(?:\.\d+)?\s*(?:hours?|hrs?)?\s*(?:-|to|or|and)\s*|"
-    r"\b(?:up to|at least|minimum of|maximum of|over|under|about|approximately)\s+)"
-    r"\d+(?:\.\d+)?\s*" + _WEEK_UNIT
-    + r"|\b\d+(?:\.\d+)?\s*\+\s*" + _WEEK_UNIT
-    + r"|\b(?:variable|varying|irregular|fluctuating) (?:weekly )?hours\b"
+    rf"(?:{_NUMBER}\s*{_HOUR_UNIT}?\s*(?:-|to|or|and|/)\s*|"
+    r"\b(?:up to|at least|at most|min(?:imum)?(?: of)?|max(?:imum)?(?: of)?|over|under|about|approximately)\s+)"
+    rf"{_NUMBER}\s*-?\s*{_WEEK_UNIT}"
+    rf"|{_NUMBER}\s*\+\s*{_WEEK_UNIT}"
+    rf"|{_WEEK_UNIT}\s*(?:\+|(?:min(?:imum)?|max(?:imum)?|or more|or less|on average)\b)"
+    r"|\b(?:variable|varying|irregular|fluctuating) (?:weekly )?hours\b"
+    r"|\b(?:hours|schedule)\s+(?:(?:may|will|can)\s+)?(?:vary|varies|fluctuate|changes?)\b"
 )
-_SCHEDULE_HINT = re.compile(r"\b\d+(?:\.\d+)?\s*[-+]?\s*(?:hours?|hrs?)\b|\bweekly hours\b")
+_SCHEDULE_HINT = re.compile(rf"\b{_NUMBER}\s*[-+]?\s*{_HOUR_UNIT}\b|\bweekly hours\b")
 
 
 def _weekly_hours(text: str) -> tuple[float | None, str | None]:

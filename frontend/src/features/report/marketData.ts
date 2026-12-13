@@ -6,11 +6,12 @@ export const MIN_PAY_OBSERVATIONS = 5;
 export function payBenchmark(report: MarketBrief) {
   const { status, observations, eligible } = report.pay_benchmark;
   const coverage = eligible > 0 && observations <= eligible ? observations / eligible : null;
+  const usable = status !== "insufficient" && observations >= MIN_PAY_OBSERVATIONS && observations <= eligible;
   return {
-    usable: status !== "insufficient",
-    directional: status === "directional",
+    usable,
+    directional: usable && status === "directional",
     median: report.insights.find((item) => item.id === "pay_median"),
-    band: report.recommendations.salary_band,
+    band: usable ? report.recommendations.salary_band : null,
     coverageLabel: `${int.format(observations)} of ${int.format(eligible)} relevant postings with comparable pay`
       + (coverage === null ? "" : ` (${percent.format(coverage)})`),
   };
