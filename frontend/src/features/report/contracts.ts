@@ -81,18 +81,25 @@ export const comparisonSchema = z.object({
 
 const posting = z.object({
   reference: z.optional(claimReference),
+  employer_key: z.nullable(z.string()),
   posting_id: z.string(), title: z.string(), employer: z.nullable(z.string()),
   posted_at: z.nullable(z.string()), url: z.nullable(z.string()),
   pay: z.nullable(z.object({
+    period: z.nullable(z.string()), comparable: z.boolean(), components: z.array(z.string()), quote: z.nullable(z.string()),
     disclosed: z.boolean(), currency: z.nullable(z.string()), annual_midpoint: z.nullable(z.number()),
     source: z.nullable(z.string()), assumed_full_time_hours: z.nullable(z.number()),
     exclusion_reason: z.nullable(z.string()),
   })),
   verified_skills: z.nullable(z.array(z.object({
+    quote: z.nullable(z.string()),
     label: z.string(), requirement: z.enum(["required", "preferred", "mentioned"]),
   }))),
 });
-export const evidenceSchema = z.object({ run_id: runIdSchema, finding, postings: z.array(posting) });
+export const evidenceSchema = z.object({
+  run_id: runIdSchema, finding, postings: z.array(posting), currency: z.nullable(z.string()),
+  captured: z.string(), relevant: z.number(), duplicate_rows: z.nullable(z.number()),
+});
+export type EvidenceSet = z.infer<typeof evidenceSchema>;
 export const questionAnswerSchema = z.object({
   finding_ids: z.array(z.string()).check(z.maxLength(3)),
   mode: z.enum(["saved", "ai"]),

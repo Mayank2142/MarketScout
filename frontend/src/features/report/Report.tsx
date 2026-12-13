@@ -1,4 +1,5 @@
 import { useDraft } from "../../lib/drafts";
+import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity, ArrowDownToLine, BadgeDollarSign, BriefcaseBusiness, ChartNoAxesCombined, ClipboardList, FileJson, FileText } from "lucide-react";
 import { lazy, Suspense, useRef } from "react";
@@ -121,8 +122,20 @@ function Overview({ report, onInspect }: { report: MarketBrief; onInspect: (id: 
 }
 
 function BriefBody({ report, source }: { report: MarketBrief; source: Source }) {
-  const [active, setActive] = useDraft("tab:" + source + report.run_id, "findings");
-  const [selected, setSelected] = useDraft("finding:" + source + report.run_id, report.insights[0]?.id ?? "");
+  const [params, setParams] = useSearchParams();
+  const target = report.insights.find(f => f.id === params.get("finding"));
+  const [tab, saveTab] = useDraft("tab:" + source + report.run_id, "findings");
+  const [saved, saveFinding] = useDraft("finding:" + source + report.run_id, report.insights[0]?.id ?? "");
+  const active = target ? "evidence" : tab;
+  const selected = target?.id ?? saved;
+  function setActive(value: string) {
+    if (target) setParams({}, { replace: true, preventScrollReset: true });
+    saveTab(value);
+  }
+  function setSelected(value: string) {
+    setActive("evidence");
+    saveFinding(value);
+  }
   const evidenceSelect = useRef<HTMLSelectElement>(null);
   const inspect = (id: string) => {
     setSelected(id);

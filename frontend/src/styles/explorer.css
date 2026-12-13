@@ -1,0 +1,35 @@
+.why-button, .all-evidence { justify-self: start; max-width: 100%; white-space: normal; }
+.evidence-patterns, .refine, .filter-grid { display: grid; gap: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.evidence-patterns details, .refine details, .chart-values {
+  border: 1px solid var(--stone); border-radius: var(--radius); min-width: 0; font-size: .9rem;
+}
+.evidence-patterns summary, .refine summary, .chart-values summary {
+  padding: 12px 16px; cursor: pointer; font-weight: 650; color: var(--ink); overflow-wrap: anywhere;
+}
+.evidence-patterns summary:hover, .refine summary:hover, .chart-values summary:hover { background: #eee4d6; }
+.evidence-patterns details[open], .refine details[open] { padding: 0 14px 14px; }
+.evidence-patterns details[open] summary, .refine details[open] summary { margin-inline: -14px; }
+.evidence-patterns p, .refine p { margin-block: 9px; }
+.evidence-patterns small, .refine p { color: var(--shade); font-size: .86rem; }
+.evidence-patterns table td[data-thin=true] { color: #803610; background: #ffebd6; }
+.evidence-patterns table th { text-align: left; }
+.evidence-patterns table th, .evidence-patterns table td { padding: 12px; white-space: nowrap; }
+.evidence-patterns .table-scroll { max-height: 360px; }
+.chart-values table { min-width: 0; overflow-wrap: anywhere; }
+.chart-values table td, .chart-values table th { padding: 8px; white-space: normal; }
+.explorer-facts > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--stone); padding-block: 8px; }
+.explorer-facts dd { font-weight: 650; text-align: right; }
+.filter-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); align-items: end; }
+.filter-grid select, .filter-grid input, .figure-drawer select { min-width: 0; max-width: 100%; }
+.dialog-content.figure-drawer {
+  inset: 0 0 0 auto; transform: none; width: min(100%, 490px); max-height: 100dvh;
+  border-radius: 0; padding: clamp(20px, 4vw, 38px); overflow-wrap: anywhere;
+}
+.figure-drawer > * + * { margin-top: 18px; }
+.figure-drawer .dialog-close { margin: 0; }
+.figure-drawer blockquote { padding: 12px 16px; border-left: 3px solid var(--deep-rust); background: var(--sand); }
+.figure-drawer .text-link { display: inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  .figure-drawer[data-state="open"] { animation: open-drawer 180ms var(--ease); }
+  @keyframes open-drawer { from { transform: translateX(22px); } to { transform: translateX(0); } }
+}

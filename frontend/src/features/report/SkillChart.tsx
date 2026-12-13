@@ -12,11 +12,14 @@ export default function SkillChart({ skills }: { skills: Finding[] }) {
 
   return <motion.div initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }}
     transition={{ duration: 0.28 }} className="chart" role="group" aria-label="Skills in reviewed snippets">
-    <dl className="sr-only">
-      {rows.map(({ skill, postings, denominator }) => <div key={skill}>
-        <dt>{skill}</dt><dd>{postings} of {denominator} eligible postings</dd>
-      </div>)}
-    </dl>
+    <details className="chart-values"><summary>View chart as table</summary>
+      <table aria-label="Skill mentions in eligible snippets">
+        <thead><tr><th scope="col">Skill</th><th scope="col">Postings</th></tr></thead>
+        <tbody>{rows.map(({ skill, postings, denominator }) => <tr key={skill}>
+          <th scope="row">{skill}</th><td>{postings} of {denominator}</td>
+        </tr>)}</tbody>
+      </table>
+    </details>
     <div aria-hidden="true" style={{ height: Math.max(138, 37 * rows.length + 33) }}>
       <ResponsiveContainer width="100%" height="100%" minWidth={0}>
         <BarChart data={rows} layout="vertical" margin={{ left: 0, right: 12, bottom: 0 }}

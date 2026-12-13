@@ -8,16 +8,19 @@ import { errorMessage } from "../../lib/api";
 import type { Source } from "../../lib/contracts";
 import { evidenceQuery } from "./api";
 import type { EvidencePosting, Finding } from "./contracts";
-import { payLabel, safeListing, utcDate } from "../../lib/presentation";
+import { safeListing, utcDate } from "../../lib/presentation";
+import { defaults, matches } from "./explore";
+import { Explain, Patterns, PayCell, Refine } from "./Explorer";
 
 const pageSize = 12;
 
 function EvidenceTable({ postings, scope }: { postings: EvidencePosting[]; scope: string }) {
   const [filter, setFilter] = useDraft(scope + ":filter", "");
+  const [refine, setRefine] = useDraft(scope + ":refine", defaults);
   const [sort, setSort] = useDraft(scope + ":sort", "recent");
   const [page, setPage] = useDraft(scope + ":page", 1);
   const search = filter.trim().toLocaleLowerCase();
-  const results = postings.filter(({ title, employer, posting_id }) =>
+  const results = postings.filter(row => matches(row, refine)).filter(({ title, employer, posting_id }) =>
     [title, employer, posting_id].some((item) => item?.toLocaleLowerCase().includes(search)));
   results.sort((a, b) => sort === "employer"
     ? (a.employer || "").localeCompare(b.employer || "") || a.posting_id.localeCompare(b.posting_id)
@@ -41,6 +44,9 @@ function EvidenceTable({ postings, scope }: { postings: EvidencePosting[]; scope
         </select>
       </label>
     </div>
+    <Refine rows={postings} count={results.length} current={refine}
+      change={values => { setRefine(values); setPage(1); }}
+      reset={() => { setRefine(defaults); setFilter(""); setPage(1); }} />
     {!results.length ? <p className="empty-row">No postings match your search.</p> : <>
       <div className="table-scroll" tabIndex={0} role="region" aria-label="Supporting postings table">
         <table>
@@ -55,7 +61,7 @@ function EvidenceTable({ postings, scope }: { postings: EvidencePosting[]; scope
             return <tr key={item.posting_id}>
               <td><strong>{item.title}</strong><span className="table-detail mono">{item.posting_id}</span></td>
               <td>{item.employer || "Unknown"}</td><td className="mono nowrap">{utcDate(item.posted_at)}</td>
-              {showPay && <td>{item.pay ? payLabel(item.pay.currency, item.pay.annual_midpoint) : "Unavailable"}</td>}
+              {showPay && <td><PayCell row={item} /></td>}
               {showSkills && <td>{item.verified_skills?.map(({ label, requirement }) =>
                 requirement === "mentioned" ? label : `${label} (${requirement})`).join(", ") || "None verified"}</td>}
               <td>{url ? <a className="listing-link" href={url} target="_blank" rel="noopener noreferrer">
@@ -76,7 +82,7 @@ function EvidenceTable({ postings, scope }: { postings: EvidencePosting[]; scope
   </>;
 }
 
-function EvidenceDetail({ source, id, finding }: { source: Source; id: string; finding: Finding }) {
+function EvidenceDetail({ source, id, finding, median }: { source: Source; id: string; finding: Finding; median?: Finding }) {
   const query = useQuery(evidenceQuery(source, id, finding.id));
   return <>
     <p className="narrow-finding">{finding.statement}</p>
@@ -86,7 +92,10 @@ function EvidenceDetail({ source, id, finding }: { source: Source; id: string; f
     {finding.caveat && <p className="muted">{finding.caveat}</p>}
     {query.isPending && <Loading label="Loading supporting postings…" />}
     {query.isError && <Notice error>{errorMessage(query.error)} <Button variant="quiet" onClick={() => void query.refetch()}>Retry</Button></Notice>}
-    {query.data && (query.data.postings.length
+    {query.isSuccess && <Explain data={query.data} />}
+    {query.isSuccess && finding.id === "observed_postings" && query.data.postings.length > 0 &&
+      <Patterns data={query.data} median={median} />}
+    {query.isSuccess && (query.data.postings.length
       ? <EvidenceTable scope={source + ":" + id + ":" + finding.id} postings={query.data.postings} />
       : <p className="empty-row">This finding has no supporting postings.</p>)}
   </>;
@@ -105,6 +114,8 @@ export function Evidence({ source, id, findings, selected, onSelect, selectRef }
         {findings.map((item) => <option key={item.id} value={item.id}>{item.statement}</option>)}
       </select>
     </label>
-    <EvidenceDetail source={source} id={id} finding={finding} key={finding.id} />
+    {selected !== "observed_postings" && findings.some(f => f.id === "observed_postings") &&
+      <Button className="all-evidence" onClick={() => onSelect("observed_postings")}>All postings · pay, employers and skills</Button>}
+    <EvidenceDetail source={source} id={id} finding={finding} key={finding.id} median={findings.find(f => f.id === "pay_median")} />
   </div>;
 }
