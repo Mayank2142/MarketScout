@@ -55,6 +55,7 @@ from .shared import (
 )
 from .state import RunSnapshot
 from .studio import Cohort, Drafts, SavedDocument, SaveDocument, cohort
+from .watches import AddCapture, Controls, Review, Schedule, Watches
 from .web_runtime import STORAGE_ERRORS, Activity, WebRuntime
 
 API = "/api/v1"
@@ -272,7 +273,9 @@ def create_app(
                 shared=shared,
             )
             try:
-                yield
+                app.state.watches = Watches(app.state.scout, accounts)
+                with app.state.watches.scheduler():
+                    yield
             finally:
                 app.state.scout.close()
 
@@ -579,6 +582,60 @@ def create_app(
 
     def project_workspace(http: Request) -> tuple[Projects, str]:
         return http.app.state.projects, authenticated(http)[1] or "@local"
+
+    def tracking(http: Request) -> tuple[Watches, str]:
+        return http.app.state.watches, authenticated(http)[1] or "@local"
+
+    @app.get(API + "/watches")
+    def watches(http: Request):
+        db, owner = tracking(http)
+        return db.listing(owner)
+
+    @app.post(API + "/watches")
+    def add_capture(http: Request, body: AddCapture):
+        db, owner = tracking(http)
+        return db.add(owner, body)
+
+    @app.get(API + "/watches/{ident}/captures")
+    def watch_history(http: Request, ident: UUID):
+        db, owner = tracking(http)
+        return db.detail(owner, ident)
+
+    @app.get(API + "/alerts")
+    def alerts(http: Request):
+        db, owner = tracking(http)
+        return [dict(item, watch=w["id"]) for w in db.listing(owner)
+                for item in db.detail(owner, w["id"])["alerts"] if not item["reviewed"]]
+
+    @app.post(API + "/watches/{ident}/review")
+    def review_alert(http: Request, ident: UUID, body: Review):
+        db, owner = tracking(http)
+        db.review(owner, ident, body.token)
+        return {"ok": True}
+
+    @app.patch(API + "/watches/{ident}")
+    def watch_controls(http: Request, ident: UUID, body: Controls):
+        db, owner = tracking(http)
+        db.update(owner, ident, body)
+        return {"ok": True}
+
+    @app.post(API + "/watches/{ident}/schedule")
+    def schedule_watch(http: Request, ident: UUID, body: Schedule):
+        db, owner = tracking(http)
+        db.schedule(owner, ident, body)
+        return {"ok": True}
+
+    @app.delete(API + "/watches/{ident}/schedule")
+    def stop_schedule(http: Request, ident: UUID, body: Contract):
+        db, owner = tracking(http)
+        db.remove(owner, ident, schedule_only=True)
+        return {"ok": True}
+
+    @app.delete(API + "/watches/{ident}")
+    def remove_watch(http: Request, ident: UUID, body: Contract):
+        db, owner = tracking(http)
+        db.remove(owner, ident)
+        return {"ok": True}
 
     @app.get(API + "/projects")
     def projects(http: Request) -> list[Project]:
