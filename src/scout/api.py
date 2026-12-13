@@ -26,6 +26,7 @@ from .evidence import InvalidSavedBrief, fingerprint
 from .india import CITIES, GROUPS, ROLES
 from .library import LibraryPage, list_briefs, list_needs_input
 from .policy import check_origin, check_report
+from .projects import Edit, LinkRun, Market, NewProject, Pin, Project, Projects, Revision
 from .render import ReportUnavailable, finding_evidence, publish_brief, read_report, render_export
 from .run_journal import RunAction, Source
 from .runtime import ProviderSetupError
@@ -217,7 +218,7 @@ class WebBoundary:
         if self.shared is not None and f"{http.url.scheme}://{http.url.netloc}" != self.shared.origin:
             await _error("workspace_origin_required", 403)(scope, receive, send_headers)
             return
-        if is_api and scope["method"] == "POST":
+        if is_api and scope["method"] in {"POST", "PATCH", "DELETE"}:
             denial = _check_mutation(http, shared=self.shared is not None)
             if denial is not None:
                 await denial(scope, receive, send_headers)
@@ -242,6 +243,7 @@ def create_app(
         with single_web_worker(root):
             accounts = Accounts(root / "accounts.db") if shared is not None else None
             app.state.accounts = accounts
+            app.state.projects = Projects(root / "projects.db")
             app.state.scout = WebRuntime(
                 root, journal_path=accounts.path if accounts is not None else None,
                 reserve_outbound=reserve_outbound if accounts is not None else None,
@@ -499,6 +501,64 @@ def create_app(
         web = authorized_run(http, source, run_id)
         report = saved_brief(web, source, run_id)
         return publish_brief(report, manifest=web.store(source).manifest(str(run_id)))
+
+    def project_workspace(http: Request) -> tuple[Projects, str]:
+        return http.app.state.projects, authenticated(http)[1] or "@local"
+
+    @app.get(API + "/projects")
+    def projects(http: Request) -> list[Project]:
+        db, owner = project_workspace(http)
+        return db.list_all(owner)
+
+    @app.post(API + "/projects", status_code=201)
+    def new_project(http: Request, body: NewProject) -> Project:
+        db, owner = project_workspace(http)
+        return db.create(owner, body)
+
+    @app.get(API + "/projects/{ident}")
+    def project(http: Request, ident: UUID) -> Project:
+        db, owner = project_workspace(http)
+        return db.get(owner, ident)
+
+    @app.post(API + "/projects/{ident}/open")
+    def open_project(http: Request, ident: UUID, _body: Contract) -> Project:
+        db, owner = project_workspace(http)
+        item = db.get(owner, ident)
+        db.touch(owner, ident)
+        return item
+
+    @app.patch(API + "/projects/{ident}")
+    def edit_project(http: Request, ident: UUID, body: Edit) -> Project:
+        db, owner = project_workspace(http)
+        item = db.get(owner, ident, body.revision)
+        changes = body.model_dump(exclude_none=True, exclude={"revision"})
+        return db.save(owner, item.model_copy(update=changes))
+
+    @app.post(API + "/projects/{ident}/runs")
+    def attach(http: Request, ident: UUID, body: LinkRun) -> Project:
+        db, owner = project_workspace(http)
+        item = db.get(owner, ident, body.revision)
+        brief(http, item.source, body.run_id)
+        if any(m.run_id == body.run_id for m in item.markets):
+            return item
+        if len(item.markets) >= 12:
+            raise SharedError("market_limit", 409)
+        item.markets.append(Market(run_id=body.run_id))
+        return db.save(owner, item)
+
+    @app.delete(API + "/projects/{ident}/runs/{run_id}")
+    def detach(http: Request, ident: UUID, run_id: UUID, body: Revision) -> Project:
+        db, owner = project_workspace(http)
+        item = db.get(owner, ident, body.revision)
+        item.markets.remove(item.market(run_id))
+        return db.save(owner, item)
+
+    @app.post(API + "/projects/{ident}/pins")
+    def pin(http: Request, ident: UUID, body: Pin) -> Project:
+        db, owner = project_workspace(http)
+        item = db.get(owner, ident, body.revision)
+        item.pin(body, brief(http, item.source, body.run_id))
+        return db.save(owner, item)
 
     @app.get(API + "/compare")
     def compare(http: Request, left_source: Source, left_id: UUID, right_source: Source, right_id: UUID) -> Comparison:

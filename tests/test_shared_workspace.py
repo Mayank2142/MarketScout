@@ -19,6 +19,50 @@ SESSION = "/api/v1/session"
 REQUEST = "Data Analyst, Austin, Texas"
 
 
+def test_private_project_lifecycle_and_revision_checks(tmp_path):
+    accounts = Accounts(tmp_path / "shared" / "accounts.db")
+    alice_key, bob_key = (accounts.issue_key(user) for user in ("alice", "bob"))
+    app = create_app(tmp_path, shared=SharedConfig(ORIGIN))
+    url = "/api/v1/projects"
+    run_id = str(uuid4())
+    run = RUNS + "/" + run_id
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.get(url).status_code == 401
+        _login(client, alice_key)
+        assert client.post(RUNS, json={"run_id": run_id, "request": REQUEST}, headers=HEADERS).status_code == 202
+        assert _wait(client, run)["status"] == "complete"
+        report = client.get(run + "/brief").json()
+        data = {"name": "Austin", "source": "fixture", "notes": "Private"}
+        assert client.post(url, json={**data, "name": " "}, headers=HEADERS).status_code == 422
+        board = client.post(url, json=data, headers=HEADERS).json()
+        path = url + "/" + board["id"]
+        link = {"run_id": run_id, "revision": 1}
+        assert client.post(path + "/runs", json=link, headers=HEADERS).json()["revision"] == 2
+        assert client.patch(path, json={"revision": 2, "name": "Other"}).status_code == 403
+        assert client.patch(path, json={"revision": 1, "name": "Old"}, headers=HEADERS).status_code == 409
+        finding = next(f for f in report["insights"] if f["posting_ids"])
+        pin = {**link, "revision": 2, "finding_id": finding["id"], "digest": "0" * 64, "pinned": True}
+        assert client.post(path + "/pins", json=pin, headers=HEADERS).status_code == 409
+        pin["digest"] = finding["reference"]["content_digest"]
+        assert client.post(path + "/pins", json=pin, headers=HEADERS).json()["revision"] == 3
+        _login(client, bob_key)
+        assert client.get(url).json() == []
+        assert client.get(path).status_code == 404
+        assert client.patch(path, json={"revision": 3, "archived": True}, headers=HEADERS).status_code == 404
+        other = client.post(url, json=data, headers=HEADERS).json()
+        assert client.post(url + "/" + other["id"] + "/runs", json=link, headers=HEADERS).status_code == 404
+    with TestClient(create_app(tmp_path, shared=SharedConfig(ORIGIN)), base_url=ORIGIN) as client:
+        _login(client, alice_key)
+        assert client.get(path).json()["markets"][0]["pins"] == {finding["id"]: pin["digest"]}
+        for revision, archived in [(3, True), (4, False)]:
+            change = {"revision": revision, "archived": archived, "name": "Updated"}
+            assert client.patch(path, json=change, headers=HEADERS).json()["archived"] is archived
+        target = path + "/runs/" + run_id
+        assert client.request("DELETE", target, json={"revision": 5}).status_code == 403
+        assert client.request("DELETE", target, json={"revision": 5}, headers=HEADERS).json()["markets"] == []
+        assert client.get(run + "/brief").json() == report
+
+
 def _login(client, key):
     response = client.post(SESSION, json={"access_key": key}, headers=HEADERS)
     assert response.status_code == 200
