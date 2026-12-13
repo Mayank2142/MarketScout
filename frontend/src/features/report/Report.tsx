@@ -1,5 +1,5 @@
 import { useDraft } from "../../lib/drafts";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity, ArrowDownToLine, BadgeDollarSign, BriefcaseBusiness, ChartNoAxesCombined, ClipboardList, FileJson, FileText } from "lucide-react";
 import { lazy, Suspense, useRef } from "react";
@@ -39,6 +39,7 @@ function Exports({ source, id }: { source: Source; id: string }) {
     <div className="button-row" aria-label="Download brief">
       <Button disabled={download.isPending} onClick={() => download.mutate("md")}><ArrowDownToLine size={15} aria-hidden="true" /> Markdown</Button>
       <Button disabled={download.isPending} onClick={() => download.mutate("json")}><FileJson size={15} aria-hidden="true" /> JSON</Button>
+      <Button asChild><Link to={"/watches?source=" + source + "&run=" + id}>Track market</Link></Button>
     </div>
     {download.isError && <Notice error>{errorMessage(download.error)}</Notice>}
   </div>;

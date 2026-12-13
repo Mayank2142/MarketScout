@@ -85,7 +85,10 @@ export function Dashboard() {
   const markets = active.flatMap(item => item.markets.map(m => ({ item, id: m.run_id }))).slice(0, 4);
   return <section className="dashboard" aria-label="Project shortcuts">
     <div className="board-row"><h2>Research desk</h2>
-      <Button asChild><Link to={"/projects?source=" + source}><FolderPlus size={16} aria-hidden />Projects</Link></Button></div>
+      <div className="button-row">
+        <Button asChild><Link to={"/watches?source=" + source}>Watchlists</Link></Button>
+        <Button asChild><Link to={"/projects?source=" + source}><FolderPlus size={16} aria-hidden />Projects</Link></Button>
+      </div></div>
     <div className="desk-grid">
       <article><h3>Recent projects</h3>
         {boards.isPending ? "Checking projects…" : boards.isError ? errorMessage(boards.error) :

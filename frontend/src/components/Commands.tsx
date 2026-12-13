@@ -24,7 +24,7 @@ export function Commands({ source }: { source: Source }) {
   const entries = [
     ["Search workspace", "/?source=" + source], ["Projects", "/projects?source=" + source],
     ["Saved briefs", "/library?source=" + source], ["Needs input", "/library?view=needs_input&source=" + source],
-    ["Settings", "/settings"],
+    ["Watchlists", "/watches?source=" + source], ["Settings", "/settings"],
     ...(boards.data ?? []).filter(p => !p.archived).map(p => ["Project · " + p.name, path(p.id)]),
     ...(boards.data ?? []).filter(p => !p.archived && p.markets.length).map(p => ["Evidence · " + p.name, path(p.id) + "#postings"]),
   ].filter(([label]) => label.toLowerCase().includes(filter.trim().toLowerCase()));

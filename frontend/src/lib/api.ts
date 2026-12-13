@@ -16,6 +16,11 @@ export class ApiError extends Error {
 }
 
 const messages: Record<string, string> = {
+  watch_not_found: "This watch is unavailable. Check the saved briefs or choose another watch.",
+  watch_paused: "Resume this watch before adding captures or setting a schedule.",
+  schedule_denied: "Only local synthetic searches can be scheduled with explicit consent.",
+  schedule_active: "Stop the current schedule before creating another one.",
+  alert_not_found: "This alert has changed. Refresh the watch to see the latest alerts.",
   queue_full: "The waiting queue is full. Retry after a search starts. No allowance was spent.",
   source_cooling_down: "Searches are temporarily paused after repeated failures. Retry in 30 seconds.",
   run_cancelled: "This search was cancelled. Start a new search to continue.",

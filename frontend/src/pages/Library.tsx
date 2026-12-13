@@ -71,6 +71,7 @@ export default function Library() {
   return <div className="shell library-page">
     <div className="library-head">
       <div><h1>Saved briefs</h1><p>Select two or three briefs in comparison order to build a decision memo.</p></div>
+      <Button asChild><Link to={"/watches?source=" + source}>Watchlists</Link></Button>
       <Button asChild><Link to="/">New search <ArrowUpRight size={16} aria-hidden="true" /></Link></Button>
     </div>
     <section className="surface library-panel" aria-label="Brief library">
