@@ -8,6 +8,8 @@ Talent Market Scout turns a hiring request into a saved market brief backed by j
 
 ## What you can do
 
+- **[Explore the Signal lab](docs/signal-lab.md).** Open a saved brief and choose **Signal lab**. Inspect related catalog roles, trace skill pairs to postings, and label borderline title matches or possible reposts privately. Watchlists flag unusual changes after five comparable prior weeks. Classifier experiments run offline only. Forecasts remain disabled.
+
 - **[Track a market over time](docs/watchlists.md).** Select **Track market** on a brief or **Watchlists** on the research desk. Add a saved search from a different date to follow posting counts, supported pay and required skills. Review local alerts and see gaps or overlapping postings. Capture live searches manually.
 
 - **[Search multiple cities](docs/multi-market.md).** Preview a role across up to three Indian cities. Approve the plans together, follow each city in the queue, stop individual searches and compare available briefs. The cities share one attempt budget.
@@ -134,6 +136,7 @@ Open the [OpenAPI contract](http://127.0.0.1:8765/api/openapi.json) after starti
 | Currency preference | `GET /settings/preferences`, `POST /settings/preferences` |
 | India request preview | `GET /discovery`, `POST /live/discovery` with `question` and `use_gemini` |
 | Possible reposts and conflicting pay | `GET /live/runs/{run_id}/duplicates?offset=0` |
+| Signal lab and private reviews | `GET /live/runs/{run_id}/signals`, `POST /live/runs/{run_id}/signals/review` |
 | Start and follow a run | `POST /{source}/runs` with optional `review_search_plan`, `GET /{source}/runs/{run_id}` |
 | Preview and approve city plans | `POST /{source}/batches/preview`, `POST /{source}/batches` |
 | Inspect the account queue | `GET /{source}/queue` |
@@ -192,6 +195,8 @@ MarketScout/
 │   ├── library.py                Owner-scoped list of reports and paused runs
 │   ├── projects.py               Project metadata, market links and citation digests
 │   ├── watches.py                Private watch references and reviews
+│   ├── signals.py                Related roles, evidence-backed connections and review cases
+│   ├── shadow.py                 Offline classifier evaluation on authorized numeric features
 │   ├── trends.py                 Longitudinal quality gates, overlap checks and alert rules
 │   ├── decision.py               Pairwise comparisons and decision memo rendering
 │   ├── shared.py                 Accounts, sessions, ownership and daily allowances

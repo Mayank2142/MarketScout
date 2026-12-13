@@ -7,7 +7,7 @@ import { errorMessage, scoutJson } from "../../lib/api";
 
 const ad = z.object({
   id: z.string(), title: z.string(), employer: z.nullable(z.string()), location: z.nullable(z.string()),
-  posted: z.nullable(z.string()), snippet: z.string(), currency: z.nullable(z.string()),
+  posted: z.nullable(z.string()), url: z.nullable(z.string()), currency: z.nullable(z.string()),
   period: z.nullable(z.string()), low: z.nullable(z.number()), high: z.nullable(z.number()),
   predicted: z.nullable(z.boolean()),
 });
@@ -33,7 +33,7 @@ export function DuplicateReview({ id, count }: { id: string; count: number }) {
         <p>{row.location} · {row.posted}</p>
         <p>{row.currency} {row.low ?? "?"} – {row.high ?? "?"} · {row.period ?? "period unknown"}
           {row.predicted ? " · predicted" : ""}</p>
-        <p>{row.snippet}</p>
+        {row.url?.startsWith("https://") && <a href={row.url} rel="noopener noreferrer" target="_blank">Open source posting ↗</a>}
       </details>)}
     </article>)}
     {pairs.data && pairs.data.total > 10 && <div className="button-row">

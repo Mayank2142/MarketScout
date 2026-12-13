@@ -20,6 +20,7 @@ import type { MarketBrief } from "./contracts";
 import { MIN_PAY_OBSERVATIONS, payBenchmark } from "./marketData";
 
 const SkillChart = lazy(() => import("./SkillChart"));
+const Signals = lazy(() => import("./Signals"));
 
 function Exports({ source, id }: { source: Source; id: string }) {
   const download = useMutation({
@@ -171,6 +172,7 @@ function BriefBody({ report, source }: { report: MarketBrief; source: Source }) 
         <TabsTrigger value="findings">Findings</TabsTrigger>
         <TabsTrigger value="evidence">Evidence</TabsTrigger>
         <TabsTrigger value="notes">Run notes</TabsTrigger>
+        <TabsTrigger value="signals">Signal lab</TabsTrigger>
       </TabsList>
       <TabsContent value="findings">
         <Findings findings={report.insights} onInspect={inspect} />
@@ -180,6 +182,11 @@ function BriefBody({ report, source }: { report: MarketBrief; source: Source }) 
           onSelect={setSelected} selectRef={evidenceSelect} />
       </TabsContent>
       <TabsContent value="notes"><RunNotes notes={report.run_notes} currency={report.scope.currency} /></TabsContent>
+      <TabsContent value="signals">
+        <Suspense fallback={<Loading label="Opening signal lab…" />}>
+          <Signals source={source} id={report.run_id} key={report.run_id} />
+        </Suspense>
+      </TabsContent>
     </Tabs>
   </article>;
 }

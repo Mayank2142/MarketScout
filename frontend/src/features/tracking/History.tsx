@@ -52,12 +52,16 @@ export function History({ watch }: { watch: Watch }) {
     </section>
     <section className="wt-box surface">
       <h3>Capture history</h3>
+      <p>Weekly quality checks · {watch.weekly} consecutive qualifying weeks. From week six,
+        each sample is checked against the previous five to eight weeks for unusual volume, pay coverage
+        and supported medians. Flags are prompts to investigate. Forecasts are disabled.</p>
       <p>Newest first · UTC. New IDs are relative to earlier qualifying samples. Similar employer, title and location suggest a possible repost.</p>
       <ol className="wt-history">{[...watch.points].reverse().map((p, i) => <li key={i} data-gap={!!p.reason}>
         <div className="wt-row">
           <strong>{p.start && utcDate(p.start) + " → "}{utcDate(p.at)}</strong>
           {p.run && <Link className="text-link" to={runPath(watch.source, p.run)}>Open brief ↗</Link>}</div>
         {p.reason && <strong className="wt-gap">{p.reason}</strong>}
+        {p.checks?.map(message => <strong className="wt-gap" key={message}>{message}</strong>)}
         {p.size != null && <p>{p.size} relevant · {p.pay} comparable pay observations
           {p.median != null && " · " + payLabel(watch.currency, p.median) + " median"}</p>}
         {p.shared != null && <p>{p.overlap ? "Overlapping windows" : "Separate windows"} · {p.shared} IDs shared with prior sample

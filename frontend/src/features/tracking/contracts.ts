@@ -13,6 +13,7 @@ const point = z.object({
   run: z.nullable(runIdSchema), at: z.string(), reason: text, start: z.optional(text),
   stop: z.optional(text), size: z.optional(number), pay: z.optional(number), median: z.optional(number),
   snippets: z.optional(z.number()),
+  checks: z.optional(z.array(z.string())),
   overlap: z.optional(z.boolean()), shared: z.optional(number), new_ids: z.optional(number),
   possible_reposts: z.optional(number), skills: z.optional(z.record(z.string(), z.number())),
 });
@@ -21,7 +22,7 @@ const alert = z.object({
 });
 export const watches = z.array(z.object(watch));
 export const detail = z.object({
-  ...watch, qualifying: z.number(), points: z.array(point), alerts: z.array(alert),
+  ...watch, qualifying: z.number(), weekly: z.number(), points: z.array(point), alerts: z.array(alert),
 });
 export type Watch = z.infer<typeof detail>;
 export type Point = z.infer<typeof point>;

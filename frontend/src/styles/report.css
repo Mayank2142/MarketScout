@@ -155,6 +155,11 @@
 .tabs-trigger:hover { color: var(--deep-rust); }
 .tabs-content { padding: clamp(15px, 2.8vw, 35px) var(--pad) var(--pad); }
 .tabs-content:focus-visible { outline-offset: -4px; }
+.report .tabs-list { flex-wrap: wrap; row-gap: 0; }
+@media (max-width: 460px) {
+  .report .tabs-list { gap: 0 10px; justify-content: space-between; }
+  .report .tabs-trigger { font-size: .76rem; }
+}
 .data-toolbar { display: flex; justify-content: space-between; align-items: end; gap: 10px 18px; flex-wrap: wrap; margin-bottom: 14px; }
 .data-toolbar h3 { font-size: 1.25rem; letter-spacing: -.032em; }
 .subtle-count { font: 480 .72rem/1 var(--mono); color: var(--quiet); margin-left: 3px; }
