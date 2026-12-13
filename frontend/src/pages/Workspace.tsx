@@ -3,6 +3,7 @@ import { Instrument } from "../components/three/Instrument";
 import { Guide } from "../features/intake/Guide";
 import { SearchForm } from "../features/intake/SearchForm";
 import { Dashboard } from "../features/projects/Dashboard";
+import { MarketQueue } from "../features/run/MarketQueue";
 
 export default function Workspace() {
   return <div className="shell workspace">
@@ -16,6 +17,7 @@ export default function Workspace() {
       <Instrument />
     </section>
     <SearchForm />
+    <MarketQueue />
     <Dashboard />
     <Guide />
   </div>;

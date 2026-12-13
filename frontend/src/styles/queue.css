@@ -1,0 +1,37 @@
+.mq {
+  background: radial-gradient(ellipse at top right, #38291e, transparent 48%), #191715;
+  border: 1px solid #654733;
+  padding: clamp(16px, 3vw, 30px);
+  border-radius: var(--radius);
+  margin-block: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mq-toggle {
+  background: none; border: none; color: var(--text); text-align: left; width: 100%;
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 16px; align-items: center;
+  cursor: pointer; padding: 0;
+}
+.mq-toggle strong { font: 680 1.25rem/1.4 var(--heading); }
+.mq-toggle svg { color: #ffb685; }
+.mq-toggle[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.mq small { display: block; font: 450 .88rem/1.55 var(--body); color: #dacdc2; }
+.mq-panel, .mq-plan { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; padding-top: 20px; }
+.mq-panel p { color: #dfd5cc; line-height: 1.55; }
+.mq-panel fieldset, .mq-cities {
+  padding: 0; margin: 0; min-width: 0; display: grid; gap: 14px; border: none;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%,175px),1fr));
+}
+.mq-panel .control { min-width: 0; color-scheme: light; color: var(--ink); }
+.mq-panel .button { max-width: 100%; justify-self: start; white-space: normal; height: auto; min-height: 42px; }
+.mq-panel ul { margin: 10px 0; padding: 0; list-style: none; }
+.mq-budgets, .mq-heading, .mq-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.mq-heading { justify-content: space-between; }
+.mq-budgets span, .mq-row span { color: #ffd3b7; background: #40291d; border-radius: 8px; padding: 6px 10px; font-size: .88rem; }
+.mq-row span:is([data-state=complete],[data-state=partial]) { color: #bcf3df; background: #173b30; }
+.mq-row span[data-state=failed] { color: #ffd2d2; background: #58252c; }
+.mq-row { padding: 12px 0; border-top: 1px solid #443b35; }
+.mq-cities article, .mq-group { padding: 16px; background: #100f0e; border-radius: 14px; border: 1px solid #4d4138; }
+.mq-cities strong { color: #ffbd8b; }
+.mq-cities small { margin-top: 8px; }
+.mq-panel a { color: #ffcbac; text-decoration: underline; text-underline-offset: 4px; }

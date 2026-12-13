@@ -73,6 +73,10 @@ function Inactive({ run }: { run: RunSnapshot }) {
 function RunDetail({ source, id }: { source: Source; id: string }) {
   const client = useQueryClient();
   const query = useQuery(runQuery(source, id));
+  const stop = useMutation({
+    mutationFn: () => runActions.stop(source, id),
+    onSettled: () => client.invalidateQueries({ queryKey: runQuery(source, id).queryKey }),
+  });
   const submitted = useRef(false);
   const mutation = useMutation({
     mutationFn: (action: Action) => {
@@ -100,7 +104,8 @@ function RunDetail({ source, id }: { source: Source; id: string }) {
   const view = query.isError ? undefined : query.data;
   const run = view?.run;
   const isActive = view?.activity.active ?? false;
-  const recoverable = !isActive && Boolean(view?.activity.recoverable || run?.status === "running");
+  const recoverable = !isActive && !view?.activity.uncertain_calls &&
+    Boolean(view?.activity.recoverable || run?.status === "running");
   const isReport = Boolean(run?.brief_available && !isActive);
   const interrupt = run?.interrupt_id;
   const scope = run?.scope;
@@ -143,6 +148,11 @@ function RunDetail({ source, id }: { source: Source; id: string }) {
     {view?.activity.error_code && <Notice error>{errorMessage(view.activity.error_code)}</Notice>}
     {view?.read_only && <div className="read-only-note"><Notice>Live providers are currently unavailable. Saved run details can still be viewed.</Notice></div>}
     {isActive && view && <ActiveRun activity={view.activity} />}
+    {isActive && view?.activity.state !== "cancelling" && <Button disabled={stop.isPending}
+      onClick={() => stop.mutate()}>Stop this search</Button>}
+    {stop.error && isActive && <Notice error>{errorMessage(stop.error)}</Notice>}
+    {!!view?.activity.uncertain_calls && <Notice error>Provider outcome unknown. Reserved attempts remain charged.
+      Check the provider history before starting another search.</Notice>}
     {recoverable && <Recovery accepted={Boolean(view?.activity.recoverable)} readOnly={Boolean(view?.read_only)}
       busy={busy} onRecover={() => act({ kind: "recover" })} />}
     {!isActive && !recoverable && run?.status === "waiting_input" && interrupt && (

@@ -7,10 +7,13 @@ export const runQuery = (source: Source, id: string) => queryOptions({
   queryKey: ["run", source, id],
   queryFn: ({ signal }) => scoutJson(apiRun(source, id), runViewSchema, { signal }),
   gcTime: 0,
-  refetchInterval: (query) => query.state.data?.activity.active ? 650 : 30_000,
+  refetchInterval: (query) => query.state.data?.activity.active
+    ? Math.min(5000, 650 * 2 ** Math.floor(query.state.dataUpdateCount / 8)) : 30_000,
 });
 
 export const runActions = {
+  stop: (source: Source, id: string) =>
+    scoutJson(apiRun(source, id) + "/stop", acceptedSchema, { body: {} }),
   resume: (source: Source, id: string, interrupt_id: string, answers: Record<string, string>) =>
     scoutJson(apiRun(source, id) + "/resume", acceptedSchema, { body: { interrupt_id, answers } }),
   reviewPlan: (source: Source, id: string, interrupt_id: string, plan: PlanDecision) =>

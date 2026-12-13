@@ -13,7 +13,8 @@ export function ActiveRun({ activity }: { activity: RunView["activity"] }) {
   const event = activity.events.at(-1);
   const progress = event && progressLabel(event);
   const current = steps.findIndex(({ stages }) => event && stages.includes(event.stage));
-  const title = activity.operation === "cancel" ? "Cancelling run"
+  const title = activity.state === "queued" ? "Waiting in queue"
+    : activity.state === "cancelling" || activity.operation === "cancel" ? "Cancelling run"
     : activity.operation === "recover" ? "Recovering run" : "Search in progress";
 
   return <MotionConfig reducedMotion="user" transition={{ duration: 0.25, ease: "easeOut" }}>

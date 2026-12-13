@@ -26,6 +26,8 @@ export const runViewSchema = z.object({
   run: z.nullable(snapshot),
   read_only: z.boolean(),
   activity: z.object({
+    state: z.optional(z.nullable(z.string())),
+    uncertain_calls: z.optional(z.number()),
     active: z.boolean(),
     recoverable: z.optional(z.boolean()),
     operation: z.nullable(z.enum(["start", "resume", "cancel", "recover"])),

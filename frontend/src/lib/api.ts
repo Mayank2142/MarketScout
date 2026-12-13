@@ -16,6 +16,13 @@ export class ApiError extends Error {
 }
 
 const messages: Record<string, string> = {
+  queue_full: "The waiting queue is full. Retry after a search starts. No allowance was spent.",
+  source_cooling_down: "Searches are temporarily paused after repeated failures. Retry in 30 seconds.",
+  run_cancelled: "This search was cancelled. Start a new search to continue.",
+  live_disabled: "An operator stopped live searches. Saved evidence remains available.",
+  invalid_batch: "Choose a catalog role and up to three different Indian cities.",
+  unsupported_country: "India is disabled for this provider account.",
+  uncertain_provider_call: "A provider call has no confirmed result. No automatic retry was made.",
   project_not_found: "This project is unavailable in your workspace.",
   project_changed: "This board changed elsewhere. Reopen it and check the latest version before saving.",
   citation_changed: "The supporting evidence changed. Reopen this brief before pinning.",
