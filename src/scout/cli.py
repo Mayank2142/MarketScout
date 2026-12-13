@@ -6,6 +6,9 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from pydantic import ValidationError
+
+from .contracts import ApprovePlan, RevisePlanScope
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
 from .render import ReportUnavailable, finding_evidence, render_export, write_export
 from .runtime import ProviderSetupError, open_runtime
@@ -73,6 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     run = commands.add_parser("run")
     run.add_argument("--request", required=True)
     run.add_argument("--run-id", help="Reuse a UUID to inspect an existing submission.")
+    run.add_argument("--review-search-plan", action="store_true", help="Pause before retrieving jobs.")
     inspect = commands.add_parser("inspect")
     inspect.add_argument("run_id")
     recover = commands.add_parser("recover")
@@ -81,6 +85,15 @@ def main(argv: list[str] | None = None) -> int:
     resume.add_argument("run_id")
     resume.add_argument("--interrupt", required=True)
     resume.add_argument("--answer", action="append", required=True, type=_answer)
+    plan = commands.add_parser("review-plan", help="Approve or revise a pending search plan.")
+    plan.add_argument("run_id")
+    plan.add_argument("--interrupt", required=True)
+    plan.add_argument("--target", type=int, help="Lower the target shown on the proposed plan.")
+    titles = plan.add_mutually_exclusive_group()
+    titles.add_argument("--alternate-title", action="append", help="Keep this proposed alternate title.")
+    titles.add_argument("--primary-title-only", action="store_true")
+    plan.add_argument("--keep-initial-window", action="store_true")
+    plan.add_argument("--revise-request", help="Replace and resolve the hiring request before approval.")
     cancel = commands.add_parser("cancel")
     cancel.add_argument("run_id")
     cancel.add_argument("--interrupt", required=True)
@@ -109,13 +122,25 @@ def main(argv: list[str] | None = None) -> int:
             report=not args.search_only,
         ) as service:
             if args.command == "run":
-                result = service.start(args.request, run_id=args.run_id)
+                result = service.start(
+                    args.request, run_id=args.run_id, review_search_plan=args.review_search_plan,
+                )
             elif args.command == "inspect":
                 result = service.inspect(args.run_id)
             elif args.command == "recover":
                 result = service.recover(args.run_id)
             elif args.command == "cancel":
                 result = service.cancel(args.run_id, args.interrupt)
+            elif args.command == "review-plan":
+                if args.revise_request is not None:
+                    decision = RevisePlanScope(action="revise_scope", request=args.revise_request)
+                else:
+                    decision = ApprovePlan(
+                        action="approve", target_ads=args.target,
+                        alternate_titles=[] if args.primary_title_only else args.alternate_title,
+                        allow_window_expansion=not args.keep_initial_window,
+                    )
+                result = service.review_plan(args.run_id, args.interrupt, decision)
             else:
                 answers = dict(args.answer)
                 if len(answers) != len(args.answer):
@@ -127,6 +152,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except (ServiceError, InvalidSavedBrief) as error:
         print(json.dumps({"error_code": str(error)}))
+        return 2
+    except ValidationError:
+        print(json.dumps({"error_code": "invalid_input"}))
         return 2
     except IncompatibleEvidenceSchema:
         print(json.dumps({"error_code": "incompatible_evidence_schema"}))

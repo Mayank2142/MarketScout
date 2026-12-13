@@ -4,13 +4,15 @@ Talent Market Scout turns a hiring request into a saved market brief backed by j
 
 ![Market Scout workspace with the interactive Demand, Pay and Skills layers](docs/screenshots/workspace.png)
 
-[Quick start](#quick-start) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Screenshots](#screenshots) · [Repository structure](#repository-structure) · [Verification](#verification)
+[Quick start](#quick-start) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Screenshots](#screenshots) · [Repository structure](#repository-structure) · [Verification](#verification) · [Reviewer hosting](docs/reviewer-deployment.md)
 
 ## What you can do
 
 - **Start, clarify, and resume a market search.** An ambiguous request pauses before retrieval. Open it from **Saved briefs → Needs input** and continue on the same run ID. Recover an accepted browser action from its run page after a server restart.
+- **Review the search plan before retrieval.** Opt in when starting a search to inspect the role, geography, allowed titles, posting target and time window. Approve an edited plan, revise the hiring request, or cancel. Approved limits apply to every expansion and appear in Run Notes.
 - **Inspect and export a brief.** Follow findings back to postings, sample sizes, confidence and caveats. The dashboard and both export formats withhold unsupported median and quartile figures. Posting-level pay remains available in the evidence view.
 - **Find and compare earlier research.** Search completed and partial briefs by role, location or run ID. See why each search stopped and which figures support a direct comparison.
+- **Remember a default report currency.** Save or clear it under **Settings**. Each account’s setting persists across runs. An explicit currency in a hiring request takes precedence for that run.
 - **Ask the brief a question.** Get answers from saved findings with links to evidence. Live briefs offer optional OpenAI-assisted selection of relevant findings.
 - **Explore the interface in 3D.** The desktop instrument has separate Demand, Pay and Skills layers. Reports also have data-driven coverage tiles that open the matching evidence. Mobile, reduced-motion and non-WebGL browsers use a static hero.
 - **Choose an operating mode.** Use synthetic fixtures locally, configure live providers for private research, or enable the single-host shared workspace with accounts, run ownership and daily allowances.
@@ -47,6 +49,8 @@ uv run --locked python -m scout.cli --fixture-search run --request "Data Analyst
 uv run --locked python -m scout.cli --fixture-search export RUN_ID --format md
 ```
 
+Use `run --review-search-plan` to pause before retrieval and `review-plan RUN_ID --interrupt INTERRUPT_ID` to approve it. `review-plan --help` lists the supported edits.
+
 ### Configuration and data
 
 Copy [`.env.example`](.env.example) to a private `.env` for live searches. Set the provider credentials on the server.
@@ -72,10 +76,13 @@ flowchart TD
     API -->|"Library, findings, evidence and exports"| Evidence[("SQLite evidence and briefs")]
     API -->|"Ask this brief"| Assistant["Saved-brief assistant"]
     API -.->|"Shared mode"| Accounts[("SQLite accounts, sessions and quotas")]
+    API -->|"Load and save report defaults"| Preferences[("Account-scoped LangGraph Store")]
     Accounts -.- Journal
     Worker --> Workflow["RunService + LangGraph"]
     CLI["Python CLI"] --> Workflow
-    Workflow <-->|"Pause, resume and recovery"| Checkpoints[("SQLite graph checkpoints")]
+    Workflow <-->|"Clarification, search-plan approval and recovery"| Checkpoints[("SQLite graph checkpoints")]
+    Workflow -->|"Send up to two review batches"| Review["Posting review and deterministic merge"]
+    Review -->|"Commit verified posting records"| Evidence
     Workflow <-->|"Store pages, reviews and findings"| Evidence
     Workflow -->|"Bounded job retrieval"| Jobs["Synthetic fixtures or Adzuna"]
     Workflow -.->|"Structured intake, query selection and review in live mode"| OpenAI["OpenAI"]
@@ -84,11 +91,12 @@ flowchart TD
 ```
 
 1. Intake resolves the requested role and location. Clarification saves a resumable checkpoint before any jobs calls.
-2. The graph validates proposed search arguments, then retrieves pages within the run budget. It deduplicates and reviews the posting evidence.
-3. Python computes metrics from the accepted sample. Pay comparability, search coverage, missing data, and partial outcomes are stored with the report.
-4. The browser and CLI reuse the saved report and evidence. The assistant selects only supported findings from the requested brief, so its answer can use the stored figures and caveats.
+2. An opt-in approval checkpoint shows the search boundaries before the first jobs call. The graph validates selected arguments against those boundaries on every round.
+3. The graph deduplicates each fetched page and can review two batches concurrently with LangGraph `Send`. It merges validated results by posting ID before deciding whether to fetch another page.
+4. Python computes metrics from the accepted sample. Pay comparability, search coverage, missing data, and partial outcomes are stored with the report.
+5. The browser and CLI reuse the saved report and evidence. The assistant selects only supported findings from the requested brief, so its answer can use the stored figures and caveats.
 
-Shared mode uses HTTPS sessions, scopes reads and writes to each account's runs, and persists both per-account and workspace provider allowances. Ownership, admission quota and the accepted action commit together. Production proxy validation, backup recovery and representative load checks remain rollout gates. [API and component notes](docs/frontend-migration.md) · [Shared workspace setup](docs/shared-workspace.md)
+Shared mode uses HTTPS sessions, scopes reads and writes to each account's runs, and persists both per-account and workspace provider allowances. Ownership, admission quota and the accepted action commit together. The fixture-only reviewer profile uses the same API and adds a Caddy HTTPS proxy and persistent volumes. [API and component notes](docs/frontend-migration.md) · [Shared workspace setup](docs/shared-workspace.md) · [Reviewer deployment](docs/reviewer-deployment.md)
 
 ### API overview
 
@@ -97,8 +105,9 @@ Open the [OpenAPI contract](http://127.0.0.1:8765/api/openapi.json) after starti
 | Operation | Routes |
 | --- | --- |
 | Session and capabilities | `GET /session`, `POST /session`, `POST /session/end`, `GET /settings` |
-| Start and follow a run | `POST /{source}/runs`, `GET /{source}/runs/{run_id}` |
-| Continue or stop a run | `POST /{source}/runs/{run_id}/resume`, `/cancel`, `/recover` |
+| Currency preference | `GET /settings/preferences`, `POST /settings/preferences` |
+| Start and follow a run | `POST /{source}/runs` with optional `review_search_plan`, `GET /{source}/runs/{run_id}` |
+| Continue or stop a run | `POST /{source}/runs/{run_id}/resume`, `/plan`, `/cancel`, `/recover` |
 | Find reports or paused runs | `GET /{source}/library` with optional `q`, `before` cursor and `view=briefs` or `view=needs_input` |
 | Read a brief or ask a question | `GET /{source}/runs/{run_id}/brief`, `POST /{source}/runs/{run_id}/questions` |
 | Compare two saved briefs | `GET /compare` with left and right sources and run IDs |
@@ -114,7 +123,8 @@ Browser mutations use JSON and the `X-Scout-Request: 1` header. The background r
 | UI, motion and visualization | Tailwind CSS, Radix UI, Recharts, Three.js, React Three Fiber, Drei, Motion, GSAP |
 | API and CLI | Python, FastAPI, Uvicorn, Pydantic, HTTPX |
 | Agent workflow | LangGraph, LangChain tool binding, OpenAI structured outputs |
-| Jobs and persistence | Adzuna API, synthetic job fixtures, SQLite for evidence, checkpoints and shared account data |
+| Jobs and persistence | Adzuna API, synthetic job fixtures, SQLite evidence and checkpoints, SQLite-backed LangGraph Store |
+| Reviewer hosting | Docker Compose, Caddy and one Uvicorn worker with persistent SQLite |
 | Build and testing | uv, npm, Ruff, pytest, ESLint, Vitest, Playwright, axe, GitHub Actions |
 
 The font setup fetches Satoshi from Indian Type Foundry. Geist and Geist Mono are installed from Fontsource. [Satoshi](https://www.fontshare.com/fonts/satoshi) · [Fontshare license](https://www.fontshare.com/licenses/itf-ffl)
@@ -149,8 +159,8 @@ MarketScout/
 │   ├── shared.py                 Accounts, sessions, ownership and daily allowances
 │   └── evaluate_questions.py     Saved-brief question evaluation
 ├── frontend/
-│   ├── src/pages/                Workspace, run, library and comparison routes
-│   ├── src/features/             Search, clarification, activity and report views
+│   ├── src/pages/                Workspace, run, library, comparison and settings routes
+│   ├── src/features/             Search, clarification, plan approval, activity and reports
 │   ├── src/components/three/     Opt-in 3D instrument
 │   ├── e2e/                     Browser workflows and visual checks
 │   └── scripts/                  Font setup and poster rendering
@@ -158,6 +168,7 @@ MarketScout/
 ├── benchmarks/                   Frozen synthetic assistant evaluation briefs and questions
 ├── samples/                      Two audited live briefs and their conversations
 ├── docs/                         Technical guides, quality checks and screenshots
+├── ops/                          Caddy profiles and fixture-only container deployment
 ├── .github/workflows/checks.yml  Locked tests, build and Chromium workflows
 ├── .env.example                  Server configuration template
 ├── pyproject.toml                Python package and tooling configuration
@@ -179,6 +190,8 @@ uv run --locked python -m scout.evaluate_questions
 ```
 
 The browser suite starts a loopback server using a separate fixture directory. Use the installed Chrome by default, or install Playwright Chromium and set `SCOUT_BROWSER_CHANNEL=bundled`. For Firefox or WebKit, install that engine and set `SCOUT_TEST_BROWSER`. Run `uv run --locked python -m scout.evaluate_questions --suite holdout --live` to exercise the configured OpenAI model on synthetic briefs.
+
+Run `uv run --locked python scripts/benchmark_batch_review.py` to compare the serial and parallel review paths with simulated model latency. [Recorded fixture measurements](benchmarks/parallel-review-fixture.json)
 
 ## Samples and project notes
 

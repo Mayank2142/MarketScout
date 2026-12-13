@@ -12,6 +12,7 @@ import Workspace from "./pages/Workspace";
 const RunPage = lazy(() => import("./pages/Run"));
 const LibraryPage = lazy(() => import("./pages/Library"));
 const ComparePage = lazy(() => import("./pages/Compare"));
+const SettingsPage = lazy(() => import("./pages/Settings"));
 const client = makeQueryClient();
 
 function Entry() {
@@ -32,6 +33,7 @@ export default function App() {
             <Route index element={<Entry />} />
             <Route path="library" element={<LibraryPage />} />
             <Route path="compare" element={<ComparePage />} />
+            <Route path="settings" element={<SettingsPage />} />
             <Route path="runs/:source/:id" element={<RunPage />} />
             <Route path="*" element={<MissingPage />} />
           </Route>

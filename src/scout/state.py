@@ -1,8 +1,9 @@
+from operator import add
 from typing import Annotated, Literal, TypedDict
 
 from pydantic import Field
 
-from .contracts import Contract, HiringRequest
+from .contracts import Contract, CurrencySource, HiringRequest, SearchPlan
 
 RunStatus = Literal[
     "running", "waiting_input", "needs_input", "cancelled", "ready_to_search",
@@ -25,6 +26,8 @@ class ResumeInput(Contract):
     interrupt_id: str = Field(min_length=1)
     answers: dict[str, str] = Field(default_factory=dict)
     cancel: bool = False
+    approved_plan: SearchPlan | None = None
+    revised_request: str | None = None
 
 
 class RunProgress(Contract):
@@ -43,6 +46,7 @@ class RunSnapshot(Contract):
     clarification_round: int = 0
     scope: HiringRequest | None = None
     pending_questions: list[Question] = Field(default_factory=list)
+    pending_plan: SearchPlan | None = None
     unresolved_questions: list[str] = Field(default_factory=list)
     interrupt_id: str | None = None
     as_of_utc: str | None = None
@@ -66,6 +70,8 @@ class ScoutState(TypedDict, total=False):
     run_id: str
     raw_request: str
     scope: dict | None
+    preferred_currency: str | None
+    currency_source: CurrencySource | None
     status: RunStatus
     stage: str
     clarification_round: int
@@ -73,6 +79,10 @@ class ScoutState(TypedDict, total=False):
     questions: list[dict[str, str]]
     resume_payload: dict | None
     exchanges: Annotated[list[AnsweredExchange], merge_exchanges]
+    scope_exchange_start: int
+    review_search_plan: bool
+    proposed_plan: dict | None
+    approved_plan: dict | None
     as_of_utc: str
     error_code: str | None
     search_round: int
@@ -90,3 +100,8 @@ class ScoutState(TypedDict, total=False):
     search_stop_reason: str | None
     search_incomplete: bool
     review_page_ids: list[str]
+    review_workers: int
+    review_groups: list[list[str]]
+    review_has_more: bool
+    review_accepted_before: int
+    review_results: Annotated[list[dict[str, dict]], add]

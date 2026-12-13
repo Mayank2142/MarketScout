@@ -12,15 +12,16 @@ from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import Field, StrictBool, StringConstraints
+from pydantic import Field, StrictBool, StringConstraints, field_validator
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .adzuna import CURRENCIES
 from .brief_questions import QuestionAnswer
 from .compare import Comparison, compare_briefs
-from .contracts import Contract, Finding, MarketBrief, PublishedBrief
+from .contracts import Contract, Finding, MarketBrief, PlanDecision, PublishedBrief
 from .evidence import InvalidSavedBrief, fingerprint
 from .library import LibraryPage, list_briefs, list_needs_input
 from .render import ReportUnavailable, finding_evidence, publish_brief, render_export
@@ -42,6 +43,7 @@ API = "/api/v1"
 _MUTATION_LIMIT = 65_536
 _INTERRUPT = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 _ANSWER = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+_PREFERENCE_CURRENCIES = sorted(set(CURRENCIES.values()))
 _ERROR_STATUS = {
     "run_not_found": 404,
     "brief_not_available": 404,
@@ -52,6 +54,7 @@ _ERROR_STATUS = {
     "run_configuration_changed": 409,
     "checkpoint_missing_with_provider_activity": 409,
     "invalid_answers": 422,
+    "invalid_search_plan": 422,
     "invalid_request": 422,
     "invalid_input": 422,
     "invalid_saved_brief": 500,
@@ -68,6 +71,7 @@ mimetypes.add_type("image/webp", ".webp")
 class StartRequest(Contract):
     run_id: UUID
     request: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    review_search_plan: StrictBool = False
 
 
 class AskBriefRequest(Contract):
@@ -85,12 +89,32 @@ class ResumeRequest(CancelRequest):
     )
 
 
+class PlanRequest(CancelRequest):
+    plan: PlanDecision
+
+
 class Accepted(Contract):
     run_id: str
 
 
 class SettingsView(Contract):
     live_configured: bool
+
+
+class PreferencesView(Contract):
+    preferred_currency: str | None
+    supported_currencies: list[str]
+
+
+class PreferenceRequest(Contract):
+    preferred_currency: str | None
+
+    @field_validator("preferred_currency")
+    @classmethod
+    def supported_currency(cls, currency: str | None) -> str | None:
+        if currency is not None and currency not in _PREFERENCE_CURRENCIES:
+            raise ValueError("Unsupported currency.")
+        return currency
 
 
 class SignInRequest(Contract):
@@ -315,6 +339,20 @@ def create_app(
         authenticated(http)
         return SettingsView(live_configured=live_allowed() and runtime(http).live_configured())
 
+    @app.get(API + "/settings/preferences")
+    def preferences(http: Request) -> PreferencesView:
+        _, user = authenticated(http)
+        return PreferencesView(
+            preferred_currency=runtime(http).preferred_currency(user),
+            supported_currencies=_PREFERENCE_CURRENCIES,
+        )
+
+    @app.post(API + "/settings/preferences")
+    def update_preferences(http: Request, body: PreferenceRequest) -> PreferencesView:
+        _, user = authenticated(http)
+        runtime(http).set_preferred_currency(user, body.preferred_currency)
+        return preferences(http)
+
     @app.get(API + "/{source}/library")
     def library(
         http: Request, source: Source,
@@ -351,7 +389,12 @@ def create_app(
                     evidence_exists=evidence_exists,
                 )
 
-        web.submit((source, run_id), RunAction("start", {"request": body.request}),
+        payload = {"request": body.request}
+        if body.review_search_plan:
+            payload["review_search_plan"] = True
+        if currency := web.preferred_currency(user):
+            payload["preferred_currency"] = currency
+        web.submit((source, run_id), RunAction("start", payload),
                    admit=admit if accounts is not None else None)
         return Accepted(run_id=run_id)
 
@@ -392,6 +435,15 @@ def create_app(
         ident = str(run_id)
         web.service(source)
         web.submit((source, ident), RunAction("resume", body.model_dump()))
+        return Accepted(run_id=ident)
+
+    @app.post(API + "/{source}/runs/{run_id}/plan", status_code=202)
+    def review_plan(http: Request, source: Source, run_id: UUID, body: PlanRequest) -> Accepted:
+        web = authorized_run(http, source, run_id)
+        check_provider_write(source)
+        ident = str(run_id)
+        web.service(source)
+        web.submit((source, ident), RunAction("resume", body.model_dump(mode="json")))
         return Accepted(run_id=ident)
 
     @app.post(API + "/{source}/runs/{run_id}/cancel", status_code=202)

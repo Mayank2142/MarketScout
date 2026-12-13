@@ -5,15 +5,17 @@ import sqlite3
 from collections import deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 
-from pydantic import Field
+from langgraph.store.sqlite import SqliteStore
+from pydantic import Field, TypeAdapter
 
 from .brief_questions import BriefAssistant
 from .config import Settings
-from .contracts import Contract
+from .contracts import Contract, PlanDecision
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
 from .run_journal import Admission, Operation, RunAction, RunJournal, RunKey, Source
 from .runtime import Runtime, open_runtime
@@ -22,6 +24,7 @@ from .state import RunProgress
 
 STORAGE_ERRORS = (OSError, sqlite3.DatabaseError, IncompatibleEvidenceSchema)
 _LOG = logging.getLogger(__name__)
+_PLAN_DECISION = TypeAdapter(PlanDecision)
 
 
 class Activity(Contract):
@@ -49,6 +52,12 @@ class WebRuntime:
     ):
         self.directory = directory
         self.journal = RunJournal(journal_path or directory / "web.db")
+        with ExitStack() as resources:
+            self._preferences = resources.enter_context(
+                SqliteStore.from_conn_string(str(self.journal.path)),
+            )
+            self._preferences.setup()
+            self._preference_resources = resources.pop_all()
         self._reserve_outbound = reserve_outbound
         self.assistant = BriefAssistant()
         self._runtimes: dict[Source, Runtime] = {}
@@ -57,6 +66,21 @@ class WebRuntime:
         self._jobs: dict[RunKey, Job] = {}
         self._jobs_lock = Lock()
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="scout")
+
+    @staticmethod
+    def _preference_namespace(account: str | None) -> tuple[str, ...]:
+        return ("preferences", "local") if account is None else ("preferences", "accounts", account)
+
+    def preferred_currency(self, account: str | None) -> str | None:
+        item = self._preferences.get(self._preference_namespace(account), "currency")
+        return item.value["code"] if item is not None else None
+
+    def set_preferred_currency(self, account: str | None, currency: str | None) -> None:
+        namespace = self._preference_namespace(account)
+        if currency is None:
+            self._preferences.delete(namespace, "currency")
+        else:
+            self._preferences.put(namespace, "currency", {"code": currency})
 
     def _directory(self, source: Source) -> Path:
         return self.directory / "search-fixtures" if source == "fixture" else self.directory
@@ -117,8 +141,16 @@ class WebRuntime:
             if pending is not None:
                 if action.operation == "recover":
                     action = pending
-                elif pending != action:
-                    raise ServiceError("saved_action_pending")
+                else:
+                    if pending.operation == action.operation == "start":
+                        # Retried admissions reuse the preference captured in the accepted action.
+                        args = dict(action.payload)
+                        args.pop("preferred_currency", None)
+                        if "preferred_currency" in pending.payload:
+                            args["preferred_currency"] = pending.payload["preferred_currency"]
+                        action = RunAction("start", args)
+                    if pending != action:
+                        raise ServiceError("saved_action_pending")
             for other_key, job in self._jobs.items():
                 if job.active and other_key[0] == key[0]:
                     if other_key == key and job.action == action:
@@ -150,7 +182,7 @@ class WebRuntime:
             service = self.service(source)
             action = job.action
             if action.operation == "start":
-                service.start(action.payload["request"], run_id=run_id, on_progress=progress)
+                service.start(**action.payload, run_id=run_id, on_progress=progress)
                 if replay:
                     service.recover(run_id, on_progress=progress)
             elif action.operation == "recover" or (
@@ -158,6 +190,11 @@ class WebRuntime:
             ):
                 # A consumed interrupt has a successor checkpoint. Replay from there.
                 service.recover(run_id, on_progress=progress)
+            elif action.operation == "resume" and "plan" in action.payload:
+                service.review_plan(
+                    run_id, action.payload["interrupt_id"],
+                    _PLAN_DECISION.validate_python(action.payload["plan"]), on_progress=progress,
+                )
             elif action.operation == "resume":
                 service.resume(
                     run_id, action.payload["interrupt_id"], action.payload["answers"],
@@ -190,3 +227,4 @@ class WebRuntime:
         self._executor.shutdown(wait=True)
         for runtime in self._runtimes.values():
             runtime.close()
+        self._preference_resources.close()

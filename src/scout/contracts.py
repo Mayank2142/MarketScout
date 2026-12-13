@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
 
 class Contract(BaseModel):
@@ -27,6 +27,66 @@ class SearchQuery(Contract):
     title: str
     location: str
     days: int = Field(ge=1, le=90)
+
+
+class SearchPlan(Contract):
+    scope: HiringRequest
+    target_ads: int = Field(gt=0)
+    rounds: list[list[SearchQuery]] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def initial_query_present(self):
+        if not self.rounds[0]:
+            raise ValueError("The search plan requires an initial query.")
+        return self
+
+    @property
+    def alternate_titles(self) -> set[str]:
+        return {query.title for queries in self.rounds for query in queries} - {self.scope.role}
+
+    @property
+    def initial_days(self) -> int:
+        return self.rounds[0][0].days
+
+
+class ApprovePlan(Contract):
+    action: Literal["approve"]
+    target_ads: int | None = Field(default=None, strict=True, gt=0)
+    alternate_titles: list[str] | None = None
+    allow_window_expansion: StrictBool = True
+
+    def apply(self, proposal: SearchPlan) -> SearchPlan:
+        target = self.target_ads if self.target_ads is not None else proposal.target_ads
+        titles = self.alternate_titles
+        if target > proposal.target_ads or (
+            titles is not None
+            and (len(titles) != len(set(titles)) or not set(titles) <= proposal.alternate_titles)
+        ):
+            raise ValueError("invalid_search_plan")
+        allowed = proposal.alternate_titles if titles is None else set(titles)
+        allowed.add(proposal.scope.role)
+        return SearchPlan(
+            scope=proposal.scope, target_ads=target,
+            rounds=[
+                [query for query in queries if query.title in allowed
+                 and (self.allow_window_expansion or query.days <= proposal.initial_days)]
+                for queries in proposal.rounds
+            ],
+        )
+
+
+class RevisePlanScope(Contract):
+    action: Literal["revise_scope"]
+    request: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
+PlanDecision = Annotated[ApprovePlan | RevisePlanScope, Field(discriminator="action")]
+CurrencySource = Literal["request", "preference"]
+
+
+class SearchPlanReview(Contract):
+    proposed: SearchPlan
+    approved: SearchPlan
 
 
 class ToolProposal(Contract):
@@ -176,6 +236,8 @@ class RunNotes(Contract):
     search_stop_reason: str | None = None
     source_attribution: AdzunaAttribution | None = None
     search_coverage: SearchCoverage | None = None
+    search_plan: SearchPlanReview | None = None
+    currency_source: CurrencySource | None = None
 
 
 class MarketBrief(Contract):

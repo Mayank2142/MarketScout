@@ -1,5 +1,5 @@
 import { z } from "zod/mini";
-import { countsSchema, runIdSchema, scopeSchema } from "../../lib/contracts";
+import { countsSchema, runIdSchema, scopeSchema, searchPlanSchema } from "../../lib/contracts";
 
 const snapshot = z.object({
   run_id: runIdSchema,
@@ -8,6 +8,7 @@ const snapshot = z.object({
   scope: z.nullable(scopeSchema),
   clarification_round: z.number(),
   pending_questions: z.array(z.object({ id: z.string(), text: z.string() })),
+  pending_plan: z.optional(z.nullable(searchPlanSchema)),
   unresolved_questions: z.array(z.string()),
   interrupt_id: z.nullable(z.string()),
   as_of_utc: z.nullable(z.string()),
@@ -36,3 +37,6 @@ export const runViewSchema = z.object({
 export type RunSnapshot = z.infer<typeof snapshot>;
 export type RunView = z.infer<typeof runViewSchema>;
 export type RunProgress = z.infer<typeof progress>;
+export type PlanDecision =
+  | { action: "approve"; target_ads: number; alternate_titles: string[]; allow_window_expansion: boolean }
+  | { action: "revise_scope"; request: string };

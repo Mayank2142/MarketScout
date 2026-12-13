@@ -172,6 +172,14 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
             lines.append(f"- {escape_markdown(coverage.shortfall)}")
         elif coverage.stop_label:
             lines.append(f"- **Search stop** {escape_markdown(coverage.stop_label)}")
+    if review := notes.search_plan:
+        for label, plan in (("Proposed search plan", review.proposed), ("Approved search plan", review.approved)):
+            titles = ", ".join(map(escape_markdown, [plan.scope.role, *sorted(plan.alternate_titles)]))
+            widest = max(query.days for queries in plan.rounds for query in queries)
+            lines.append(f"- **{label}** {plan.target_ads} relevant postings · up to {widest} days · {titles}")
+    if notes.currency_source and brief.scope.currency:
+        source = "saved preference" if notes.currency_source == "preference" else "request"
+        lines.append(f"- **Report currency** {escape_markdown(brief.scope.currency)} ({source})")
     windows = sorted({entry["query"]["days"] for entry in notes.searches})
     if windows:
         lines.append("- **Search windows** " + ", ".join(f"{days} days" for days in windows))

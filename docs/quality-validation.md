@@ -60,3 +60,9 @@ The Caddy pilot verified the HTTPS and backup-restore paths on loopback. Fifteen
 ## Local regression checks
 
 GitHub Actions runs Ruff, the Python suite, ESLint, Vitest, the production build and Chromium workflows from the lockfiles without provider credentials. Browser checks cover opening paused runs, recovery before the first checkpoint, comparison, sparse pay, evidence links and responsive layouts. The shared pilot uses a separate manual HTTPS and restore check. [Repository checks](https://github.com/Mayank2142/MarketScout/actions/workflows/checks.yml)
+
+## Parallel posting review
+
+The 201-posting regression test runs the same evidence with one and two review workers and checks identical findings, evidence IDs and call usage. Separate tests cover a failed parallel task after its sibling saved a receipt and concurrent reservations at the workspace call cap.
+
+Ten paired Denver fixture runs used four five-posting batches and simulated 150 ms per review call. Median time to brief fell from **2.37 s** to **1.70 s** and p95 fell from **2.98 s** to **2.10 s**. Both paths used four fixture review calls per run and produced identical findings. This measures the path with multiple ready batches on a local machine. [Benchmark results](../benchmarks/parallel-review-fixture.json) · [Reproduction script](../scripts/benchmark_batch_review.py)

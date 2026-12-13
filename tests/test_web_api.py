@@ -29,9 +29,9 @@ def client(path):
     return TestClient(create_app(path, path / "site"), base_url=HOST)
 
 
-def start(web, request, run_id=None):
+def start(web, request, run_id=None, **options):
     run_id = run_id or str(uuid4())
-    response = web.post(RUNS, json={"request": request, "run_id": run_id}, headers=HEADERS)
+    response = web.post(RUNS, json={"request": request, "run_id": run_id, **options}, headers=HEADERS)
     assert response.status_code == 202, response.text
     assert response.json() == {"run_id": run_id}
     return RUNS + "/" + run_id
@@ -52,6 +52,81 @@ def finished(web, path):
 def post(web, path, body):
     response = web.post(path, json=body, headers=HEADERS)
     assert response.status_code == 202, response.text
+
+
+def test_plan_pauses_after_clarification_and_applies_edited_limits_after_restart(tmp_path):
+    with client(tmp_path) as first:
+        path = start(first, AMBIGUOUS, review_search_plan=True)
+        clarify = finished(first, path)["run"]
+        assert clarify["pending_plan"] is None
+        assert clarify["progress_counts"]["jobs_calls"] == 0
+        answers = dict(zip((question["id"] for question in clarify["pending_questions"]),
+                           ("Data Analyst", "Austin, Texas"), strict=True))
+        post(first, path + "/resume", {"interrupt_id": clarify["interrupt_id"], "answers": answers})
+        pending = finished(first, path)["run"]
+        plan = pending["pending_plan"]
+        assert pending["run_id"] == clarify["run_id"]
+        assert pending["progress_counts"]["jobs_calls"] == 0
+        assert plan["scope"]["location"] == "Austin, Texas"
+        assert plan["target_ads"] == 50
+        assert max(query["days"] for group in plan["rounds"] for query in group) == 60
+        library = first.get("/api/v1/fixture/library?view=needs_input").json()["items"]
+        assert [item["run_id"] for item in library] == [pending["run_id"]]
+
+    with client(tmp_path) as second:
+        restored = finished(second, path)["run"]
+        assert restored["pending_plan"] == plan
+        assert restored["interrupt_id"] == pending["interrupt_id"]
+        approve = {"interrupt_id": restored["interrupt_id"], "plan": {
+            "action": "approve", "target_ads": 1, "alternate_titles": [],
+            "allow_window_expansion": False,
+        }}
+        post(second, path + "/plan", {**approve, "interrupt_id": clarify["interrupt_id"]})
+        assert finished(second, path)["activity"]["error_code"] == "stale_interrupt"
+        post(second, path + "/resume", {"interrupt_id": restored["interrupt_id"], "answers": answers})
+        assert finished(second, path)["activity"]["error_code"] == "wrong_interrupt_kind"
+        invalid = {**approve, "plan": {**approve["plan"], "alternate_titles": ["Unapproved title"]}}
+        post(second, path + "/plan", invalid)
+        refused = finished(second, path)
+        assert refused["activity"]["error_code"] == "invalid_search_plan"
+        assert refused["run"]["progress_counts"]["jobs_calls"] == 0
+
+        post(second, path + "/plan", approve)
+        completed = finished(second, path)["run"]
+        assert completed["run_id"] == pending["run_id"]
+        assert completed["brief_available"]
+        brief = second.get(path + "/export/json").json()
+        notes = brief["run_notes"]
+        approved = notes["search_plan"]["approved"]
+        assert notes["search_plan"]["proposed"] == plan
+        assert notes["search_coverage"]["target_ads"] == approved["target_ads"] == 1
+        assert [(query["title"], query["days"]) for group in approved["rounds"] for query in group] == [
+            ("Data Analyst", 30),
+        ]
+        assert "**Approved search plan** 1 relevant postings" in second.get(path + "/export/md").text
+        post(second, path + "/plan", approve)
+        duplicate = finished(second, path)
+        assert duplicate["activity"]["error_code"] == "stale_interrupt"
+        assert duplicate["run"]["progress_counts"]["jobs_calls"] == completed["progress_counts"]["jobs_calls"]
+
+
+def test_scope_edit_replaces_the_pending_plan_and_cancel_spends_no_jobs_calls(tmp_path):
+    with client(tmp_path) as web:
+        path = start(web, CLEAR, review_search_plan=True)
+        first = finished(web, path)["run"]
+        post(web, path + "/plan", {
+            "interrupt_id": first["interrupt_id"], "plan": {
+                "action": "revise_scope", "request": "Data Analyst, Denver, Colorado",
+            },
+        })
+        edited = finished(web, path)["run"]
+        assert edited["pending_plan"]["scope"]["location"] == "Denver, Colorado"
+        assert edited["interrupt_id"] != first["interrupt_id"]
+        assert edited["progress_counts"]["jobs_calls"] == 0
+        post(web, path + "/cancel", {"interrupt_id": edited["interrupt_id"]})
+        cancelled = finished(web, path)["run"]
+        assert cancelled["status"] == "cancelled"
+        assert cancelled["progress_counts"]["jobs_calls"] == 0
 
 
 def test_report_endpoints_use_saved_read_only_evidence(tmp_path):
@@ -303,6 +378,8 @@ def test_background_failure_can_recover_the_saved_checkpoint(tmp_path, monkeypat
 def test_accepted_start_is_recoverable_after_restart_before_the_first_checkpoint(tmp_path, monkeypatch):
     with client(tmp_path) as web:
         runtime = web.app.state.scout
+        preferences = "/api/v1/settings/preferences"
+        assert web.post(preferences, json={"preferred_currency": "GBP"}, headers=HEADERS).status_code == 200
 
         def cannot_dispatch(*_):
             raise RuntimeError("Worker exited before dispatch")
@@ -310,7 +387,11 @@ def test_accepted_start_is_recoverable_after_restart_before_the_first_checkpoint
         monkeypatch.setattr(runtime._executor, "submit", cannot_dispatch)
         path = start(web, CLEAR)
         key = "fixture", path.split("/")[-1]
-        assert runtime.journal.pending(key).payload == {"request": CLEAR}
+        action = {"request": CLEAR, "preferred_currency": "GBP"}
+        assert runtime.journal.pending(key).payload == action
+        assert web.post(preferences, json={"preferred_currency": "CAD"}, headers=HEADERS).status_code == 200
+        assert start(web, CLEAR, run_id=key[1]) == path
+        assert runtime.journal.pending(key).payload == action
         assert not runtime.store("fixture").has_run(key[1])
 
     with client(tmp_path) as web:
@@ -323,6 +404,8 @@ def test_accepted_start_is_recoverable_after_restart_before_the_first_checkpoint
         post(web, path + "/recover", {})
         view = finished(web, path)
         assert view["run"]["status"] == "complete"
+        assert view["run"]["scope"]["currency"] == "GBP"
+        assert web.get(preferences).json()["preferred_currency"] == "CAD"
         assert not view["activity"]["recoverable"]
         assert web.app.state.scout.journal.pending(key) is None
         assert web.get(path + "/brief").json()["run_notes"]["accepted_ads"] == 6

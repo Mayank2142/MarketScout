@@ -7,16 +7,17 @@ from typing import Literal
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
+from .adzuna import CURRENCIES
 from .analysis import AnalysisWorkflow
 from .config import Limits
-from .contracts import HiringRequest, Intake
+from .contracts import CurrencySource, HiringRequest, Intake
 from .evidence import EvidenceStore, fingerprint
 from .grounding import location_aliases, normalized
 from .market_scope import US_REGIONS
 from .models import ModelCallable, ModelError, ModelResult
 from .ports import ProviderError
 from .report import ReportWorkflow
-from .search import SearchAdapters, SearchWorkflow
+from .search import SearchAdapters, SearchWorkflow, propose_search
 from .state import ResumeInput, ScoutState
 
 IntakeAdapter = Callable[[dict], ModelResult]
@@ -29,6 +30,10 @@ _SCOPE_QUESTION = re.compile(
 )
 _GEOGRAPHY = re.compile(r"\b(?:city|location|region|country|state|jurisdiction)\b", re.IGNORECASE)
 _SCOPE_CHANGE = re.compile(r"\b(?:statewide|instead|broaden|widen|across (?:the|all of)|whole state)\b", re.IGNORECASE)
+_FIXTURE_CURRENCY = re.compile(
+    r"(?:^|,\s*|\b(?:report|pay|salary)\s+in\s+|\bcurrency\s*[:=]?\s*)([A-Z]{3})\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -77,7 +82,7 @@ def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState
     resolved = normalized(scope.location)
     if not named_state or (US_REGIONS.get(resolved) != named_state and resolved not in location_aliases(city)):
         return scope
-    for exchange in state.get("exchanges", []):
+    for exchange in state.get("exchanges", [])[state.get("scope_exchange_start", 0):]:
         questions = {question["id"]: question["text"] for question in exchange["questions"]}
         if any(_GEOGRAPHY.search(questions.get(ident, "")) or _SCOPE_CHANGE.search(answer)
                for ident, answer in exchange["answers"].items()):
@@ -98,6 +103,8 @@ def build_graph(
     analysis_adapter: ModelCallable | None = None,
     limits: Limits | None = None,
 ):
+    limits = limits or Limits()
+
     def call_intake(state: ScoutState, payload: dict) -> Intake:
         if not paid_intake:
             return Intake.model_validate(intake_adapter(payload).payload)
@@ -128,7 +135,7 @@ def build_graph(
     def intake(state: ScoutState) -> dict:
         payload = {
             "request": state["raw_request"],
-            "exchanges": state.get("exchanges", []),
+            "exchanges": state.get("exchanges", [])[state.get("scope_exchange_start", 0):],
             "supported_countries": sorted(countries),
         }
         try:
@@ -155,10 +162,20 @@ def build_graph(
         # A complete scope and unresolved questions cannot both authorize retrieval.
         if questions:
             scope = None
+        currency_source: CurrencySource | None = None
+        if scope is not None:
+            requested = (scope.currency or "").strip().upper()
+            if requested:
+                currency_source = "request"
+                scope = scope.model_copy(update={"currency": requested})
+            elif preferred := state.get("preferred_currency"):
+                currency_source = "preference"
+                scope = scope.model_copy(update={"currency": preferred})
         return {
             "status": "running",
             "stage": "intake",
             "scope": scope.model_dump(mode="json") if scope else None,
+            "currency_source": currency_source,
             "question_candidates": questions or ([] if scope else [
                 "Which role and location should the search cover?"
             ]),
@@ -168,7 +185,7 @@ def build_graph(
         if state.get("status") == "failed":
             return "end"
         if state.get("scope") is not None:
-            return "plan_search"
+            return "prepare_search_plan" if state.get("review_search_plan") else "plan_search"
         return "needs_input" if state.get("clarification_round", 0) >= MAX_CLARIFICATIONS else (
             "prepare_questions"
         )
@@ -208,6 +225,38 @@ def build_graph(
             "error_code": "scope_unresolved",
         }
 
+    def prepare_search_plan(state: ScoutState) -> dict:
+        proposal = propose_search(HiringRequest.model_validate(state["scope"]), limits.target)
+        return {
+            "proposed_plan": proposal.model_dump(mode="json"), "questions": [],
+            "status": "waiting_input", "stage": "prepare_search_plan",
+        }
+
+    def search_plan_interrupt(state: ScoutState) -> dict:
+        answer = interrupt({"kind": "search_plan", "plan": state["proposed_plan"]})
+        return {"resume_payload": answer, "stage": "search_plan_interrupt"}
+
+    def apply_search_plan(state: ScoutState) -> dict:
+        payload = ResumeInput.model_validate(state["resume_payload"])
+        if payload.cancel:
+            return {"status": "cancelled", "stage": "cancelled", "resume_payload": None}
+        if payload.revised_request is not None:
+            return {
+                "raw_request": payload.revised_request, "scope": None, "proposed_plan": None,
+                "scope_exchange_start": len(state.get("exchanges", [])), "clarification_round": 0,
+                "status": "running", "stage": "intake", "resume_payload": None,
+            }
+        assert payload.approved_plan is not None
+        return {
+            "approved_plan": payload.approved_plan.model_dump(mode="json"), "status": "running",
+            "stage": "apply_search_plan", "resume_payload": None,
+        }
+
+    def route_plan(state: ScoutState) -> str:
+        if state["status"] == "cancelled":
+            return "cancelled"
+        return "plan_search" if state.get("approved_plan") else "intake"
+
     def plan_search(state: ScoutState) -> dict:
         return {
             "status": "ready_to_search", "stage": "plan_search",
@@ -233,11 +282,14 @@ def build_graph(
     builder.add_node("clarify_interrupt", clarify_interrupt)
     builder.add_node("merge_answers", merge_answers)
     builder.add_node("needs_input", needs_input)
+    builder.add_node("prepare_search_plan", prepare_search_plan)
+    builder.add_node("search_plan_interrupt", search_plan_interrupt)
+    builder.add_node("apply_search_plan", apply_search_plan)
     builder.add_node("plan_search", plan_search)
     builder.add_edge(START, "intake")
     builder.add_conditional_edges("intake", route_intake, {
         "prepare_questions": "prepare_questions", "needs_input": "needs_input",
-        "plan_search": "plan_search", "end": END,
+        "prepare_search_plan": "prepare_search_plan", "plan_search": "plan_search", "end": END,
     })
     builder.add_edge("prepare_questions", "clarify_interrupt")
     builder.add_edge("clarify_interrupt", "merge_answers")
@@ -246,8 +298,12 @@ def build_graph(
         {"cancelled": END, "continue": "intake"},
     )
     builder.add_edge("needs_input", END)
+    builder.add_edge("prepare_search_plan", "search_plan_interrupt")
+    builder.add_edge("search_plan_interrupt", "apply_search_plan")
+    builder.add_conditional_edges("apply_search_plan", route_plan, {
+        "cancelled": END, "plan_search": "plan_search", "intake": "intake",
+    })
     if search_adapters is not None:
-        limits = limits or Limits()
         search = SearchWorkflow(
             store, search_adapters, limits, review_enabled=analysis_adapter is not None,
         )
@@ -264,10 +320,20 @@ def build_graph(
         if analysis_adapter is not None:
             review = AnalysisWorkflow(store, analysis_adapter, limits)
             report = ReportWorkflow(store, fixture=not paid_intake)
-            builder.add_node("review_postings", review.review)
+            builder.add_node("review_postings", review.prepare_wave)
+            builder.add_node("review_batch", review.review_batch)
+            builder.add_node("merge_review_batches", review.merge_wave)
             builder.add_node("advance_search", search.advance)
             builder.add_node("save_market_brief", report.compose)
-            builder.add_edge("review_postings", "advance_search")
+            builder.add_conditional_edges(
+                "review_postings", review.dispatch_wave, ["review_batch", "advance_search"],
+            )
+            builder.add_edge("review_batch", "merge_review_batches")
+            builder.add_conditional_edges(
+                "merge_review_batches",
+                lambda state: "review_postings" if state["review_has_more"] else "advance_search",
+                ["review_postings", "advance_search"],
+            )
             builder.add_edge("save_market_brief", END)
             transitions.update(review="review_postings", compose="save_market_brief")
             routed.append("advance_search")
@@ -316,6 +382,12 @@ def fixture_intake(payload: dict) -> ModelResult:
             scope = HiringRequest(role="Data Analyst", location="Denver, Colorado", country="us")
     elif "mechanical" in text and "austin" in text and "texas" in text:
         scope = HiringRequest(role="Mechanical Engineer", location="Austin, Texas", country="us")
+    if scope is not None:
+        for part in reversed(parts):
+            match = _FIXTURE_CURRENCY.search(part)
+            if match and (code := match[1].upper()) in CURRENCIES.values():
+                scope = scope.model_copy(update={"currency": code})
+                break
     questions = [] if scope else [
         "Which role or engineering discipline are you hiring for?",
         "Which city or region should the search cover?",

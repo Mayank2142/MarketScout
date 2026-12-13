@@ -220,13 +220,15 @@ class EvidenceStore:
                 )
             ]
 
-    def postings(self, run_id: str) -> list[tuple[Posting, str]]:
+    def postings(self, run_id: str, *, ids: set[str] | None = None) -> list[tuple[Posting, str]]:
+        selected = serialize(sorted(ids)) if ids is not None else None
         with self.connect() as db:
             return [
                 (Posting.model_validate_json(row[0]), row[1])
                 for row in db.execute(
-                    "SELECT posting_json,disposition FROM postings WHERE run_id=? ORDER BY rowid",
-                    (run_id,),
+                    "SELECT posting_json,disposition FROM postings WHERE run_id=? "
+                    "AND (? IS NULL OR posting_id IN (SELECT value FROM json_each(?))) ORDER BY rowid",
+                    (run_id, selected, selected),
                 )
             ]
 

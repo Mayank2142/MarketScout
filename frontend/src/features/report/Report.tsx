@@ -156,7 +156,7 @@ function BriefBody({ report, source }: { report: MarketBrief; source: Source }) 
         <Evidence source={source} id={report.run_id} findings={report.insights} selected={selected}
           onSelect={setSelected} selectRef={evidenceSelect} />
       </TabsContent>
-      <TabsContent value="notes"><RunNotes notes={report.run_notes} /></TabsContent>
+      <TabsContent value="notes"><RunNotes notes={report.run_notes} currency={report.scope.currency} /></TabsContent>
     </Tabs>
   </article>;
 }

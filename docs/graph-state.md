@@ -7,13 +7,17 @@
 | Field | Writer and purpose |
 | --- | --- |
 | `run_id` | The service sets the stable UUID at start and uses it as the checkpoint thread and evidence key. |
-| `raw_request` | The service records the submitted hiring request for intake and later clarification rounds. |
+| `raw_request` | The service records the submitted hiring request. A scope revision replaces the current text and starts intake again. |
 | `scope` | Intake stores the validated hiring request, including market, filters and any explicit currency or time window. A missing scope routes to clarification. |
 | `clarification_round` | The service initializes the counter. The merge node increments it after applying a clarification, up to two rounds. |
 | `question_candidates` | Intake stores the unresolved questions for the next pause or the final unresolved response. |
 | `questions` | The question node assigns IDs to the current questions. The pause exposes them to the browser and CLI. |
-| `resume_payload` | The interrupt node receives the validated answers or cancellation through `Command(resume=...)`. The merge node consumes it. |
+| `resume_payload` | The interrupt node receives validated clarification answers, a plan decision or cancellation through `Command(resume=...)`. The next node consumes it. |
 | `exchanges` | The merge node preserves answered questions by interrupt ID. Its reducer keeps retries from duplicating an exchange. |
+| `scope_exchange_start` | Scope revision starts a new slice of clarification answers while preserving the earlier exchanges for audit. |
+| `preferred_currency`, `currency_source` | The start action captures the saved preference. Intake applies it when no currency was requested and records the source. |
+| `review_search_plan` | The service pins whether the run requires plan review before fetching jobs. |
+| `proposed_plan`, `approved_plan` | The review nodes save the two plans. Retrieval uses the approved query sets and relevant-posting target. |
 
 ## Search and page review
 
@@ -30,6 +34,9 @@
 | `tool_repair_count` | The selector limits the number of repairs for invalid tool proposals in the current round. |
 | `tool_repair_feedback` | The selector supplies the validation feedback for the bounded repair. |
 | `review_page_ids` | Fetch sends just the committed posting IDs from the current page to the review node. |
+| `review_workers` | The service pins the maximum number of review tasks that can run concurrently. |
+| `review_groups`, `review_has_more` | The review planner stores the batch posting IDs for the current wave and whether another wave is needed. |
+| `review_accepted_before`, `review_results` | The baseline count and validated batch results let the merge commit dispositions in a fixed order and replay the same update after interruption. |
 | `fetched_rows` | The search stop records the raw number of provider rows seen. Reviewed and relevant counts come from the evidence store. |
 
 ## Routing and final result

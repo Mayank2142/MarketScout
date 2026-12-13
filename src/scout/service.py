@@ -10,7 +10,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
 from .config import Limits
-from .contracts import MarketBrief
+from .contracts import ApprovePlan, MarketBrief, PlanDecision, RevisePlanScope, SearchPlan
 from .evidence import EvidenceStore, fingerprint
 from .graph import IntakeAdapter, SearchBoundary, build_graph
 from .models import ModelCallable
@@ -42,13 +42,19 @@ class RunService:
         search_adapters: SearchAdapters | None = None,
         analysis_adapter: ModelCallable | None = None,
         reserve_outbound: Callable[[str], bool] | None = None,
+        review_workers: int = 2,
     ):
         if fetch_page is not None and search_adapters is not None:
             raise ValueError("Choose one search execution boundary.")
         if analysis_adapter is not None and search_adapters is None:
             raise ValueError("Analysis requires a jobs search execution boundary.")
         limits = limits or Limits()
-        self._recursion_limit = 48 + 4 * limits.pages + 4 * limits.jobs_calls
+        if review_workers not in (1, 2):
+            raise ValueError("Use one or two review workers.")
+        self._review_workers = review_workers
+        # A long description can force a separate review batch even with a high batch-size limit.
+        self._recursion_limit = 48 + (4 + 3 * limits.page_size) * limits.pages + 4 * limits.jobs_calls
+        self._can_review_plan = search_adapters is not None
         self.store = EvidenceStore(directory / "evidence.db", reserve_outbound=reserve_outbound)
         self._checkpoint = sqlite3.connect(
             directory / "checkpoints.db", timeout=5, check_same_thread=False,
@@ -112,6 +118,11 @@ class RunService:
         state = checkpoint.values
         pending = self._interrupts(checkpoint)
         active = pending[0] if pending else None
+        prompt = active.value if active else {}
+        plan = prompt.get("plan") if prompt.get("kind") == "search_plan" else None
+        stage = state["stage"]
+        if active:
+            stage = "search_plan_interrupt" if plan else "clarify_interrupt"
         counts = self.store.usage(run_id)
         if "fetched_rows" in state:
             counts["fetched_rows"] = state["fetched_rows"]
@@ -135,10 +146,11 @@ class RunService:
         snapshot = RunSnapshot(
             run_id=run_id,
             status="waiting_input" if active else state["status"],
-            stage="clarify_interrupt" if active else state["stage"],
+            stage=stage,
             clarification_round=state.get("clarification_round", 0),
             scope=state.get("scope"),
-            pending_questions=active.value["questions"] if active else [],
+            pending_questions=prompt.get("questions", []),
+            pending_plan=plan,
             unresolved_questions=(
                 state.get("question_candidates", []) if state["status"] == "needs_input" else []
             ),
@@ -199,11 +211,14 @@ class RunService:
 
     def start(
         self, request: str, *, run_id: str | None = None,
+        review_search_plan: bool = False, preferred_currency: str | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> RunSnapshot:
         request = request.strip()
         if not request or len(request) > 4000:
             raise ServiceError("invalid_request")
+        if review_search_plan and not self._can_review_plan:
+            raise ServiceError("search_plan_unavailable")
         try:
             run_id = str(UUID(run_id)) if run_id else str(uuid4())
         except ValueError:
@@ -213,10 +228,15 @@ class RunService:
             try:
                 manifest = self.store.manifest(run_id)
             except KeyError:
-                manifest = {**self._configuration, "request_fingerprint": fingerprint(request)}
+                manifest = {
+                    **self._configuration, "request_fingerprint": fingerprint(request),
+                    "review_search_plan": review_search_plan, "preferred_currency": preferred_currency,
+                    "review_workers": self._review_workers,
+                }
                 self.store.start(run_id, manifest)
             else:
-                if manifest.get("request_fingerprint") != fingerprint(request):
+                if (manifest.get("request_fingerprint") != fingerprint(request)
+                        or manifest.get("review_search_plan", False) != review_search_plan):
                     raise ServiceError("conflicting_request")
                 checkpoint = self._graph.get_state(config)
                 if checkpoint.values:
@@ -228,6 +248,9 @@ class RunService:
             return self._execute(run_id, {
                 "run_id": run_id, "raw_request": request, "status": "running", "stage": "intake",
                 "clarification_round": 0, "exchanges": [],
+                "review_search_plan": review_search_plan,
+                "preferred_currency": manifest.get("preferred_currency"),
+                "review_workers": manifest.get("review_workers", 1),
             }, config, on_progress)
 
     def inspect(self, run_id: str) -> RunSnapshot:
@@ -248,6 +271,14 @@ class RunService:
 
     def cancel(self, run_id: str, interrupt_id: str) -> RunSnapshot:
         return self._resume(run_id, interrupt_id, {}, cancel=True)
+
+    def review_plan(
+        self, run_id: str, interrupt_id: str, decision: PlanDecision, *,
+        on_progress: ProgressCallback | None = None,
+    ) -> RunSnapshot:
+        return self._resume(
+            run_id, interrupt_id, {}, cancel=False, decision=decision, on_progress=on_progress,
+        )
 
     def brief(self, run_id: str) -> MarketBrief:
         brief = self.store.brief(run_id)
@@ -281,7 +312,8 @@ class RunService:
 
     def _resume(
         self, run_id: str, interrupt_id: str, answers: dict[str, str], *,
-        cancel: bool, on_progress: ProgressCallback | None = None,
+        cancel: bool, decision: PlanDecision | None = None,
+        on_progress: ProgressCallback | None = None,
     ) -> RunSnapshot:
         config = self._thread(run_id)
         with self._exclusive():
@@ -292,15 +324,31 @@ class RunService:
             if len(active) != 1 or active[0].id != interrupt_id:
                 raise ServiceError("stale_interrupt")
             self._same_configuration(self.store.manifest(run_id))
-            if not cancel:
-                expected = {question["id"] for question in active[0].value["questions"]}
+            prompt = active[0].value
+            is_plan = prompt.get("kind") == "search_plan"
+            if not cancel and is_plan != (decision is not None):
+                raise ServiceError("wrong_interrupt_kind")
+            approved_plan = None
+            revised_request = None
+            if isinstance(decision, ApprovePlan):
+                try:
+                    approved_plan = decision.apply(SearchPlan.model_validate(prompt["plan"]))
+                except ValueError:
+                    raise ServiceError("invalid_search_plan") from None
+            elif isinstance(decision, RevisePlanScope):
+                revised_request = decision.request
+            elif not cancel:
+                expected = {question["id"] for question in prompt["questions"]}
                 if answers.keys() != expected or any(
                     not isinstance(text, str) or not text.strip() or len(text) > 1000
                     for text in answers.values()
                 ):
                     raise ServiceError("invalid_answers")
                 answers = {key: value.strip() for key, value in answers.items()}
-            payload = ResumeInput(interrupt_id=interrupt_id, answers=answers, cancel=cancel)
+            payload = ResumeInput(
+                interrupt_id=interrupt_id, answers=answers, cancel=cancel,
+                approved_plan=approved_plan, revised_request=revised_request,
+            )
             self._latest[run_id] = RunSnapshot(run_id=run_id, status="running", stage="resume")
             command = Command(resume={interrupt_id: payload.model_dump()})
             return self._execute(run_id, command, config, on_progress)

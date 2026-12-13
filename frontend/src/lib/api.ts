@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { ZodMiniType } from "zod/mini";
-import { acceptedSchema, errorSchema, settingsSchema, type Source } from "./contracts";
+import { acceptedSchema, errorSchema, preferencesSchema, settingsSchema, type Source } from "./contracts";
 
 const root = "/api/v1";
 
@@ -16,7 +16,7 @@ export class ApiError extends Error {
 }
 
 const messages: Record<string, string> = {
-  network: "The connection to Market Scout was lost. Check that the local server is running.",
+  network: "The connection to Market Scout was lost. Check your connection and try again.",
   timeout: "Market Scout took too long to reply. If you submitted a search, check its status before retrying.",
   unexpected_response: "Market Scout returned an unexpected response. Refresh and try again.",
   live_unavailable: "Live providers require server-side OpenAI and Adzuna credentials. You can still use the synthetic fixture.",
@@ -29,7 +29,9 @@ const messages: Record<string, string> = {
   invalid_input: "Check the request, run ID or clarification answers and try again.",
   invalid_request: "Enter a hiring request of up to 4,000 characters.",
   invalid_answers: "Answer each clarification question to resume.",
-  stale_interrupt: "This clarification has already changed. The current run has been reloaded.",
+  stale_interrupt: "This request for input has already changed. The current run has been reloaded.",
+  wrong_interrupt_kind: "Open the current run and respond using the form shown there.",
+  invalid_search_plan: "Choose titles from the proposed plan and keep the target within its limit.",
   run_in_progress: "Another action is running for this source. Wait for it to finish and try again.",
   saved_action_pending: "This run has an accepted action waiting to be recovered. Open the run and select Recover run.",
   run_configuration_changed: "Restore the provider and model settings used to start this run.",
@@ -108,6 +110,15 @@ export const settingsQuery = queryOptions({
   staleTime: 15_000,
 });
 
-export function startRun(source: Source, id: string, request: string) {
-  return scoutJson(`/${source}/runs`, acceptedSchema, { body: { run_id: id, request } });
+export const preferencesQuery = queryOptions({
+  queryKey: ["preferences"],
+  queryFn: ({ signal }) => scoutJson("/settings/preferences", preferencesSchema, { signal }),
+});
+
+export function saveCurrencyPreference(preferred_currency: string | null) {
+  return scoutJson("/settings/preferences", preferencesSchema, { body: { preferred_currency } });
+}
+
+export function startRun(source: Source, id: string, request: string, review_search_plan: boolean) {
+  return scoutJson(`/${source}/runs`, acceptedSchema, { body: { run_id: id, request, review_search_plan } });
 }

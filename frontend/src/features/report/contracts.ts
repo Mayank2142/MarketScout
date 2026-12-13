@@ -1,5 +1,5 @@
 import { z } from "zod/mini";
-import { countsSchema, runIdSchema, scopeSchema } from "../../lib/contracts";
+import { countsSchema, runIdSchema, scopeSchema, searchPlanSchema, searchQuerySchema } from "../../lib/contracts";
 
 const detail = z.record(z.string(), z.unknown());
 const confidence = z.enum(["High", "Medium", "Low"]);
@@ -10,7 +10,7 @@ const finding = z.object({
   unit: z.string(), window: z.string(), caveat: z.nullable(z.string()), formula_version: z.string(),
 });
 const searchReceipt = z.object({
-  query: z.object({ title: z.string(), location: z.string(), country: z.string(), days: z.number() }),
+  query: searchQuerySchema,
   page: z.number(), returned_rows: z.number(), provider_total: z.nullable(z.number()),
   invalid_rows: z.number(), duplicate_source_rows: z.number(), retrieved_utc: z.string(),
 });
@@ -53,6 +53,8 @@ export const marketBriefSchema = z.object({
     counts: countsSchema, limitations: z.array(z.string()), usage: countsSchema, fixture: z.boolean(),
     search_stop_reason: z.nullable(z.string()),
     search_coverage: z.optional(z.nullable(searchCoverage)),
+    search_plan: z.optional(z.nullable(z.object({ proposed: searchPlanSchema, approved: searchPlanSchema }))),
+    currency_source: z.optional(z.nullable(z.enum(["request", "preference"]))),
     source_attribution: z.optional(z.nullable(z.object({
       label: z.literal("The Adzuna API"), url: z.literal("https://www.adzuna.co.uk/"),
     }))),

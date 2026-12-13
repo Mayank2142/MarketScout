@@ -9,6 +9,7 @@ from .contracts import (
     PayBand,
     RunNotes,
     SearchCoverage,
+    SearchPlanReview,
 )
 from .evidence import EvidenceStore
 from .grounding import normalized, parse_date
@@ -40,7 +41,7 @@ def search_coverage(
 ) -> SearchCoverage:
     initial = scope.days or DEFAULT_SEARCH_WINDOW_DAYS
     queries = [entry["query"] for entry in notes.searches]
-    limit = manifest.get("limits", {}).get("target")
+    limit = notes.search_plan.approved.target_ads if notes.search_plan else manifest.get("limits", {}).get("target")
     target = limit if type(limit) is int and limit > 0 else None
     widest = max((query["days"] for query in queries), default=None)
     expansions = sum(number > 0 for number in rounds) if rounds is not None else None
@@ -158,6 +159,11 @@ class ReportWorkflow:
                     **market.counts,
                 },
                 limitations=limitations, usage=self.store.usage(run_id), fixture=self.fixture,
+                search_plan=(
+                    SearchPlanReview(proposed=state["proposed_plan"], approved=state["approved_plan"])
+                    if state.get("approved_plan") else None
+                ),
+                currency_source=state.get("currency_source"),
                 search_stop_reason=state.get("search_stop_reason"),
                 source_attribution=(
                     AdzunaAttribution() if provider == Adzuna.name and not self.fixture else None

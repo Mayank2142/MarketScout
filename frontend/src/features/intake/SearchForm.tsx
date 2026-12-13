@@ -9,7 +9,7 @@ import { Notice } from "../../components/ui/feedback";
 import { ApiError, errorMessage, runPath, settingsQuery, startRun } from "../../lib/api";
 import { sourceSchema, type Source } from "../../lib/contracts";
 
-type SearchFields = { request: string };
+type SearchFields = { request: string; reviewSearchPlan: boolean };
 type Draft = SearchFields & { id: string; source: Source };
 const requestSchema = z.string().check(z.trim(), z.minLength(1, "Enter a hiring request."), z.maxLength(4000, "Use 4,000 characters or fewer."));
 
@@ -28,10 +28,10 @@ export function SearchForm() {
   const {
     register, setValue, setFocus, setError, clearErrors, handleSubmit, formState: { errors },
   } = useForm<SearchFields>({
-    defaultValues: { request: "" },
+    defaultValues: { request: "", reviewSearchPlan: false },
   });
   const mutation = useMutation({
-    mutationFn: ({ source, id, request }: Draft) => startRun(source, id, request),
+    mutationFn: ({ source, id, request, reviewSearchPlan }: Draft) => startRun(source, id, request, reviewSearchPlan),
     onSuccess: ({ run_id }, { source }) => navigate(runPath(source, run_id)),
     onSettled: () => { submitting.current = false; },
   });
@@ -58,9 +58,10 @@ export function SearchForm() {
         return;
       }
       const previous = draft.current;
-      const active = previous?.source === source && previous.request === parsed.data
+      const active = previous?.source === source && previous.request === parsed.data &&
+        previous.reviewSearchPlan === values.reviewSearchPlan
         ? previous
-        : { id: crypto.randomUUID(), source, request: parsed.data };
+        : { id: crypto.randomUUID(), source, request: parsed.data, reviewSearchPlan: values.reviewSearchPlan };
       draft.current = active;
       submitting.current = true;
       mutation.mutate(active);
@@ -95,6 +96,10 @@ export function SearchForm() {
             setFocus("request");
           }}>{item.label}</button>)}
       </div>}
+      <label className="checkbox-row">
+        <input type="checkbox" disabled={mutation.isPending} {...register("reviewSearchPlan")} />
+        Review search plan before fetching jobs
+      </label>
       <div className="intake-actions">
         <fieldset className="sources" disabled={mutation.isPending}>
           <legend>Data source</legend>

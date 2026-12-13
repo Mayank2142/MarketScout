@@ -4,8 +4,8 @@ import type { RunView } from "./contracts";
 import { int, progressLabel } from "../../lib/presentation";
 
 const steps: { label: string; Icon: LucideIcon; stages: string[] }[] = [
-  { label: "Scope", Icon: ScanSearch, stages: ["intake", "prepare_questions", "clarify_interrupt", "waiting_input", "merge_answers", "resume"] },
-  { label: "Collect evidence", Icon: ListChecks, stages: ["plan_search", "prepare_search", "select_search", "fetch_page", "review_postings", "advance_search", "broaden_search"] },
+  { label: "Scope", Icon: ScanSearch, stages: ["intake", "prepare_questions", "clarify_interrupt", "waiting_input", "merge_answers", "resume", "prepare_search_plan", "search_plan_interrupt", "apply_search_plan"] },
+  { label: "Collect evidence", Icon: ListChecks, stages: ["plan_search", "prepare_search", "select_search", "fetch_page", "review_postings", "review_batch", "advance_search", "broaden_search"] },
   { label: "Build brief", Icon: FileText, stages: ["ready_for_analysis", "save_market_brief", "brief_saved"] },
 ];
 

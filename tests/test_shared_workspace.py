@@ -80,6 +80,65 @@ def test_shared_accounts_isolate_runs_and_disable_live_access_by_default(tmp_pat
         assert alice.get(own_path + "/brief").status_code == 401
 
 
+def test_preferences_survive_restart_are_isolated_and_pin_each_run(tmp_path):
+    accounts = Accounts(tmp_path / "shared" / "accounts.db")
+    key_a, key_b = (accounts.issue_key(user) for user in ("alice", "bob"))
+    config = SharedConfig(ORIGIN)
+    preferences = "/api/v1/settings/preferences"
+
+    def submit(client, request=REQUEST, **options):
+        run_id = str(uuid4())
+        assert client.post(RUNS, json={
+            "run_id": run_id, "request": request, **options,
+        }, headers=HEADERS).status_code == 202
+        return RUNS + "/" + run_id
+
+    def save(client, currency):
+        response = client.post(preferences, json={"preferred_currency": currency}, headers=HEADERS)
+        assert response.status_code == 200
+        assert response.json()["preferred_currency"] == currency
+
+    app = create_app(tmp_path, shared=config)
+    with TestClient(app, base_url=ORIGIN) as alice, closing(TestClient(app, base_url=ORIGIN)) as bob:
+        assert alice.get(preferences).status_code == 401
+        _login(alice, key_a)
+        _login(bob, key_b)
+        assert alice.post(preferences, json={"preferred_currency": "XXX"}, headers=HEADERS).status_code == 422
+        save(alice, "GBP")
+        assert bob.get(preferences).json()["preferred_currency"] is None
+        save(bob, "INR")
+        paused_path = submit(alice, review_search_plan=True)
+        paused = _wait(alice, paused_path)
+        assert paused["pending_plan"]["scope"]["currency"] == "GBP"
+        assert bob.post(paused_path + "/plan", json={
+            "interrupt_id": paused["interrupt_id"], "plan": {"action": "approve"},
+        }, headers=HEADERS).status_code == 404
+        save(alice, "CAD")
+
+    app = create_app(tmp_path, shared=config)
+    with TestClient(app, base_url=ORIGIN) as alice, closing(TestClient(app, base_url=ORIGIN)) as bob:
+        _login(alice, key_a)
+        _login(bob, key_b)
+        assert alice.get(preferences).json()["preferred_currency"] == "CAD"
+        assert bob.get(preferences).json()["preferred_currency"] == "INR"
+        assert alice.post(paused_path + "/plan", json={
+            "interrupt_id": paused["interrupt_id"], "plan": {"action": "approve"},
+        }, headers=HEADERS).status_code == 202
+        assert _wait(alice, paused_path)["scope"]["currency"] == "GBP"
+        before = alice.get(paused_path + "/brief").json()
+        assert before["run_notes"]["currency_source"] == "preference"
+        automatic_path = submit(alice, REQUEST + ", prefer GBP market experience")
+        assert _wait(alice, automatic_path)["scope"]["currency"] == "CAD"
+        explicit_path = submit(alice, REQUEST + ", USD")
+        assert _wait(alice, explicit_path)["scope"]["currency"] == "USD"
+        assert alice.get(explicit_path + "/brief").json()["run_notes"]["currency_source"] == "request"
+        assert alice.get(preferences).json()["preferred_currency"] == "CAD"
+        save(alice, None)
+        cleared_path = submit(alice)
+        assert _wait(alice, cleared_path)["scope"]["currency"] is None
+        assert alice.get(paused_path + "/brief").json() == before
+
+
 def test_shared_quota_and_session_revocation_survive_restart(tmp_path):
     accounts = Accounts(tmp_path / "shared" / "accounts.db")
     key = accounts.issue_key("operator")

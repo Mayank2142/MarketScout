@@ -2,6 +2,9 @@
 
 import json
 from dataclasses import dataclass
+from typing import TypedDict
+
+from langgraph.types import Overwrite, Send
 
 from .config import Limits
 from .contracts import Extraction, HiringRequest, Posting
@@ -18,6 +21,12 @@ _SNIPPET_CHARS = 850
 class ReviewItem:
     posting: Posting
     input_fields: dict
+
+
+class ReviewTask(TypedDict):
+    run_id: str
+    scope: dict
+    posting_ids: list[str]
 
 
 def _posting_input(posting: Posting, country: str) -> dict:
@@ -156,47 +165,82 @@ class AnalysisWorkflow:
         })
         return grounded
 
-    def review(self, state: ScoutState) -> dict:
+    def prepare_wave(self, state: ScoutState) -> dict:
         run_id = state["run_id"]
         scope = HiringRequest.model_validate(state["scope"])
         page_ids = set(state["review_page_ids"])
         pending = [
-            posting for posting, disposition in self.store.postings(run_id)
-            if disposition == "candidate" and posting.posting_id in page_ids
+            posting for posting, disposition in self.store.postings(run_id, ids=page_ids)
+            if disposition == "candidate"
         ]
         accepted = self.store.dispositions(run_id).get("accepted", 0)
         groups, oversized = review_batches(pending, scope, self.limits)
         self.store.exclude(run_id, [
             (posting_id, "analysis_incomplete", "review_input_budget") for posting_id in oversized
         ])
-        for items in groups:
-            if accepted >= self.limits.accepted:
-                self.store.exclude(run_id, [
-                    (item.posting.posting_id, "over_cap", "accepted_cap") for item in items
-                ])
-                continue
-            first = self._request(run_id, scope, items, repair=False)
-            missing = [item for item in items if item.posting.posting_id not in first]
-            if missing:
-                first.update(self._request(run_id, scope, missing, repair=True))
+        remaining = self.limits.accepted - accepted
+        if remaining <= 0:
+            self.store.exclude(run_id, [
+                (item.posting.posting_id, "over_cap", "accepted_cap")
+                for items in groups for item in items
+            ])
+            groups = []
+        wave = groups[:state.get("review_workers", 1)]
+        allowance = self.limits.model_calls - self.store.usage(run_id)["model_calls"]
+        # A wave needs room for each primary call and one repair per batch.
+        if len(wave) > 1 and (allowance < 2 * len(wave) or remaining < sum(map(len, wave))):
+            wave = wave[:1]
+        return {
+            "stage": "review_postings", "review_results": Overwrite([]),
+            "review_groups": [[item.posting.posting_id for item in items] for items in wave],
+            "review_has_more": len(groups) > len(wave),
+            "review_accepted_before": accepted,
+        }
 
-            pending_reason = (
-                "review_call_budget"
-                if self.store.usage(run_id)["model_calls"] >= self.limits.model_calls
-                else "review_missing_or_invalid"
-            )
-            updates = []
-            for item in items:
-                posting_id = item.posting.posting_id
-                record = first.get(posting_id)
-                if record is None:
-                    updates.append((posting_id, None, "analysis_incomplete", pending_reason))
-                elif not record.relevant:
-                    updates.append((posting_id, record, "excluded", "role_irrelevant"))
-                elif accepted < self.limits.accepted:
-                    updates.append((posting_id, record, "accepted", None))
-                    accepted += 1
-                else:
-                    updates.append((posting_id, record, "over_cap", "accepted_cap"))
-            self.store.save_analysis(run_id, updates)
+    @staticmethod
+    def dispatch_wave(state: ScoutState) -> list[Send] | str:
+        return [
+            Send("review_batch", {
+                "run_id": state["run_id"], "scope": state["scope"], "posting_ids": posting_ids,
+            }) for posting_ids in state["review_groups"]
+        ] or "advance_search"
+
+    def review_batch(self, task: ReviewTask) -> dict:
+        run_id = task["run_id"]
+        scope = HiringRequest.model_validate(task["scope"])
+        ids = set(task["posting_ids"])
+        by_id = {posting.posting_id: posting for posting, _ in self.store.postings(run_id, ids=ids)}
+        groups, oversized = review_batches([by_id[ident] for ident in task["posting_ids"]], scope, self.limits)
+        if oversized or len(groups) != 1:
+            raise RuntimeError("The saved review batch has a different layout.")
+        items = groups[0]
+        records = self._request(run_id, scope, items, repair=False)
+        missing = [item for item in items if item.posting.posting_id not in records]
+        if missing:
+            records.update(self._request(run_id, scope, missing, repair=True))
+        return {"review_results": [{key: record.model_dump(mode="json") for key, record in records.items()}]}
+
+    def merge_wave(self, state: ScoutState) -> dict:
+        run_id = state["run_id"]
+        accepted = state["review_accepted_before"]
+        by_id = {ident: Extraction.model_validate(raw)
+                 for batch in state["review_results"] for ident, raw in batch.items()}
+        pending_reason = (
+            "review_call_budget"
+            if self.store.usage(run_id)["model_calls"] >= self.limits.model_calls
+            else "review_missing_or_invalid"
+        )
+        updates = []
+        for posting_id in (ident for group in state["review_groups"] for ident in group):
+            record = by_id.get(posting_id)
+            if record is None:
+                updates.append((posting_id, None, "analysis_incomplete", pending_reason))
+            elif not record.relevant:
+                updates.append((posting_id, record, "excluded", "role_irrelevant"))
+            elif accepted < self.limits.accepted:
+                updates.append((posting_id, record, "accepted", None))
+                accepted += 1
+            else:
+                updates.append((posting_id, record, "over_cap", "accepted_cap"))
+        self.store.save_analysis(run_id, updates)
         return {"stage": "review_postings"}

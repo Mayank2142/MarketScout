@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from .adzuna import safe_source_url
 from .config import Limits
-from .contracts import HiringRequest, SearchQuery, ToolProposal
+from .contracts import HiringRequest, SearchPlan, SearchQuery, ToolProposal
 from .evidence import EvidenceStore, fingerprint
 from .grounding import exclude_reason, normalized, parse_date
 from .models import ModelError, ModelResult, search_jobs
@@ -50,6 +50,13 @@ def approved_queries(scope: HiringRequest, round_number: int) -> list[SearchQuer
     ]
 
 
+def propose_search(scope: HiringRequest, target_ads: int) -> SearchPlan:
+    return SearchPlan(
+        scope=scope, target_ads=target_ads,
+        rounds=[approved_queries(scope, number) for number in range(MAX_EXPANSIONS + 1)],
+    )
+
+
 class SearchWorkflow:
     def __init__(
         self, store: EvidenceStore, adapters: SearchAdapters, limits: Limits, *, review_enabled=False,
@@ -68,9 +75,11 @@ class SearchWorkflow:
         if scope.country not in self.adapters.provider.countries:
             return self._stop(state, "unsupported_country", failure=True)
         tried = set(state.get("searched_query_keys", []))
-        for round_number in range(first_round, MAX_EXPANSIONS + 1):
+        plan = SearchPlan.model_validate(state["approved_plan"]) if state.get("approved_plan") else None
+        end = len(plan.rounds) if plan else MAX_EXPANSIONS + 1
+        for round_number in range(first_round, end):
             eligible = [
-                query for query in approved_queries(scope, round_number)
+                query for query in (plan.rounds[round_number] if plan else approved_queries(scope, round_number))
                 if self._key(query, state["as_of_utc"]) not in tried
             ]
             if eligible:
@@ -281,7 +290,9 @@ class SearchWorkflow:
         observed = counts.get("accepted", 0)
         if not self.review_enabled:
             observed += counts.get("candidate", 0)
-        if observed >= self.limits.target:
+        plan = state.get("approved_plan")
+        target = plan["target_ads"] if plan else self.limits.target
+        if observed >= target:
             return self._stop(state, "accepted_target" if self.review_enabled else "candidate_target")
         ids = receipt["posting_ids"]
         prior_variant = [

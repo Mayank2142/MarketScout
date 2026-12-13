@@ -17,6 +17,53 @@ async function checkAccess(page: Page) {
     ({ id, nodes: nodes.map((node) => node.target) })))).toEqual([]);
 }
 
+test("saves currency, edits a checkpointed search plan, and shows the approved scope", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  try {
+    await page.getByRole("link", { name: "Settings" }).click();
+    const currency = page.getByLabel("Default report currency");
+    await currency.selectOption("CAD");
+    await page.getByRole("button", { name: "Save preference" }).click();
+    await expect(page.getByText("Preference saved.", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(currency).toHaveValue("CAD");
+    await checkAccess(page);
+
+    await page.getByRole("link", { name: "Market Scout home" }).click();
+    await page.getByRole("button", { name: /Data Analyst · Austin/ }).click();
+    await page.getByRole("checkbox", { name: "Review search plan before fetching jobs" }).check();
+    await page.getByRole("button", { name: "Start search" }).click();
+    const heading = page.getByRole("heading", { name: "Review search plan" });
+    await expect(heading).toBeVisible();
+    const path = new URL(page.url()).pathname;
+    const id = path.split("/").at(-1);
+    const waiting = await (await page.request.get("/api/v1/fixture/runs/" + id)).json();
+    expect(waiting.run.progress_counts.jobs_calls).toBe(0);
+    await page.reload();
+    await expect(heading).toBeVisible();
+    await expect(page.getByText("CAD", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 812 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+    await checkAccess(page);
+    await page.getByLabel("Relevant-posting target").fill("3");
+    await page.getByRole("checkbox", { name: "Allow the window to widen to 60 days" }).uncheck();
+    await page.getByRole("checkbox", { name: "Analytics Analyst", exact: true }).uncheck();
+    await page.getByRole("button", { name: "Approve and search" }).click();
+    await expect(page.getByRole("heading", { name: "Brief overview" })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(path);
+    await page.getByRole("tab", { name: "Run notes" }).click();
+    await expect(page.getByText("CAD (saved preference)")).toBeVisible();
+    await page.getByText("Search-plan approval", { exact: true }).click();
+    await expect(page.getByText(/3 relevant postings · up to 30 days/)).toBeVisible();
+  } finally {
+    await page.request.post("/api/v1/settings/preferences", {
+      headers: { "X-Scout-Request": "1", Origin: new URL(page.url()).origin },
+      data: { preferred_currency: null },
+    });
+  }
+});
+
 test("runs fixture search, inspects evidence, exports both formats, reopens the brief", async ({ page }) => {
   test.setTimeout(90_000);
   const id = await start(page, /Data Analyst · Austin/);

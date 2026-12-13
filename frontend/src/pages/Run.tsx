@@ -7,8 +7,9 @@ import { Button } from "../components/ui/button";
 import { Loading, Notice } from "../components/ui/feedback";
 import { Clarification } from "../features/run/Clarification";
 import { ActiveRun, RunActivity } from "../features/run/RunActivity";
+import { SearchPlanReview } from "../features/run/SearchPlanReview";
 import { runActions, runQuery } from "../features/run/api";
-import type { RunSnapshot } from "../features/run/contracts";
+import type { PlanDecision, RunSnapshot } from "../features/run/contracts";
 import { errorMessage } from "../lib/api";
 import { normalizeRunId, sourceSchema, type Source } from "../lib/contracts";
 import "@fontsource-variable/geist-mono/wght.css";
@@ -16,7 +17,8 @@ import "../styles/report.css";
 
 const Report = lazy(() => import("../features/report/Report"));
 type Action = { kind: "recover" } | { kind: "cancel"; interrupt: string } |
-  { kind: "resume"; interrupt: string; answers: Record<string, string> };
+  { kind: "resume"; interrupt: string; answers: Record<string, string> } |
+  { kind: "resume"; interrupt: string; plan: PlanDecision };
 
 function RunId({ id }: { id: string }) {
   const [message, setMessage] = useState("");
@@ -76,6 +78,7 @@ function RunDetail({ source, id }: { source: Source; id: string }) {
     mutationFn: (action: Action) => {
       if (action.kind === "recover") return runActions.recover(source, id);
       if (action.kind === "cancel") return runActions.cancel(source, id, action.interrupt);
+      if ("plan" in action) return runActions.reviewPlan(source, id, action.interrupt, action.plan);
       return runActions.resume(source, id, action.interrupt, action.answers);
     },
     onSuccess: (_, action) => {
@@ -142,10 +145,14 @@ function RunDetail({ source, id }: { source: Source; id: string }) {
     {isActive && view && <ActiveRun activity={view.activity} />}
     {recoverable && <Recovery accepted={Boolean(view?.activity.recoverable)} readOnly={Boolean(view?.read_only)}
       busy={busy} onRecover={() => act({ kind: "recover" })} />}
-    {!isActive && !recoverable && run?.status === "waiting_input" && interrupt && <Clarification key={interrupt}
-      run={run} busy={busy || Boolean(view?.read_only)}
-      onResume={(answers) => act({ kind: "resume", interrupt, answers })}
-      onCancel={() => act({ kind: "cancel", interrupt })} />}
+    {!isActive && !recoverable && run?.status === "waiting_input" && interrupt && (
+      run.pending_plan ? <SearchPlanReview key={interrupt} plan={run.pending_plan}
+        busy={busy || Boolean(view?.read_only)} onDecision={(plan) => act({ kind: "resume", interrupt, plan })}
+        onCancel={() => act({ kind: "cancel", interrupt })} />
+        : <Clarification key={interrupt} run={run} busy={busy || Boolean(view?.read_only)}
+          onResume={(answers) => act({ kind: "resume", interrupt, answers })}
+          onCancel={() => act({ kind: "cancel", interrupt })} />
+    )}
     {isReport && <Suspense fallback={<Loading label="Loading market brief…" />}><Report source={source} id={id} /></Suspense>}
     {!busy && run && !isReport && !recoverable && <Inactive run={run} />}
     {view && <RunActivity activity={view.activity} />}

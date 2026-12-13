@@ -43,7 +43,9 @@ Live mode is disabled by default. Confirm actual provider limits and terms befor
 
 ## Recover an accepted action
 
-The HTTP worker stores each accepted start, resume, cancel or recovery action in `accounts.db` alongside shared ownership and admission quotas. Open the run's URL after a restart and choose **Recover run**. An accepted start can be recovered even before its first graph checkpoint. Recovery reuses the same run ID and the saved provider receipts. Settling an action removes its payload from the pending journal. The **Needs input** library shows runs paused for clarification and scopes them to the signed-in account.
+The HTTP worker stores each accepted start, resume, cancel or recovery action in `accounts.db` alongside shared ownership and admission quotas. Open the run's URL after a restart and choose **Recover run**. An accepted start can be recovered even before its first graph checkpoint. Recovery reuses the same run ID and the saved provider receipts. Settling an action removes its payload from the pending journal. The **Needs input** library returns clarification and search-plan approval pauses for the signed-in account.
+
+**Settings** stores each account’s optional report currency in the SQLite-backed LangGraph Store in `accounts.db`. Admission captures the preference with the start action. Editing the preference affects future runs. The brief records whether its currency came from the request or the saved account preference.
 
 ## Operations
 

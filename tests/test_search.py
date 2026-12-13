@@ -6,7 +6,7 @@ import pytest
 
 from scout.adzuna import Adzuna
 from scout.config import Limits
-from scout.contracts import HiringRequest, Intake, Posting, ProviderPage, SearchQuery
+from scout.contracts import ApprovePlan, HiringRequest, Intake, Posting, ProviderPage, SearchQuery
 from scout.graph import fixture_intake
 from scout.models import ModelResult, search_jobs
 from scout.ports import ProviderError
@@ -147,6 +147,22 @@ def test_a_wider_window_can_admit_a_previously_outdated_ad(tmp_path):
         assert result.progress_counts["candidate_ads"] == 1
         assert service.store.postings(result.run_id)[0][1] == "candidate"
     assert provider.calls[-1][0].days == 60
+
+
+def test_reviewed_plan_limits_every_expansion(tmp_path):
+    provider = Provider(lambda *_: page())
+    with runs(tmp_path, provider) as service:
+        waiting = service.start(REQUEST, review_search_plan=True)
+        assert provider.calls == []
+        outcome = service.review_plan(waiting.run_id, waiting.interrupt_id, ApprovePlan(
+            action="approve", target_ads=3, alternate_titles=["Analytics Analyst"],
+            allow_window_expansion=False,
+        ))
+        assert outcome.search_stop_reason == "approved_scope_exhausted"
+    assert [(query.title, query.days, query.location, number) for query, number in provider.calls] == [
+        ("Data Analyst", 30, "Austin, Texas", 1),
+        ("Analytics Analyst", 30, "Austin, Texas", 1),
+    ]
 
 
 def test_repeated_page_stops_variant_and_does_not_establish_zero(tmp_path):

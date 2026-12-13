@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime, timedelta
+from threading import Event, Lock
 from uuid import uuid4
 
 import pytest
@@ -8,6 +9,7 @@ from scout import cli
 from scout.analysis import review_batches
 from scout.config import Limits, Settings
 from scout.contracts import HiringRequest, MarketBrief, Posting, ProviderPage
+from scout.evidence import EvidenceStore
 from scout.graph import fixture_intake
 from scout.grounding import parse_date
 from scout.metrics import analyse_market
@@ -16,6 +18,7 @@ from scout.ports import ProviderError
 from scout.render import escape_markdown, write_export
 from scout.search import SearchAdapters, fixture_select
 from scout.service import RunService, ServiceError
+from scout.shared import Accounts, SharedConfig
 
 REQUEST = "Data Analyst, Austin, Texas"
 SCOPE = HiringRequest(role="Data Analyst", location="Austin, Texas", country="us")
@@ -61,11 +64,11 @@ def accept_review(payload):
     ]})
 
 
-def run_service(tmp_path, provider, *, review=accept_review, limits=None):
+def run_service(tmp_path, provider, *, review=accept_review, limits=None, **options):
     return RunService(
         tmp_path, fixture_intake, countries=provider.countries, model_version="phase4-test",
         search_adapters=SearchAdapters(fixture_select, provider, pause=lambda _: None),
-        analysis_adapter=review, limits=limits,
+        analysis_adapter=review, limits=limits, **options,
     )
 
 
@@ -153,24 +156,87 @@ def test_201_postings_use_multiple_batches_and_match_canonical_calculation(tmp_p
         ]
         return page(*rows, total=201, exhausted=number >= 5)
 
-    provider = Jobs(handler)
+    reports = []
+    for workers in (1, 2):
+        calls.clear()
+        with run_service(
+            tmp_path / str(workers), Jobs(handler), review=review, review_workers=workers,
+            limits=Limits(target=201, pages_per_variant=5, batch_size=25),
+        ) as service:
+            snapshot = service.start(REQUEST)
+            report = MarketBrief.model_validate_json(service.export(snapshot.run_id, "json"))
+            assert report.run_notes.accepted_ads == 201
+            assert report.run_notes.analysed_ads == 201
+            assert report.run_notes.retrieved_pages == 5
+            evaluated = analyse_market(
+                report.scope, list(reversed(service.store.accepted(snapshot.run_id))),
+                at=parse_date(report.run_notes.as_of_utc), window_days=30, incomplete=False,
+            )
+            assert evaluated.findings == report.insights
+            assert evaluated.recommendations == report.recommendations
+            assert evaluated.outlook == service.brief(snapshot.run_id).hiring_outlook
+            assert report.hiring_outlook.qualification == f"{evaluated.outlook.confidence} confidence"
+            reports.append((report.insights, report.recommendations, report.run_notes.usage))
+        assert calls == [25] * 8 + [1]
+    assert reports[0] == reports[1]
+
+
+def test_parallel_review_recovers_one_failed_batch_without_repeating_the_other(tmp_path, monkeypatch):
+    calls = []
+    lock, committed = Lock(), Event()
+    finish_call = EvidenceStore.finish_call
+
+    def observe_receipt(store, run_id, key, outcome, receipt):
+        finish_call(store, run_id, key, outcome, receipt)
+        if [record["posting_id"] for record in receipt.get("records", [])] == ["b"]:
+            committed.set()
+
+    monkeypatch.setattr(EvidenceStore, "finish_call", observe_receipt)
+
+    def review(payload):
+        ident = payload["postings"][0]["posting_id"]
+        with lock:
+            calls.append(ident)
+            first = calls.count(ident) == 1
+        if ident == "a" and first:
+            assert committed.wait(5), "The two batches should overlap."
+            raise RuntimeError("test interruption")
+        return accept_review(payload)
+
+    provider = Jobs(lambda *_: page(ad("a"), ad("b")))
+    limits = Limits(target=2, batch_size=1)
+    run_id = str(uuid4())
+    with (run_service(tmp_path, provider, review=review, limits=limits) as service,
+          pytest.raises(RuntimeError, match="test interruption")):
+        service.start(REQUEST, run_id=run_id)
+    with run_service(tmp_path, provider, review=review, limits=limits) as restarted:
+        recovered = restarted.recover(run_id)
+        assert recovered.brief_available
+        assert restarted.brief(run_id).insights[0].posting_ids == ["a", "b"]
+    assert calls.count("a") == 2
+    assert calls.count("b") == 1
+    assert len(provider.calls) == 1
+
+
+def test_parallel_review_respects_workspace_call_cap(tmp_path):
+    config = SharedConfig("https://scout.test", model_calls_per_day=2)
+    accounts = Accounts(tmp_path / "accounts.db")
+    recorded = []
+
+    def review(payload):
+        recorded.append(payload["postings"][0]["posting_id"])
+        return accept_review(payload)
+
     with run_service(
-        tmp_path, provider, review=review, limits=Limits(target=201, pages_per_variant=5),
+        tmp_path / "run", Jobs(lambda *_: page(ad("a"), ad("b"))), review=review,
+        limits=Limits(target=2, batch_size=1),
+        reserve_outbound=lambda kind: accounts.reserve_provider_call(kind, config),
     ) as service:
-        snapshot = service.start(REQUEST)
-        report = MarketBrief.model_validate_json(service.export(snapshot.run_id, "json"))
-        assert report.run_notes.accepted_ads == 201
-        assert report.run_notes.analysed_ads == 201
-        assert report.run_notes.retrieved_pages == 5
-        evaluated = analyse_market(
-            report.scope, list(reversed(service.store.accepted(snapshot.run_id))),
-            at=parse_date(report.run_notes.as_of_utc), window_days=30, incomplete=False,
-        )
-        assert evaluated.findings == report.insights
-        assert evaluated.recommendations == report.recommendations
-        assert evaluated.outlook == service.brief(snapshot.run_id).hiring_outlook
-        assert report.hiring_outlook.qualification == f"{evaluated.outlook.confidence} confidence"
-    assert calls == [50, 50, 50, 50, 1]
+        result = service.start(REQUEST)
+        assert result.status == "partial"
+        assert service.store.usage(result.run_id)["model_calls"] == 2
+        assert service.brief(result.run_id).run_notes.accepted_ads == 1
+        assert len(recorded) == 1
 
 
 def test_review_batch_respects_payload_allowance():

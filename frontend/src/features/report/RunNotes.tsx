@@ -1,9 +1,16 @@
 import { ChevronDown } from "lucide-react";
+import type { SearchPlan } from "../../lib/contracts";
 import type { MarketBrief } from "./contracts";
 
 const label = (value: string) => value.replaceAll("_", " ");
 
-export function RunNotes({ notes }: { notes: MarketBrief["run_notes"] }) {
+function PlanSummary({ plan }: { plan: SearchPlan }) {
+  const queries = plan.rounds.flat();
+  const titles = [...new Set(queries.map((query) => query.title))];
+  return <>{plan.target_ads} relevant postings · up to {Math.max(...queries.map((query) => query.days))} days · {titles.join(", ")}</>;
+}
+
+export function RunNotes({ notes, currency }: { notes: MarketBrief["run_notes"]; currency: string | null }) {
   const coverage = notes.search_coverage;
   const outcome = coverage?.shortfall ?? coverage?.stop_label ?? (notes.search_stop_reason && label(notes.search_stop_reason));
   return <div className="notes-layout">
@@ -24,10 +31,20 @@ export function RunNotes({ notes }: { notes: MarketBrief["run_notes"] }) {
           </div>}
         </>}
         {outcome && <div><dt>Search outcome</dt><dd>{outcome}</dd></div>}
+        {notes.currency_source && currency && <div><dt>Report currency</dt>
+          <dd>{currency} ({notes.currency_source === "preference" ? "saved preference" : "request"})</dd>
+        </div>}
       </dl>
       <ul className="limitations">{notes.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
     </section>
     <div className="notes-details">
+      {notes.search_plan && <details className="note-detail">
+        <summary>Search-plan approval <ChevronDown size={15} aria-hidden="true" /></summary>
+        <dl className="definition-list">
+          <div><dt>Proposed</dt><dd><PlanSummary plan={notes.search_plan.proposed} /></dd></div>
+          <div><dt>Approved</dt><dd><PlanSummary plan={notes.search_plan.approved} /></dd></div>
+        </dl>
+      </details>}
       {notes.exchanges.length > 0 && <section>
         <h3>Clarification</h3>
         {notes.exchanges.map((item) => <dl className="exchanges" key={item.interrupt_id}>

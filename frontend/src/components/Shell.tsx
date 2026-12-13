@@ -1,6 +1,6 @@
 import { Link, matchPath, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import { useEffect, useRef } from "react";
-import { Compass, LibraryBig } from "lucide-react";
+import { Compass, LibraryBig, Settings } from "lucide-react";
 import { sourceSchema } from "../lib/contracts";
 import { OpenRun } from "./OpenRun";
 import { SessionControls } from "./SessionGate";
@@ -37,6 +37,10 @@ export function Shell() {
             <LibraryBig size={17} aria-hidden="true" /><span>Saved briefs</span>
           </Link>
           <OpenRun source={selected} />
+          <Link className="icon-button settings-link" to="/settings" aria-label="Settings"
+            aria-current={pathname === "/settings" ? "page" : undefined}>
+            <Settings size={18} aria-hidden="true" />
+          </Link>
           <SessionControls />
         </nav>
       </div>
