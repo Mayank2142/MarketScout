@@ -336,5 +336,8 @@ textarea.control { resize: vertical; min-height: 72px; line-height: 1.45; }
   .brand > span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
+  /* Switch immediately, even while a slow GPU is finishing its last frame. */
+  .instrument[data-interactive="true"] .instrument-poster { opacity: 1; }
+  .instrument-canvas, .instrument-controls { display: none; }
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
 }

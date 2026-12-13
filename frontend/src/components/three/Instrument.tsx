@@ -48,22 +48,26 @@ export function Instrument({ onLayer }: { onLayer?: (layer: InstrumentLayer) => 
 
   useEffect(() => {
     if (!stage.current) return;
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 760px), (pointer: coarse)");
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const compact = window.matchMedia("(max-width: 760px), (pointer: coarse)");
     let intersecting = false;
     const sync = () => setVisible(intersecting && document.visibilityState === "visible");
     const observer = new IntersectionObserver(([entry]) => { intersecting = entry.isIntersecting; sync(); });
     observer.observe(stage.current);
     const preferences = () => {
-      setPermitted(!motion.matches);
-      if (motion.matches) reset();
+      const blocked = motion.matches || compact.matches;
+      setPermitted(!blocked);
+      if (blocked) reset();
     };
     preferences();
     motion.addEventListener("change", preferences);
+    compact.addEventListener("change", preferences);
     document.addEventListener("visibilitychange", sync);
     return () => {
       observer.disconnect();
       document.removeEventListener("visibilitychange", sync);
       motion.removeEventListener("change", preferences);
+      compact.removeEventListener("change", preferences);
     };
   }, [reset]);
 

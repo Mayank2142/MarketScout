@@ -43,7 +43,8 @@ test("project example, draft protection and India shortlist work without live pr
     await page.locator(".instrument-layer").filter({ hasText: "Skills" }).click();
     await expect(page.getByLabel("Finding to inspect")).toHaveValue(/requested_skill/);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(page.locator(".instrument canvas")).toHaveCount(0);
+    await expect(page.locator(".instrument-poster")).toHaveCSS("opacity", "1");
+    await expect(page.locator(".instrument canvas")).toHaveCount(0, { timeout: 30_000 });
   }
   await page.getByRole("link", { name: "Market Scout home" }).click();
   await expect(field).toHaveValue(draft);
