@@ -289,6 +289,8 @@ def render_markdown(saved: MarketBrief, *, manifest: dict | None = None) -> str:
             f"{escape_markdown(name)} ({escape_markdown(origin)})"
             for name, origin in sorted(notes.filter_sources.items())
         ))
+    for name, reason in sorted(notes.filter_adjustments.items()):
+        lines.append(f"- **{escape_markdown(name.replace('_', ' ').title())} check** {escape_markdown(reason)}")
     for name, span in sorted(notes.filter_evidence.items()):
         lines.append(f"- **{escape_markdown(name.replace('_', ' ').title())} wording** “{escape_markdown(span)}”")
     if notes.currency_source and brief.scope.currency:
@@ -353,6 +355,7 @@ def finding_evidence(store: EvidenceStore, run_id: str, finding_id: str, *, sour
             reason = "different_currency" if currency and currency != pay.currency else "outside_saved_cohort"
         row["pay"] = {
             "disclosed": pay.disclosed, "currency": pay.currency, "annual_midpoint": pay.annual,
+            "weekly_hours": pay.weekly_hours, "paid_weeks": pay.paid_weeks,
             "source": pay.source, "assumed_full_time_hours": 2080 if pay.assumed_hours else None,
             "exclusion_reason": None if comparable else reason, "period": pay.period,
             "comparable": comparable, "components": compensation_mentions(posting.description),

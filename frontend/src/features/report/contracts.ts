@@ -56,6 +56,8 @@ export const marketBriefSchema = z.object({
       run_id: z.string(), number: z.number(), parent: z.number(), verified_utc: z.string(), rules_version: z.string(),
     })),
     filter_sources: z.optional(z.record(z.string(), z.string())),
+    constraint_status: z.optional(z.record(z.string(), z.string())),
+    filter_adjustments: z.optional(z.record(z.string(), z.string())),
     filter_evidence: z.optional(z.record(z.string(), z.string())),
     archive_notice: z.nullish(z.string()),
     versions: z.optional(z.object({
@@ -96,6 +98,7 @@ const posting = z.object({
     period: z.nullable(z.string()), comparable: z.boolean(), components: z.array(z.string()), quote: z.nullable(z.string()),
     disclosed: z.boolean(), currency: z.nullable(z.string()), annual_midpoint: z.nullable(z.number()),
     source: z.nullable(z.string()), assumed_full_time_hours: z.nullable(z.number()),
+    weekly_hours: z.optional(z.nullable(z.number())), paid_weeks: z.optional(z.nullable(z.number())),
     exclusion_reason: z.nullable(z.string()),
   })),
   verified_skills: z.nullable(z.array(z.object({

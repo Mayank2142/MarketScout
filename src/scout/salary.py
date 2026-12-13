@@ -80,12 +80,12 @@ _CUE = re.compile(
 _LOWER = re.compile(r"\b(?:min(?:imum)?|floor|starts? at|starting|from|at least|over)\b")
 _UPPER = re.compile(r"\b(?:max(?:imum)?|ceiling|up to|at most|under)\b")
 _BOUND_TAIL = re.compile(
-    r"^\s*(?:,\s*)?(?:(?P<lower>and (?:up|above)|or (?:more|higher|above)|minimum|"
-    r"and upwards?)|(?P<upper>and (?:down|below)|or (?:less|lower|below)|maximum))\b"
+    r"^\s*(?:,\s*)?(?:\(\s*)?(?:(?P<lower>starting(?: rate| salary)?|min|and (?:up|above)|or (?:more|higher|above)|minimum|"
+    r"and upwards?)|(?P<upper>and (?:down|below)|or (?:less|lower|below)|max(?:imum)?))\b(?:\s*\))?"
     r"|^\s*(?P<open>\+)(?=\s*(?:[.,;!?]|$))"
 )
 _ALTERNATIVE = re.compile(
-    rf"(?:\b(?:or|and|versus|vs\.?|to|alternatively)\b|[/(-]|[,;]\s*(?={_CURRENCY}))\s*"
+    rf"(?:\b(?:or|and|versus|vs\.?|to|alternatively)\b|[+/(-]|[,;]\s*(?={_CURRENCY}))\s*"
     rf"(?:(?:up to|from|at least)\s+)?(?:{_CURRENCY}\s*)?{_AMOUNT}"
     rf"(?:\s*{_MAGNITUDE})?(?:\s*{_PERIOD})?\b"
 )
@@ -114,6 +114,7 @@ _VARIABLE_HOURS = re.compile(
     rf"|{_WEEK_UNIT}\s*(?:\+|(?:min(?:imum)?|max(?:imum)?|or more|or less|on average)\b)"
     r"|(?:per week|/wk|weekly)\s*(?:\+|(?:minimum|maximum|or more|or less|on average)\b)"
     r"|(?:per week|/wk|weekly)\s*,?\s+(?:(?:and|or|but|sometimes) )?\d+\s+(?:in|during|on)\b"
+    r"|(?:week|wk|weekly)\s*,?\s+(?:but |or )?(?:up to|at least|sometimes|maximum|minimum)\s+\d+"
     r"|\b(?:variable|varying|irregular|fluctuating) (?:weekly )?hours\b"
     r"|\b(?:hours|schedule)\s+(?:(?:may|will|can)\s+)?(?:vary|varies|fluctuate|changes?)\b"
 )
@@ -123,6 +124,41 @@ _SCHEDULE_HINT = re.compile(
     r"|\b(?:hours?|hrs?|schedule)\s*(?:[:=]|per week|/wk|are\b|of work)"
     r"|\b(?:hours|hrs)\s+(?:a |each |every )?(?:week|day)\b|\b\d+\s+(?:per |days? a )week\b"
 )
+
+
+_PAID_WEEKS = re.compile(
+    r"\b(\d{1,3})\s*(?:paid |working )?(?:weeks?|wks?)\s*"
+    r"(?:(?:per |a |each |every |/\s*)(?:year|yr)|annually|yearly|of (?:paid )?work per year)\b"
+)
+_LIMITED_SCHEDULE = re.compile(
+    r"\b(?:seasonal|temporary assignment|limited term|term[ -]time|school year|summer only|unpaid (?:break|leave)|"
+    r"(?:\d+|few|several)[ -](?:weeks?|months?|wks?)\b|(?:weeks?|months?) (?:per|a|each) year)\b"
+)
+_INCLUSIVE = re.compile(
+    r"^\s*[,(:-]?\s*(?:includ(?:es?|ing)|inclusive(?: of)?|with(?:in)? (?:a |an )?"
+    r"(?:bonus|commission|tips|equity) included|of which|all[ -]in|total package)\b"
+)
+
+
+def _paid_weeks(text: str) -> tuple[int | None, str | None]:
+    """An explicitly limited schedule must never silently become a 52-week job."""
+    text = re.sub(r"\b\d+ weeks? (?:of )?(?:paid )?(?:vacation|pto|holiday|annual leave)\b", "", text)
+    matches = list(_PAID_WEEKS.finditer(text))
+    values = {int(m[1]) for m in matches}
+    for m in matches:
+        if re.search(r"(?:[.\d-]|-\s*|up to |at least |about |approx(?:imately)? |\bto |\bor |unpaid )$",
+                     text[:m.start()]) or re.match(r"\s*(?:maximum|minimum|or \d+)", text[m.end():]):
+            return None, "variable_paid_weeks"
+    if len(values) > 1:
+        return None, "conflicting_paid_weeks"
+    if values:
+        weeks = values.pop()
+        if 1 <= weeks <= 52 and not re.search(r"\d+[- ](?:weeks?|months?)\b", _PAID_WEEKS.sub("", text)):
+            return weeks, None
+        return None, "unverified_paid_weeks"
+    if _LIMITED_SCHEDULE.search(text):
+        return None, "unverified_paid_weeks"
+    return None, None
 
 
 def _weekly_hours(text: str) -> tuple[float | None, str | None]:
@@ -179,6 +215,8 @@ class PayObservation:
     annual: float | None = None
     reason: str | None = None
     assumed_hours: bool = False
+    weekly_hours: float | None = None
+    paid_weeks: int | None = None
     source: str | None = None
     period: str | None = None
 
@@ -355,14 +393,21 @@ def _annual_bounds(
         return None, "part_time", False
     factor = 12.0 if evidence.period == "monthly" else 1.0
     assumed = False
+    weeks, issue = _paid_weeks(text)
+    if evidence.period in {"monthly", "hourly"} and issue:
+        return None, issue, False
+    if evidence.period == "monthly" and weeks is not None and weeks != 52:
+        return None, "unverified_paid_weeks", False
     if evidence.period == "hourly":
         if not (_FULL_TIME.search(contract) or _FULL_TIME.search(text)):
             return None, "hourly_schedule_unverified", False
         hours, problem = _weekly_hours(text)
         if problem:
             return None, problem, False
+        if weeks is not None and hours is None:
+            return None, "unverified_weekly_hours", False
         assumed = hours is None
-        factor = 2080.0 if assumed else hours * 52
+        factor = 2080.0 if hours is None else hours * (weeks or 52)
     low = evidence.low * factor
     high = evidence.high * factor
     if not (math.isfinite(low) and math.isfinite(high)):
@@ -373,6 +418,9 @@ def _annual_bounds(
 def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayObservation:
     sources: list[PayEvidence] = []
     claims, conflict = _claims(posting.description, country)
+    text = normalized(posting.description)
+    if any(_INCLUSIVE.match(text[text.index(quote) + len(quote):]) for quote in claims.values()):
+        return PayObservation(True, reason="inclusive_package", source="text")
     if conflict:
         return PayObservation(True, reason="conflicting_pay_claims", source="text")
     if claims:
@@ -392,7 +440,7 @@ def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayOb
 
     evaluated = [(item, *_annual_bounds(item, posting)) for item in sources]
     for item, _, failure, _ in evaluated:
-        if failure and (failure.endswith("_weekly_hours") or item.source == "text" and failure == "one_sided"):
+        if failure and (failure.endswith(("_weekly_hours", "_paid_weeks")) or item.source == "text" and failure == "one_sided"):
             # Structured amounts cannot resolve missing endpoints or schedule uncertainty.
             return PayObservation(True, item.currency, reason=failure, source=item.source, period=item.period)
     comparable = [entry for entry in evaluated if entry[1] is not None]
@@ -410,6 +458,8 @@ def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayOb
         assert bounds is not None
         return PayObservation(
             True, item.currency, bounds[0] / 2 + bounds[1] / 2,
+            weekly_hours=_weekly_hours(text)[0] if item.period == "hourly" else None,
+            paid_weeks=(_paid_weeks(text)[0] or 52) if item.period == "hourly" and not assumed else None,
             assumed_hours=assumed, source=item.source, period=item.period,
         )
     item, _, reason, _ = evaluated[0]

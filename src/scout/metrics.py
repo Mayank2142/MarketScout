@@ -20,7 +20,7 @@ from .contracts import (
 from .grounding import contains, ground, normalized, parse_date
 from .salary import MIN_PAY_OBSERVATIONS, PayObservation, observe_pay
 
-_PAY_VERSION = "base-pay-v6"
+_PAY_VERSION = "base-pay-v7"
 
 _FORMULA_VERSION = "v1"
 _UNKNOWN_EMPLOYERS = {"unknown", "confidential", "undisclosed", "not provided", "n/a", "na"}
@@ -214,6 +214,10 @@ def _pay_findings(
     if uncertain:
         notes.append(f"Excluded {uncertain} hourly disclosures from annual comparison because weekly hours "
                      "were variable, conflicting or unverified.")
+    if any((o.reason or "").endswith("_paid_weeks") for o in observations.values()):
+        notes.append("Limited or uncertain paid weeks prevented annualization of some disclosed rates.")
+    if any(o.reason == "inclusive_package" for o in observations.values()):
+        notes.append("Inclusive compensation packages were withheld because base pay could not be isolated.")
     if counts["assumed_full_time_hours_ads"]:
         notes.append("Full-time hourly pay was annualized using 2,080 hours where weekly hours were unspecified.")
     if outliers:
@@ -273,7 +277,7 @@ def _requested_skills(
             f"{name} was requested in {count} of {text_ads} available snippets "
             f"({required[name]} required, {count - required[name]} preferred).",
             ids, text_ads, count, "postings", window, _ratio(text_ads, len(rows)), ceiling,
-            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v5",
+            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v6",
         ))
     return ranked, findings
 

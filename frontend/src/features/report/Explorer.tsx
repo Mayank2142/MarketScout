@@ -98,7 +98,8 @@ export function PayCell({ row }: { row: EvidencePosting }) {
     <span className="table-detail">Original period · {pay.period ?? "unverified"}
       {pay.period === "monthly" && pay.annual_midpoint !== null && " × 12"}
       {pay.period === "hourly" && pay.annual_midpoint !== null &&
-        (pay.assumed_full_time_hours ? " · assumed 2,080 h/year" : " · stated weekly hours × 52")}</span>
+        (pay.assumed_full_time_hours ? " · assumed 2,080 h/year" : pay.weekly_hours && pay.paid_weeks
+          ? ` · ${pay.weekly_hours} h/week × ${pay.paid_weeks} weeks` : " · hourly rate")}</span>
     <span className="table-detail">{pay.comparable ? "Comparable base pay" : reasonName(pay.exclusion_reason ?? "Excluded")}</span>
     {pay.components.length > 0 && <span className="table-detail">Separate mentions · {pay.components.join(", ")}</span>}
   </>;

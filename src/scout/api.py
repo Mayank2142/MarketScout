@@ -172,6 +172,8 @@ class EvidencePay(Contract):
     annual_midpoint: float | None
     source: str | None
     assumed_full_time_hours: int | None
+    weekly_hours: float | None = None
+    paid_weeks: int | None = None
     exclusion_reason: str | None
 
 
