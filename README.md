@@ -216,6 +216,7 @@ MarketScout/
 │   ├── run_journal.py             Durable admission, fair dispatch and recovery
 │   ├── cli.py                    Terminal workflows and exports
 │   ├── graph.py, service.py      Agent graph, checkpoints and run lifecycle
+│   ├── intent.py                 Shared filter parsing, source wording and jurisdiction suffixes
 │   ├── search.py, adzuna.py      Approved queries, retrieval and provider adapter
 │   ├── analysis.py, metrics.py   Evidence review and deterministic calculations
 │   ├── report.py, render.py      Brief composition and export rendering
@@ -261,15 +262,16 @@ See the [decision room and recovery guide](docs/team-review.md) for membership r
 
 ## Report accuracy and revisions
 
-- **Location and scope.** A city-only answer can complete a previously specified state. “I don't know” leaves the location unresolved. Check the country, city and region in the approval screen before a search. “Past fortnight” sets 14 days and “last 48 hours” sets two. Exclusions such as “non-remote” and fractional days require clarification. Run Notes record each supported filter’s source.
-- **Pay.** A full-time listing at USD 50/hour with a stated 30-hour week gives USD 78,000 over 52 weeks. The same calculation applies to `30 h/wk`. Ranges, alternatives, minimums and variable schedules stay disclosures without an annual midpoint. Only full-time listings without a stated schedule can use the labeled 2,080-hour assumption. A benchmark needs five comparable observations.
-- **Skills.** The agent checks duration requirements, preferences, negation and who a request applies to against the source clause. It counts one verified request per skill per posting. A single supporting posting still means low confidence.
+- **Location and scope.** The graph checks explicit qualifiers including `London (UK)` and `Portland ME` before retrieval. A known city such as Austin can complete Texas. For an unfamiliar short reply, give both city and state. Use “statewide” to confirm the wider market. Unresolved replies pause again and stop after two clarification rounds.
+- **Filters.** “Last 2 wks” limits every query to 14 days. For “yesterday only” the agent asks for a rolling period. “Report all salaries in INR” selects comparable INR amounts, without conversion. Run Notes show the source and matched wording of explicit filters.
+- **Pay.** At USD 50/hour, both `Hours: 30 per week` and `30 h/wk` give USD 78,000 over 52 weeks. A closed base-pay range contributes its midpoint. A floor, ceiling, unresolved choice of rates or unclear schedule counts as disclosure only. The labeled 2,080-hour assumption applies only to full-time hourly listings without schedule evidence. Five comparable observations are needed for a benchmark. [Supported-pay example](docs/pay-evidence-fixture.md)
+- **Skills.** The verifier checks the vacancy, candidate, seniority, negation and surrounding clause for both model and local proposals. The brief shows distinct posting counts. Confirm a single posting’s preference with the hiring manager before using it to screen candidates.
 - **Saved reports.** [Recheck an older report offline](docs/assessment-run.md#recheck-a-saved-report-offline). The default report, assistant, comparison, evidence and exports use the latest verified revision. Revision zero preserves the original. Rechecking leaves all provider records intact.
 
 ### Check the assessment edge cases
 
 ```sh
-uv run --locked python -m pytest -q tests/test_scope_and_evidence.py tests/test_assessment_edges.py tests/test_report_revisions.py
+uv run --locked python -m pytest -q tests/test_assessment_language.py tests/test_intent_variations.py tests/test_language_challenge.py tests/test_scope_and_evidence.py tests/test_assessment_edges.py tests/test_report_revisions.py
 ```
 
 These offline checks exercise the graph, provider boundary, saved assistant, comparison and exports. [What to inspect and why](docs/assessment-run.md#verify-what-ran) · [Test cases](tests/test_scope_and_evidence.py)

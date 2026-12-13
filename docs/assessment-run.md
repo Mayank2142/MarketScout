@@ -75,6 +75,14 @@ The [hosted review service](cloudflare-reviewer.md) accepts review work only. Li
 
 ## Offline checks
 
+The [language regression suite](../tests/test_assessment_language.py) covers 90 input cases, 19 downstream outcomes and three assessment-mode API checks. The [variation tests](../tests/test_intent_variations.py) cover plan edits, weekly hours, competing pay and applicant context. The [separate challenge set](../tests/test_language_challenge.py) checks false promotions and missed requests independently. These cases are now regression tests. Their pass rate cannot estimate accuracy on unseen employer postings.
+
+```sh
+uv run --locked python -m pytest -q tests/test_assessment_language.py tests/test_intent_variations.py tests/test_language_challenge.py
+```
+
+For existing runs, use the saved-report recheck above. Prompts and text rules are versioned. A pause made with incompatible settings requires the original configuration or a fresh request. Do not overwrite a frozen run manifest.
+
 ```sh
 uv run --locked python -m pytest -q tests/test_scope_and_evidence.py tests/test_assessment_edges.py tests/test_report_revisions.py tests/test_assessment.py tests/test_samples.py tests/test_workflow.py tests/test_gemini.py
 ```

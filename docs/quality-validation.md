@@ -16,7 +16,15 @@ Hiring outlook uses posting activity and employer participation in the original 
 
 Requested skills require exact, verified positive context. Counts use one canonical skill per posting, rank by total explicit requests, and break ties by required counts and then by name. Contextual skill mentions are still visible as separate findings. The title recommendation needs at least two postings and at least one-quarter of the relevant sample for an in-scope title variant. The approved role is the fallback. [Metrics](../src/scout/metrics.py) · [Skill grounding](../src/scout/grounding.py)
 
+## Interpretation checks
+
+The shared [intake rules](../src/scout/intent.py) resolve supported filters independently of a proposed model scope. A rolling 14-day limit survives edits, pagination and expansion. The checkpoint stores both a source ID and the matched wording. Calendar days, ambiguous currency and unsupported experience constraints require clarification. City shorthand uses a limited set of state and city pairs. Supplying a city and state explicitly supports other localities. The system checks agreement with the request and returned posting hierarchy. It has no global city registry.
+
+The [language challenge](../tests/test_language_challenge.py) uses eight negative skill cases, eight positive cases, eight pay decisions and four scope variants. On the first run, one negative example promoted SQL from “a different role.” All eight positive requests were found. The ownership check now covers that construction. These examples are developer-authored and part of the regression suite. Independent review of a separate sample remains necessary to estimate field accuracy.
+
 ## Compensation and comparison
+
+A verified disclosure can have no usable annual amount. The verifier separates two-sided base pay from bounds and conflicting claims, including alternatives within the same sentence. A named bonus stays outside base pay. Hourly conversion requires full-time evidence. Use the stated weekly hours times 52 when verified. Missing hours permit a labeled 2,080-hour assumption. Unresolved schedule text, such as “Hours: 40.00” without a period, blocks annualization. A provider estimate cannot turn an explicit minimum into an exact salary. The [mixed sample test](../tests/test_intent_variations.py) reconciles seven disclosures to five comparable postings and blocks a numeric comparison between the two thin samples.
 
 The base-pay verifier checks the full snippet before counting an amount. In the controlled 15-posting regression a USD 6,000 annual training budget contributes zero disclosures. Adding an explicit USD 90,000 base salary to each ad produces a USD 90,000 median. Required and preferred skill labels also need a matching cue within the skill's own clause. A compound quote that requires SQL and explicitly denies using Python contributes only SQL to the requested skills. [Report regressions](../tests/test_reports.py) · [Skill regressions](../tests/test_metrics.py)
 

@@ -28,9 +28,9 @@ Ambiguous requests pause for clarification. Reviewers can also opt into pre-fetc
 
 ## Failure modes
 
-A compact `30 h/wk` schedule once triggered the 40-hour fallback. A vague answer also became a city, and SQL required for another team appeared in recommendations. Current checks validate the approved query again before dispatch, handle compact schedules and check adjacent role denials. Unrecognized phrasing and truncated snippets can still hide exclusions. Unclear location or work-mode constraints require clarification. A malformed intake gets one repair. [Regression tests](../tests/test_scope_and_evidence.py)
+Five test ads at USD 50/hour with “Hours: 30 per week” once produced USD 104,000 instead of USD 78,000. The verifier now distinguishes a missing schedule from an unclear one. “Hours: 40.00” still lacks a weekly unit. Excluding those observations can leave too few salaries for a band. Ask the employer to confirm hours before quoting pay. [Regression tests](../tests/test_intent_variations.py)
 
-Historical public samples have one comparable annual pay observation each, below the five needed for a band. Reverification appends a revision and preserves the original. A wrong market needs a new search. [Archived samples](../samples/) · [Pay fixture](pay-evidence-fixture.md)
+The graph asks again for an uncertain market and validates every dispatched query. Skill checks use the enclosing clause and job level. A truncated snippet can hide who needs a skill, so confirm isolated requests before screening. Each [historical sample](../samples/) has one comparable salary. Reverification preserves the original, while a wrong market requires a new search. [Supported-pay test](pay-evidence-fixture.md)
 
 ## What comes next
 
