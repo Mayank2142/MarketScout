@@ -15,4 +15,8 @@ All published URLs match the original saved evidence. Automated availability che
 
 Bengaluru had seven verified pay disclosures. Austin had 20. Each sample had one comparable annual observation in its local currency. Both exports preserve its evidence reference and use **Insufficient sample** for the median, quartiles and suggested range.
 
-The regenerated exports keep the original run IDs, findings, clarification, counts and provider usage. Both reached the saved target of 50 relevant postings without an expansion. Skill findings in these historical exports describe verified mentions. Use the Denver fixture to reproduce an evidence-backed salary band and explicit skill recommendations with no account keys. [Supported-pay fixture](../docs/pay-evidence-fixture.md)
+The regenerated exports keep the original run IDs, findings, clarification, counts and provider usage. Both reached the saved target of 50 relevant postings without an expansion. Skill findings in these historical exports describe verified mentions. These historical results do not validate the current Gemini adapter. See the [private assessment workflow](../docs/assessment-run.md). To reproduce a supported pay band and explicit skills locally without credentials, run the [offline pytest check](../docs/pay-evidence-fixture.md) from the repository root.
+
+```sh
+uv run --locked python -m pytest -q tests/test_samples.py -k supported_pay_fixture
+```

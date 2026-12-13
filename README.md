@@ -77,9 +77,23 @@ Copy [`.env.example`](.env.example) to a private `.env` for live searches. Set t
 | `GEMINI_MODEL` | Configured chat model. The example uses `gemini-3.5-flash-lite`. |
 | `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` | Live job search credentials. |
 | `ADZUNA_COUNTRIES` | Allowed provider markets. The default list is `us,gb,in`. |
+| `SCOUT_ASSESSMENT_MODE` | Set to `1` to block fallback to local search when Gemini review is unavailable. Defaults to `0`. |
 | `SCOUT_ADZUNA_MODEL_TRANSFER` | Defaults to `0`. Set to `1` only after confirming permission to send Adzuna evidence to the model. With transfer disabled, live searches use local catalog intake, deterministic title review and explicit pay checks. Gemini evidence review and AI answers require clearance. Saved reports and local question matching work without it. |
 | `SCOUT_DATA_DIR` | Optional web data directory. Use a separate private directory per server. |
 | `SCOUT_SHARED_ORIGIN` | Enables shared mode at an exact HTTPS origin. See the [shared workspace setup](docs/shared-workspace.md) for account provisioning and limits. |
+
+### Assessment mode
+
+Use [the reviewer instructions](docs/assessment-run.md) to verify the complete Gemini and Adzuna workflow. The standard configuration uses local rules and makes no Gemini calls for the search. Setting a model key by itself does not authorize transfer.
+
+With permission to send the posting snippets to Gemini, configure `GEMINI_API_KEY` and `SCOUT_ADZUNA_MODEL_TRANSFER=1` privately. Set `SCOUT_ASSESSMENT_MODE=1` before starting the web server to require model-assisted searches. The CLI equivalent is `--live --assessment`. Missing permissions or credentials block these searches. The browser identifies the analysis mode before submission. Run Notes identify successful selections and review responses separately from provider attempts.
+
+```sh
+uv run --locked python -m scout.cli --live --assessment run --request "Data Analyst, Bangalore"
+uv run --locked python -m scout.cli --live --assessment run --request "Engineer, Texas"
+```
+
+The local parser combines supported catalog occupations with Indian markets, US city and state pairs, or UK cities with a country qualifier. It asks for missing information outside this coverage. The model-assisted path can resolve a broader range of occupations. Recommendations distinguish explicit skill requests from incidental mentions and keep unsupported salary ranges hidden.
 
 ### Gemini setup
 

@@ -1,17 +1,14 @@
 # Supported-pay fixture
 
-> **Adzuna-only update.** The current app uses real Adzuna searches. Any fixture commands, example projects, synthetic schedules, model runs on synthetic data or fixture deployments below are historical. Synthetic job data is restricted to offline pytest. See [current setup and verification](india-depth.md).
-
-Select **Synthetic fixture** and search for `Data Analyst, Denver, Colorado`. The terminal entry point runs the same workflow without credentials.
+Synthetic job data is restricted to offline pytest. Run the following from the repository root without provider credentials.
 
 ```sh
-uv run --locked python -m scout.cli --fixture-search --data-dir tmp/reviewer-pay run --request "Data Analyst, Denver, Colorado"
-uv run --locked python -m scout.cli --fixture-search --data-dir tmp/reviewer-pay export RUN_ID --format json
-uv run --locked python -m scout.cli --fixture-search --data-dir tmp/reviewer-pay export RUN_ID --format md
-uv run --locked python -m scout.cli --fixture-search --data-dir tmp/reviewer-pay evidence RUN_ID --finding pay_median
+uv run --locked python -m pytest -q tests/test_samples.py -k supported_pay_fixture
 ```
 
-Use the UUID returned by the start command. The expected figures below come from the synthetic annual base-pay amounts of USD 60,000 to 98,000 in USD 2,000 increments.
+The test packages a Denver Data Analyst brief in a temporary directory, checks title and requested skills, and verifies the supporting posting IDs. The live app accepts Adzuna searches only.
+
+The expected figures below come from the synthetic annual base-pay amounts of USD 60,000 to 98,000 in USD 2,000 increments.
 
 | Measure | Expected result |
 | --- | --- |

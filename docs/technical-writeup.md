@@ -20,7 +20,7 @@ flowchart LR
     H -->|Finish| I[Calculate and save brief]
 ```
 
-The model proposes scope, selects approved tool arguments, and reviews postings. Python verifies scope and evidence. LangGraph `Send` runs up to two batches concurrently. The merge commits validated records in stable posting order before deciding whether to fetch again. Python computes the figures and links them to saved posting references. [Method and thresholds](quality-validation.md)
+In [assessment mode](assessment-run.md), Gemini proposes scope, selects approved LangChain tool arguments and reviews Adzuna snippets. The default local mode uses catalog and text rules without sending ads to a model. Python verifies scope and evidence. LangGraph `Send` runs up to two batches concurrently. The merge commits validated records in stable posting order before deciding whether to fetch again. Python computes the figures and links them to saved posting references. [Method and thresholds](quality-validation.md)
 
 ## Human-in-the-loop
 
@@ -28,8 +28,8 @@ Ambiguous requests pause for clarification. Reviewers can also opt into pre-fetc
 
 ## Failure modes
 
-A malformed intake gets one repair. Unsupported role and location choices trigger clarification. The agent checks locality and work schedules before counting jobs, ties each skill to its own requirement, and separates base pay from benefits. Run Notes count approved, retrieved and exhausted queries. Both live briefs withheld pay benchmarks because each had one comparable annual observation. [Live samples](../samples/) · [Pay fixture](pay-evidence-fixture.md)
+A malformed intake gets one repair. Unsupported role and location choices trigger clarification. The agent checks locality and work schedules, rejects invented optional filters and requires direct evidence for requested skills. Short snippets can omit qualifications or the salary period. Run Notes count approved, retrieved and exhausted queries. Both historical public briefs withheld pay benchmarks because each had one comparable annual observation. [Live samples](../samples/) · [Pay fixture](pay-evidence-fixture.md)
 
 ## What comes next
 
-The shared pilot verified HTTPS and restore. Fifteen of 20 synchronized synthetic submissions received busy responses. Verify capacity on an external reviewer host and add bounded queuing if expected traffic warrants it. [Pilot measurements](shared-pilot-results.md)
+The [local HTTPS queue test](release-audit.md) completed 20 submissions, including 16 queued, with simulated provider latency. The hosted workspace supports review only. Next, measure false skill requests and missed requirements on independently labeled snippets across more occupations. Posting volume alone cannot measure candidate supply.
