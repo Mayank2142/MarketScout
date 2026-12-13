@@ -1,10 +1,11 @@
+import { useDraft } from "../../lib/drafts";
 import { ArrowRight, ListChecks } from "lucide-react";
-import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import type { SearchPlan } from "../../lib/contracts";
 import type { PlanDecision } from "./contracts";
 
-export function SearchPlanReview({ plan, busy, onDecision, onCancel }: {
+export function SearchPlanReview({ draftKey, plan, busy, onDecision, onCancel }: {
+  draftKey: string;
   plan: SearchPlan;
   busy: boolean;
   onDecision: (decision: PlanDecision) => void;
@@ -15,12 +16,12 @@ export function SearchPlanReview({ plan, busy, onDecision, onCancel }: {
   const alternatives = [...new Set(queries.map((query) => query.title))].filter((title) => title !== primary);
   const initial = queries[0].days;
   const widest = Math.max(...queries.map((query) => query.days));
-  const [included, setIncluded] = useState(alternatives);
-  const [target, setTarget] = useState(String(plan.target_ads));
-  const [widen, setWiden] = useState(true);
-  const [editingScope, setEditingScope] = useState(false);
-  const [role, setRole] = useState(primary);
-  const [location, setLocation] = useState(plan.scope.location);
+  const [included, setIncluded] = useDraft(draftKey + ":included", alternatives);
+  const [target, setTarget] = useDraft(draftKey + ":target", String(plan.target_ads));
+  const [widen, setWiden] = useDraft(draftKey + ":widen", true);
+  const [editingScope, setEditingScope] = useDraft(draftKey + ":edit", false);
+  const [role, setRole] = useDraft(draftKey + ":role", primary);
+  const [location, setLocation] = useDraft(draftKey + ":location", plan.scope.location);
   const changedRole = role.trim() !== primary ? role.trim() : undefined;
   const changedLocation = location.trim() !== plan.scope.location ? location.trim() : undefined;
   const validEdit = Boolean(role.trim() && location.trim() && (changedRole || changedLocation));
@@ -71,7 +72,7 @@ export function SearchPlanReview({ plan, busy, onDecision, onCancel }: {
         {alternatives.map((title) => <label key={title} className="checkbox-row">
           <input type="checkbox" checked={included.includes(title)} onChange={(event) => {
             const checked = event.target.checked;
-            setIncluded((before) => checked ? [...before, title] : before.filter((item) => item !== title));
+            setIncluded(checked ? [...included, title] : included.filter((item) => item !== title));
           }} />{title}
         </label>)}
       </fieldset>

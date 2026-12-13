@@ -1,6 +1,7 @@
+import { useDraft } from "../../lib/drafts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity, ArrowDownToLine, BadgeDollarSign, BriefcaseBusiness, ChartNoAxesCombined, ClipboardList, FileJson, FileText } from "lucide-react";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useRef } from "react";
 import { Button } from "../../components/ui/button";
 import { Loading, Notice } from "../../components/ui/feedback";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
@@ -120,8 +121,8 @@ function Overview({ report, onInspect }: { report: MarketBrief; onInspect: (id: 
 }
 
 function BriefBody({ report, source }: { report: MarketBrief; source: Source }) {
-  const [active, setActive] = useState("findings");
-  const [selected, setSelected] = useState(report.insights[0]?.id ?? "");
+  const [active, setActive] = useDraft("tab:" + source + report.run_id, "findings");
+  const [selected, setSelected] = useDraft("finding:" + source + report.run_id, report.insights[0]?.id ?? "");
   const evidenceSelect = useRef<HTMLSelectElement>(null);
   const inspect = (id: string) => {
     setSelected(id);

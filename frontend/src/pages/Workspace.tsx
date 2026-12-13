@@ -2,6 +2,7 @@ import { ArrowDownRight } from "lucide-react";
 import { Instrument } from "../components/three/Instrument";
 import { Guide } from "../features/intake/Guide";
 import { SearchForm } from "../features/intake/SearchForm";
+import { Dashboard } from "../features/projects/Dashboard";
 
 export default function Workspace() {
   return <div className="shell workspace">
@@ -15,6 +16,7 @@ export default function Workspace() {
       <Instrument />
     </section>
     <SearchForm />
+    <Dashboard />
     <Guide />
   </div>;
 }

@@ -146,7 +146,7 @@ function RunDetail({ source, id }: { source: Source; id: string }) {
     {recoverable && <Recovery accepted={Boolean(view?.activity.recoverable)} readOnly={Boolean(view?.read_only)}
       busy={busy} onRecover={() => act({ kind: "recover" })} />}
     {!isActive && !recoverable && run?.status === "waiting_input" && interrupt && (
-      run.pending_plan ? <SearchPlanReview key={interrupt} plan={run.pending_plan}
+      run.pending_plan ? <SearchPlanReview key={interrupt} draftKey={run.run_id + interrupt} plan={run.pending_plan}
         busy={busy || Boolean(view?.read_only)} onDecision={(plan) => act({ kind: "resume", interrupt, plan })}
         onCancel={() => act({ kind: "cancel", interrupt })} />
         : <Clarification key={interrupt} run={run} busy={busy || Boolean(view?.read_only)}

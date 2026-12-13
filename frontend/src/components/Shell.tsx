@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { Compass, LibraryBig, Settings } from "lucide-react";
 import { sourceSchema } from "../lib/contracts";
 import { OpenRun } from "./OpenRun";
+import { Commands } from "./Commands";
 import { SessionControls } from "./SessionGate";
 
 export function Shell() {
@@ -36,6 +37,7 @@ export function Shell() {
             aria-current={pathname === "/library" || pathname === "/compare" ? "page" : undefined}>
             <LibraryBig size={17} aria-hidden="true" /><span>Saved briefs</span>
           </Link>
+          <Commands source={selected} />
           <OpenRun source={selected} />
           <Link className="icon-button settings-link" to="/settings" aria-label="Settings"
             aria-current={pathname === "/settings" ? "page" : undefined}>

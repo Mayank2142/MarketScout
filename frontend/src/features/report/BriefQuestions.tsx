@@ -1,3 +1,4 @@
+import { useDraft } from "../../lib/drafts";
 import { useMutation } from "@tanstack/react-query";
 import { Activity, ArrowRight, ArrowUpRight, BadgeDollarSign, ListChecks } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
@@ -49,7 +50,7 @@ export function BriefQuestions({ report, source, onInspect }: {
   const input = useId();
   const submitted = useRef(false);
   const [preset, setPreset] = useState<(typeof questions)[number] | null>(questions[0]);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useDraft("question:" + source + report.run_id, "");
   const [useAi, setUseAi] = useState(false);
   const canUseAi = source === "live" && !report.run_notes.fixture;
   const request = useMutation({

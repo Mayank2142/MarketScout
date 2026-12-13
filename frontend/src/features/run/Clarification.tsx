@@ -1,3 +1,4 @@
+import { useDraft } from "../../lib/drafts";
 import { ArrowRight, CircleHelp } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { Button } from "../../components/ui/button";
@@ -9,8 +10,9 @@ export function Clarification({ run, busy, onResume, onCancel }: {
   onResume: (answers: Record<string, string>) => void;
   onCancel: () => void;
 }) {
+  const [saved, save] = useDraft("answers:" + run.run_id + run.interrupt_id, run.pending_questions.map(() => ""));
   const { register, handleSubmit, formState: { errors } } = useForm<{ answers: string[] }>({
-    defaultValues: { answers: run.pending_questions.map(() => "") },
+    defaultValues: { answers: saved },
   });
 
   return <section className="surface state-panel" aria-labelledby="clarify-title">
@@ -29,6 +31,7 @@ export function Clarification({ run, busy, onResume, onCancel }: {
           <input id={`question-${index}`} className="control" maxLength={1000}
             aria-invalid={Boolean(error)} aria-describedby={error ? `question-error-${index}` : undefined}
             disabled={busy} {...register(`answers.${index}`, {
+              onChange: e => save(saved.map((value, i) => i === index ? e.target.value : value)),
               validate: (value) => Boolean(value.trim()) || "Enter an answer.",
             })} />
           {error && <span className="field-error" id={`question-error-${index}`}>{error.message}</span>}

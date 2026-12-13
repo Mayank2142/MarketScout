@@ -1,3 +1,4 @@
+import { useDraft } from "../lib/drafts";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ArrowUpRight, GitCompareArrows, Search, X } from "lucide-react";
 import { useState } from "react";
@@ -44,8 +45,8 @@ export default function Library() {
   const source = sourceSchema.safeParse(params.get("source")).data ?? "fixture";
   const view: LibraryView = params.get("view") === "needs_input" ? "needs_input" : "briefs";
   const needsInput = view === "needs_input";
-  const [draft, setDraft] = useState("");
-  const [query, setQuery] = useState("");
+  const [draft, setDraft] = useDraft("library-draft", "");
+  const [query, setQuery] = useDraft("library-search", "");
   const [selected, setSelected] = useState<Selection[]>([]);
   const library = useInfiniteQuery({
     queryKey: ["library", source, view, query],

@@ -1,6 +1,7 @@
+import { useDraft } from "../../lib/drafts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRight, Database, Globe2, LoaderCircle } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod/mini";
@@ -22,6 +23,8 @@ const examples = [
 export function SearchForm() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const [saved, save, clear] = useDraft("search", { request: "", reviewSearchPlan: false, edited: false });
+  const [replacement, replace] = useState("");
   const draft = useRef<Draft>(null);
   const submitting = useRef(false);
   const source = sourceSchema.safeParse(params.get("source")).data ?? "fixture";
@@ -29,11 +32,11 @@ export function SearchForm() {
   const {
     register, setValue, setFocus, setError, clearErrors, handleSubmit, formState: { errors },
   } = useForm<SearchFields>({
-    defaultValues: { request: "", reviewSearchPlan: false },
+    defaultValues: { request: saved.request, reviewSearchPlan: saved.reviewSearchPlan },
   });
   const mutation = useMutation({
     mutationFn: ({ source, id, request, reviewSearchPlan }: Draft) => startRun(source, id, request, reviewSearchPlan),
-    onSuccess: ({ run_id }, { source }) => navigate(runPath(source, run_id)),
+    onSuccess: ({ run_id }, { source }) => { clear(); navigate(runPath(source, run_id)); },
     onSettled: () => { submitting.current = false; },
   });
   const chooseSource = (selected: Source) => {
@@ -41,7 +44,13 @@ export function SearchForm() {
     mutation.reset();
   };
   const request = register("request");
-  const fillRequest = (value: string) => {
+  const fillRequest = (value: string, confirmed = false) => {
+    if (!confirmed && saved.edited && saved.request.trim() && saved.request !== value) {
+      replace(value);
+      return;
+    }
+    replace("");
+    save({ ...saved, request: value, edited: false });
     mutation.reset();
     clearErrors("request");
     setValue("request", value);
@@ -85,6 +94,8 @@ export function SearchForm() {
           {...request}
           onChange={(event) => {
             clearErrors("request");
+            replace("");
+            save({ ...saved, request: event.target.value, edited: true });
             request.onChange(event);
           }}
           onKeyDown={(event) => {
@@ -95,6 +106,11 @@ export function SearchForm() {
           }} />
         {errors.request && <span id="request-error" className="field-error" role="alert">{errors.request.message}</span>}
       </div>
+      {replacement && <div className="replace-request" role="group" aria-label="Review replacement">
+        <p role="status">Replace your edited request with “{replacement}”?</p>
+        <Button disabled={mutation.isPending} onClick={() => fillRequest(replacement, true)}>Replace request</Button>
+        <Button onClick={() => replace("")}>Keep my text</Button>
+      </div>}
       <IndiaRoles disabled={mutation.isPending} onSelect={fillRequest} />
       {source === "fixture" && <div className="examples">
         <span>Try an example</span>
@@ -102,7 +118,7 @@ export function SearchForm() {
           disabled={mutation.isPending} onClick={() => fillRequest(item.request)}>{item.label}</button>)}
       </div>}
       <label className="checkbox-row">
-        <input type="checkbox" disabled={mutation.isPending} {...register("reviewSearchPlan")} />
+        <input type="checkbox" disabled={mutation.isPending} {...register("reviewSearchPlan", { onChange: e => save({ ...saved, reviewSearchPlan: e.target.checked }) })} />
         Review search plan before fetching jobs
       </label>
       <div className="intake-actions">

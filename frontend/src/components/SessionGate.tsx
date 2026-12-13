@@ -3,6 +3,7 @@ import { KeyRound, LogOut } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { z } from "zod/mini";
 import { ApiError, errorMessage, scoutJson } from "../lib/api";
+import { DraftContext } from "../lib/drafts";
 import { Button } from "./ui/button";
 import { Loading, Notice } from "./ui/feedback";
 
@@ -71,9 +72,10 @@ export function SessionControls() {
 
 function PrivateWorkspace({ user, onChange, children }: { user: string | null; onChange: (session: Session) => void; children: ReactNode }) {
   const [client] = useState(makeQueryClient);
+  const [drafts] = useState(() => new Map<string, unknown>());
   useEffect(() => () => client.clear(), [client]);
   return <SessionContext.Provider value={user ? { user, onChange } : null}>
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <DraftContext.Provider value={drafts}><QueryClientProvider client={client}>{children}</QueryClientProvider></DraftContext.Provider>
   </SessionContext.Provider>;
 }
 

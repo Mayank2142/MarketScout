@@ -8,8 +8,10 @@ import { Loading } from "./components/ui/feedback";
 import { runPath } from "./lib/api";
 import { normalizeRunId, sourceSchema } from "./lib/contracts";
 import Workspace from "./pages/Workspace";
+import "./styles/projects.css";
 
 const RunPage = lazy(() => import("./pages/Run"));
+const ProjectsPage = lazy(() => import("./pages/Projects"));
 const LibraryPage = lazy(() => import("./pages/Library"));
 const ComparePage = lazy(() => import("./pages/Compare"));
 const SettingsPage = lazy(() => import("./pages/Settings"));
@@ -31,6 +33,7 @@ export default function App() {
         <Routes>
           <Route element={<Shell />}>
             <Route index element={<Entry />} />
+            <Route path="projects/:projectId?" element={<ProjectsPage />} />
             <Route path="library" element={<LibraryPage />} />
             <Route path="compare" element={<ComparePage />} />
             <Route path="settings" element={<SettingsPage />} />

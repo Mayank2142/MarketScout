@@ -1,6 +1,7 @@
+import { useDraft } from "../../lib/drafts";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { useState, type Ref } from "react";
+import { type Ref } from "react";
 import { Button } from "../../components/ui/button";
 import { Loading, Notice } from "../../components/ui/feedback";
 import { errorMessage } from "../../lib/api";
@@ -11,10 +12,10 @@ import { payLabel, safeListing, utcDate } from "../../lib/presentation";
 
 const pageSize = 12;
 
-function EvidenceTable({ postings }: { postings: EvidencePosting[] }) {
-  const [filter, setFilter] = useState("");
-  const [sort, setSort] = useState("recent");
-  const [page, setPage] = useState(1);
+function EvidenceTable({ postings, scope }: { postings: EvidencePosting[]; scope: string }) {
+  const [filter, setFilter] = useDraft(scope + ":filter", "");
+  const [sort, setSort] = useDraft(scope + ":sort", "recent");
+  const [page, setPage] = useDraft(scope + ":page", 1);
   const search = filter.trim().toLocaleLowerCase();
   const results = postings.filter(({ title, employer, posting_id }) =>
     [title, employer, posting_id].some((item) => item?.toLocaleLowerCase().includes(search)));
@@ -86,7 +87,7 @@ function EvidenceDetail({ source, id, finding }: { source: Source; id: string; f
     {query.isPending && <Loading label="Loading supporting postings…" />}
     {query.isError && <Notice error>{errorMessage(query.error)} <Button variant="quiet" onClick={() => void query.refetch()}>Retry</Button></Notice>}
     {query.data && (query.data.postings.length
-      ? <EvidenceTable postings={query.data.postings} />
+      ? <EvidenceTable scope={source + ":" + id + ":" + finding.id} postings={query.data.postings} />
       : <p className="empty-row">This finding has no supporting postings.</p>)}
   </>;
 }

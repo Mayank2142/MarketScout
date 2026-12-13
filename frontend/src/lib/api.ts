@@ -16,6 +16,12 @@ export class ApiError extends Error {
 }
 
 const messages: Record<string, string> = {
+  project_not_found: "This project is unavailable in your workspace.",
+  project_changed: "This board changed elsewhere. Reopen it and check the latest version before saving.",
+  citation_changed: "The supporting evidence changed. Reopen this brief before pinning.",
+  market_limit: "This board holds up to 12 markets. Remove a market to attach another.",
+  pin_limit: "Remove a citation first. Each market holds up to 20 pins.",
+  project_limit: "This workspace has reached its limit of 100 projects.",
   network: "The connection to Market Scout was lost. Check your connection and try again.",
   timeout: "Market Scout took too long to reply. If you submitted a search, check its status before retrying.",
   unexpected_response: "Market Scout returned an unexpected response. Refresh and try again.",
@@ -65,17 +71,17 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-type FetchOptions = { body?: object; signal?: AbortSignal };
+type FetchOptions = { body?: object; signal?: AbortSignal; method?: "PATCH" | "DELETE" };
 
 export async function fetchScout<T>(
-  path: string, read: (response: Response) => Promise<T>, { body, signal }: FetchOptions = {},
+  path: string, read: (response: Response) => Promise<T>, { body, signal, method }: FetchOptions = {},
 ) {
   const timeout = AbortSignal.timeout(12_000);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const request = body === undefined
     ? { signal: combined }
     : {
-        method: "POST", body: JSON.stringify(body), signal: combined,
+        method: method ?? "POST", body: JSON.stringify(body), signal: combined,
         headers: { "Content-Type": "application/json", "X-Scout-Request": "1" },
       };
 

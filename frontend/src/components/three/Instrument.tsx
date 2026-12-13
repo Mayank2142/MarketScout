@@ -22,7 +22,7 @@ class SceneBoundary extends Component<{ children: ReactNode; onFailure: () => vo
   }
 }
 
-export function Instrument() {
+export function Instrument({ onLayer }: { onLayer?: (layer: InstrumentLayer) => void } = {}) {
   const stage = useRef<HTMLDivElement>(null);
   const launchControl = useRef<HTMLButtonElement>(null);
   const layerGroup = useId();
@@ -114,7 +114,7 @@ export function Instrument() {
             const Icon = layerIcons[id];
             return <label className="instrument-layer" key={id}>
               <input type="radio" className="sr-only" name={layerGroup} value={id}
-                checked={layer === id} onChange={() => setLayer(id)} />
+                checked={layer === id} onClick={() => onLayer?.(id)} onChange={() => setLayer(id)} />
               <Icon size={14} aria-hidden="true" /> {label}
             </label>;
           })}
