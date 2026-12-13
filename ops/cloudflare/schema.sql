@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS accounts (
+  account TEXT PRIMARY KEY, stamp TEXT NOT NULL, keyhash TEXT UNIQUE NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  digest TEXT PRIMARY KEY, account TEXT NOT NULL, stamp TEXT NOT NULL, expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
+CREATE TABLE IF NOT EXISTS rooms (
+  id TEXT PRIMARY KEY, owner TEXT NOT NULL, revision INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rooms_owner ON rooms(owner);

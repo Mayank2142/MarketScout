@@ -1,0 +1,19 @@
+.hosted {background: #f6f2eb; min-height:100vh; color:#251f19;}
+.hosted header {background:#191815; color:#fffaf1;}
+.hosted header .shell,.hosted .home,.hosted .room-card {display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:space-between;}
+.hosted header .shell {padding-block:20px;}
+.hosted header a:hover {text-decoration:underline;}
+.hosted .home {font-size:1.34rem; font-weight:750; letter-spacing:-.045em;}
+.hosted .home img {width:36px;}
+.hosted .welcome {display:grid;grid-template-columns:1.25fr 1fr;align-items:center;gap:6vw;min-height:72vh;padding:5vw 0;}
+.hosted .welcome h1 {font-size:clamp(2.8rem,5.6vw,5rem);line-height:1.02;letter-spacing:-.058em;max-width:14ch;margin-block:22px;}
+.hosted p {line-height:1.55;max-width:55ch;}
+.hosted .eyebrow {color:#963b12;font-weight:700;font-size:.94rem;}
+.hosted .project-panel {padding:clamp(18px,3vw,38px);margin-block:16px;}
+.hosted form.project-panel {display:grid;gap:18px;}
+.hosted .room-card {overflow-wrap:anywhere;}
+.hosted .room-card:hover{border-color:#9d3c14;}
+.hosted .welcome h2 {font-size:1.55rem;line-height:1.2;font-weight:700;}
+.hosted .control{width:100%;min-width:0;}
+.hosted .memo.shell {width:100%;}
+@media(max-width:780px){.hosted .welcome{display:block;padding-block:48px;}.hosted .welcome form{margin-top:36px}}

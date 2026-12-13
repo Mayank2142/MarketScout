@@ -42,6 +42,9 @@ jobs:
           npm run lint
           npm test
           npm run build
+          npx vite build --config vite.reviewer.ts
+          node --check ../ops/cloudflare/worker.mjs
+          node --check ../review-form/review.js
       - name: Check browser workflows with fixtures
         working-directory: frontend
         env:
