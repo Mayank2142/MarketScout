@@ -4,8 +4,6 @@ import sqlite3
 
 import httpx
 import pytest
-from langchain_core.messages import AIMessage
-from langchain_core.runnables import RunnableLambda
 
 from scout.adzuna import Adzuna
 from scout.config import Settings
@@ -82,13 +80,19 @@ def test_jobs_page_rolls_back_when_insert_fails(tmp_path):
 
 def test_mocked_capability_probe_validates_tools_and_redacts_response(caplog):
     query = SearchQuery(country="us", title="Data Analyst", location="Austin, Texas", days=30)
-    settings = Settings("fake-model-key", "gpt-4.1-mini", "sentinel-id", "sentinel-secret",
+    settings = Settings("fake-model-key", "gemini-3.5-flash-lite", "sentinel-id", "sentinel-secret",
                         frozenset({"us"}))
-    model = ChatModels(settings)
-    assert model.search.kwargs["tools"][0]["function"]["name"] == "search_jobs"
-    model.search = RunnableLambda(lambda _: AIMessage(content="", tool_calls=[{
-        "name": "search_jobs", "args": query.model_dump(), "id": "fake-tool-call"
-    }]))
+
+    def gemini(request):
+        body = json.loads(request.content)
+        assert body["tools"][0]["functionDeclarations"][0]["name"] == "search_jobs"
+        assert body["toolConfig"]["functionCallingConfig"]["mode"] == "ANY"
+        call = {"name": "search_jobs", "args": query.model_dump()}
+        return httpx.Response(200, json={"candidates": [{
+            "finishReason": "STOP", "content": {"parts": [{"functionCall": call}]},
+        }]})
+
+    model = ChatModels(settings, transport=httpx.MockTransport(gemini))
 
     def handle(request):
         assert request.url.host == "api.adzuna.com"

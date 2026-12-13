@@ -1,10 +1,17 @@
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-_DEFAULT_MODEL = "gpt-4.1-mini"
+_DEFAULT_MODEL = "gemini-3.5-flash-lite"
+
+
+def gemini_model(name: str) -> str:
+    if not re.fullmatch(r"gemini-[a-z0-9][a-z0-9.-]{0,95}", name.strip()):
+        raise ValueError("Set GEMINI_MODEL to a Gemini model ID.")
+    return name.strip()
 
 
 @dataclass(frozen=True)
@@ -38,10 +45,10 @@ class ModelSettings:
     @classmethod
     def from_env(cls):
         load_dotenv()
-        api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
         if not api_key:
-            raise ValueError("Set OPENAI_API_KEY in the local .env file.")
-        return cls(api_key=api_key, model=os.getenv("OPENAI_MODEL", _DEFAULT_MODEL))
+            raise ValueError("Set GEMINI_API_KEY in the local .env file.")
+        return cls(api_key=api_key, model=gemini_model(os.getenv("GEMINI_MODEL") or _DEFAULT_MODEL))
 
 
 @dataclass(frozen=True, repr=False)
@@ -54,13 +61,13 @@ class Settings(ModelSettings):
     @classmethod
     def from_env(cls):
         load_dotenv()
-        required = ("OPENAI_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY")
+        required = ("GEMINI_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY")
         missing = [key for key in required if not os.getenv(key, "").strip()]
         if missing:
             raise ValueError("Set these values in the local .env file: " + ", ".join(missing))
         return cls(
-            api_key=os.environ[required[0]],
-            model=os.getenv("OPENAI_MODEL", _DEFAULT_MODEL),
+            api_key=os.environ[required[0]].strip(),
+            model=gemini_model(os.getenv("GEMINI_MODEL") or _DEFAULT_MODEL),
             app_id=os.environ[required[1]],
             app_key=os.environ[required[2]],
             countries=frozenset(

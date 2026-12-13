@@ -11,7 +11,7 @@ from typing import Literal
 from pydantic import Field
 
 from .config import ModelSettings
-from .contracts import Contract, Finding, MarketBrief, QuestionSelection
+from .contracts import Contract, Finding, MarketBrief, QuestionSelection, Translation
 from .market_scope import MarketScope
 from .models import ChatModels, ModelError
 from .policy import check_report, model_transfer_allowed
@@ -91,6 +91,31 @@ class BriefAssistant:
         self._slot = Lock()
         self._attempts: deque[float] = deque()
 
+    def _admit(self, reserve: Callable[[], bool] | None) -> bool:
+        # Both language actions hold the same slot and share an hourly limit.
+        now = monotonic()
+        while self._attempts and now - self._attempts[0] >= 3600:
+            self._attempts.popleft()
+        if len(self._attempts) >= _MODEL_CALLS_PER_HOUR or (reserve and not reserve()):
+            return False
+        self._attempts.append(now)
+        return True
+
+    def translate(self, question: str, reserve: Callable[[], bool] | None) -> Translation:
+        if not self._slot.acquire(blocking=False):
+            raise ModelError("busy")
+        try:
+            model = ChatModels(ModelSettings.from_env(), timeout=8, max_tokens=1024)
+            if not self._admit(reserve):
+                raise ModelError("limit")
+            result = Translation.model_validate(model.translate_question(question).payload)
+            if (re.findall(r"\d+", result.question) != re.findall(r"\d+", question)
+                    or re.search(r"[<>\x00-\x1f]|https?://", result.question, re.IGNORECASE)):
+                raise ModelError("model_schema_invalid")
+            return result
+        finally:
+            self._slot.release()
+
     def answer(
         self, brief: MarketBrief, question: str, *, use_ai: bool,
         reserve_model_call: Callable[[], bool] | None = None,
@@ -119,15 +144,9 @@ class BriefAssistant:
         try:
             if self._model is None:
                 self._model = ChatModels(ModelSettings.from_env(), timeout=8, max_tokens=300)
-            now = monotonic()
-            while self._attempts and now - self._attempts[0] >= 3600:
-                self._attempts.popleft()
-            if len(self._attempts) >= _MODEL_CALLS_PER_HOUR or (
-                reserve_model_call is not None and not reserve_model_call()
-            ):
+            if not self._admit(reserve_model_call):
                 saved.fallback = "limit"
                 return saved
-            self._attempts.append(now)
             result = self._model.answer_brief({
                 "question": question,
                 "scope": {

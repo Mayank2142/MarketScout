@@ -21,11 +21,20 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .adzuna import CURRENCIES
 from .brief_questions import QuestionAnswer
 from .compare import Comparison, compare_briefs
-from .contracts import ClaimReference, Contract, Finding, MarketBrief, PlanDecision, PublishedBrief
+from .contracts import (
+    ClaimReference,
+    Contract,
+    Finding,
+    MarketBrief,
+    PlanDecision,
+    PublishedBrief,
+    Translation,
+)
 from .decision import DecisionRequest, decide, decision_markdown
 from .evidence import InvalidSavedBrief, fingerprint
 from .india import CITIES, GROUPS, ROLES
 from .library import LibraryPage, list_briefs, list_needs_input
+from .models import ModelError
 from .policy import check_origin, check_report
 from .projects import Edit, LinkRun, Market, NewProject, Pin, Project, Projects, Revision
 from .render import ReportUnavailable, finding_evidence, publish_brief, read_report, render_export
@@ -573,6 +582,32 @@ def create_app(
         item.pin(body, brief(http, item.source, body.run_id))
         return db.save(owner, item)
 
+    def language_budget(http: Request):
+        accounts, user = authenticated(http)
+        if accounts is None or user is None or shared is None:
+            return None
+        return lambda: accounts.reserve_question(
+            user, shared.ai_questions_per_day, workspace_model_cap=shared.model_calls_per_day,
+        )
+
+    @app.post(API + "/projects/{ident}/translate")
+    def translate_question(http: Request, ident: UUID, body: Translation) -> Translation:
+        db, owner = project_workspace(http)
+        board = db.get(owner, ident)
+        if board.source != "live" or not live_allowed():
+            raise SharedError("translation_disabled", 403)
+        try:
+            draft = runtime(http).assistant.translate(body.question, language_budget(http))
+        except (ModelError, ValueError) as error:
+            if isinstance(error, ModelError) and str(error) in {"busy", "limit"}:
+                raise SharedError("translation_limit", 429) from None
+            raise SharedError("translation_unavailable", 503) from None
+        _, current = project_workspace(http)
+        if owner != current:
+            raise SharedError("project_not_found", 404)
+        db.get(current, ident, board.revision)
+        return draft
+
     @app.post(API + "/projects/{ident}/questions")
     def ask_markets(http: Request, ident: UUID, body: Question) -> Answer:
         db, owner = project_workspace(http)
@@ -645,17 +680,9 @@ def create_app(
     def question(http: Request, source: Source, run_id: UUID, body: AskBriefRequest) -> QuestionAnswer:
         web = authorized_run(http, source, run_id)
         report = saved_brief(web, source, run_id)
-        accounts, user = current_account(http)
-
-        def reserve() -> bool:
-            return (accounts is not None and user is not None and shared is not None
-                    and accounts.reserve_question(
-                        user, shared.ai_questions_per_day, workspace_model_cap=shared.model_calls_per_day,
-                    ))
-
         answer = web.assistant.answer(
             report, body.question, use_ai=body.use_ai and source == "live" and live_allowed(),
-            reserve_model_call=reserve if shared is not None else None,
+            reserve_model_call=language_budget(http),
         )
         # An account may be revoked while the model is running.
         authorized_run(http, source, run_id)

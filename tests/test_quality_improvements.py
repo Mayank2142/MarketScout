@@ -156,7 +156,7 @@ def test_holdout_scores_incorrect_evidence_refusals_and_unavailable_separately()
 
 def test_library_searches_legacy_briefs_and_paginates_without_provider_setup(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     store = EvidenceStore(tmp_path / "evidence.db")
     template = MarketBrief.model_validate_json((SAMPLES / "clear" / "brief.json").read_bytes())
     for index, location in enumerate(("Bengaluru", "München", "Austin"), start=1):

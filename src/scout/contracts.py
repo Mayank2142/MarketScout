@@ -167,6 +167,10 @@ class Narrative(Contract):
     emphasis: Literal["market", "pay", "skills"] = "market"
 
 
+class Translation(Contract):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=700)]
+
+
 class QuestionSelection(Contract):
     finding_ids: list[str] = Field(max_length=3)
     insufficient_evidence: bool

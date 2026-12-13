@@ -117,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--samples", type=Path, default=Path("samples"))
     parser.add_argument("--suite", choices=("regression", "holdout"), default="regression")
     parser.add_argument("--holdout", type=Path, default=Path("benchmarks/brief-questions.json"))
-    parser.add_argument("--live", action="store_true", help="Run up to ten OpenAI calls on public or synthetic briefs.")
+    parser.add_argument("--live", action="store_true", help="Run up to ten Google Gemini calls on public or synthetic briefs.")
     args = parser.parse_args(argv)
     report = evaluate_holdout(args.holdout, live=args.live) if args.suite == "holdout" else evaluate(args.samples, live=args.live)
     print(json.dumps(report, indent=2))

@@ -72,9 +72,9 @@ def main(argv: list[str] | None = None) -> int:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument(
         "--live-intake", action="store_true",
-        help="Use OpenAI for intake. The workflow stops before jobs retrieval.",
+        help="Use Google Gemini for intake. The workflow stops before jobs retrieval.",
     )
-    modes.add_argument("--live", action="store_true", help="Use OpenAI and real jobs search.")
+    modes.add_argument("--live", action="store_true", help="Use Google Gemini and real jobs search.")
     modes.add_argument(
         "--fixture-search", action="store_true", help="Exercise search with synthetic postings.",
     )

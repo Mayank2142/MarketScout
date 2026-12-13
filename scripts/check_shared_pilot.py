@@ -243,7 +243,7 @@ def main():
     quota = SharedConfig(origin, jobs_calls_per_day=USERS * BURSTS + 1)
     authority = path / "caddy-data/caddy/pki/authorities/local/root.crt"
     env = {
-        **os.environ, "PYTHON_DOTENV_DISABLED": "1", "OPENAI_API_KEY": "", "ADZUNA_APP_KEY": "", "ADZUNA_APP_ID": "",
+        **os.environ, "PYTHON_DOTENV_DISABLED": "1", "GEMINI_API_KEY": "", "ADZUNA_APP_KEY": "", "ADZUNA_APP_ID": "",
         "XDG_DATA_HOME": str(path / "caddy-data"), "XDG_CONFIG_HOME": str(path / "caddy-config"),
         "SCOUT_SHARED_ORIGIN": origin, "SCOUT_PROXY_ADDRESS": origin, "SCOUT_PROXY_BIND": "127.0.0.1",
         "SCOUT_SHARED_LIVE": "1", "SCOUT_SHARED_RUNS_PER_DAY": "30", "SCOUT_SHARED_LIVE_RUNS_PER_DAY": "20",
