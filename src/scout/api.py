@@ -18,10 +18,11 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from . import policy
+from . import operations, policy
 from .adzuna import CURRENCIES
 from .batches import Approval, BatchRequest, allowance, list_queue, preview
 from .brief_questions import QuestionAnswer
+from .collaboration import Access, Action, Collaboration
 from .compare import Comparison, compare_briefs
 from .config import ModelSettings
 from .contracts import (
@@ -242,6 +243,8 @@ class WebBoundary:
 
         async def send_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
+                if is_api:
+                    scope["app"].state.monitor.record(message["status"])
                 headers = MutableHeaders(scope=message)
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["Referrer-Policy"] = "no-referrer"
@@ -264,7 +267,12 @@ class WebBoundary:
             if denial is not None:
                 await denial(scope, receive, send_headers)
                 return
-        await self.app(scope, receive, send_headers)
+        try:
+            await self.app(scope, receive, send_headers)
+        except Exception:
+            if is_api:
+                scope["app"].state.monitor.record(500)
+            raise
 
 
 def create_app(
@@ -272,14 +280,19 @@ def create_app(
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        root = directory or Path(os.environ.get("SCOUT_DATA_DIR", "data")).resolve()
+        app.state.profile = operations.profile(shared)
+        app.state.monitor = operations.Monitor()
+        root = (directory or Path(os.environ.get("SCOUT_DATA_DIR", "data"))).resolve()
         if shared is not None:
             root /= "shared"
 
         with single_web_worker(root):
+            if (root / "RESTORE_INCOMPLETE").exists() or (root / "snapshot.json").exists():
+                raise RuntimeError("Use a verified restored workspace, never a snapshot or incomplete restore.")
             accounts = Accounts(root / "accounts.db") if shared is not None else None
             app.state.accounts = accounts
             app.state.projects = Projects(root / "projects.db")
+            app.state.reviews = Collaboration(app.state.projects, accounts, bool(shared and shared.sharing))
             app.state.studio = Drafts(root / "projects.db")
             app.state.scout = WebRuntime(
                 root, journal_path=accounts.path if accounts is not None else None,
@@ -320,6 +333,8 @@ def create_app(
 
     @app.exception_handler(SharedError)
     async def shared_error(_request, error):
+        if str(error) == "citation_changed":
+            app.state.monitor.citation_error()
         response = _error(str(error), error.status)
         if str(error) in ("queue_full", "source_cooling_down"):
             response.headers["Retry-After"] = "3" if error.status == 429 else "30"
@@ -372,6 +387,22 @@ def create_app(
     def check_provider_write(source: Source) -> None:
         if source == "live" and not live_allowed():
             raise SharedError("shared_live_disabled", 403)
+
+    @app.get(API + "/health")
+    def health():
+        return {"ok": True}
+
+    @app.get(API + "/ready")
+    def readiness(http: Request):
+        ok = operations.ready(runtime(http))
+        return JSONResponse({"ok": ok}, status_code=200 if ok else 503)
+
+    @app.get(API + "/operations")
+    def operator_metrics(http: Request):
+        accounts, user = authenticated(http)
+        if accounts and user != os.getenv("SCOUT_OPERATOR"):
+            raise SharedError("endpoint_not_found", 404)
+        return app.state.monitor.report(runtime(http))
 
     @app.get(API + "/session")
     def session(http: Request) -> SessionView:
@@ -690,6 +721,22 @@ def create_app(
         db, owner = tracking(http)
         db.remove(owner, ident)
         return {"ok": True}
+
+    @app.get(API + "/reviews")
+    def inbox(http: Request):
+        return http.app.state.reviews.inbox(authenticated(http)[1] or "@local")
+
+    @app.post(API + "/reviews/open")
+    def review_link(http: Request, body: Access):
+        return http.app.state.reviews.redeem(authenticated(http)[1] or "@local", body)
+
+    @app.get(API + "/reviews/{ident}")
+    def memo(http: Request, ident: UUID):
+        return http.app.state.reviews.board(authenticated(http)[1] or "@local", ident)
+
+    @app.post(API + "/reviews/{ident}")
+    def revise_memo(http: Request, ident: UUID, body: Action):
+        return http.app.state.reviews.board(authenticated(http)[1] or "@local", ident, body)
 
     @app.get(API + "/projects")
     def projects(http: Request) -> list[Project]:

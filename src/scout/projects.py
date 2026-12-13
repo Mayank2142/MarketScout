@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from pydantic import Field, StrictBool, StringConstraints
 
 from . import policy
+from .collaboration import SCHEMA, revoke_all
 from .contracts import Contract, PublishedBrief
 from .run_journal import Source
 from .shared import SharedError
@@ -83,6 +84,7 @@ class Projects:
     def __init__(self, path: Path):
         self.path = path
         with closing(sqlite3.connect(path)) as db, db:
+            db.executescript(SCHEMA)
             db.execute("""CREATE TABLE IF NOT EXISTS projects (
                 owner TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,
                 touched INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(owner,id))""")
@@ -137,4 +139,6 @@ class Projects:
             )
             if not result.rowcount:
                 raise SharedError("project_changed", 409)
+            if item.archived:
+                revoke_all(db, str(item.id))
         return updated

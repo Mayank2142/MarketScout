@@ -69,6 +69,7 @@ class SharedConfig:
     ai_questions_per_day: int = 10
     jobs_calls_per_day: int = 50
     model_calls_per_day: int = 120
+    sharing: bool = False
 
     def __post_init__(self):
         url = urlsplit(self.origin)
@@ -99,6 +100,7 @@ class SharedConfig:
             ai_questions_per_day=int(os.environ.get("SCOUT_SHARED_AI_PER_DAY", "10")),
             jobs_calls_per_day=int(os.environ.get("SCOUT_SHARED_JOBS_CALLS_PER_DAY", "50")),
             model_calls_per_day=int(os.environ.get("SCOUT_SHARED_MODEL_CALLS_PER_DAY", "120")),
+            sharing=os.environ.get("SCOUT_ENABLE_SHARING") == "1",
         )
 
 
