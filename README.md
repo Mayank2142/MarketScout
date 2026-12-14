@@ -227,4 +227,10 @@ Adzuna is the only jobs source. Posting counts measure observed advertising acti
 
 Include a reproducible case and the checks you ran. For interpretation changes, test both a valid example and a near miss. Keep credentials, private exports, raw postings and databases out of pull requests.
 
-Maintained by [Mayank2142](https://github.com/Mayank2142). This repository currently has no declared license.
+## License
+
+MarketScout's original code and documentation are available under the [MIT License](LICENSE). You may use, modify and distribute them, including commercially, provided you retain the copyright and license notices in copies or substantial portions.
+
+Third-party dependencies, fonts and provider data retain their own terms. The software license grants no rights to redistribute job ads or access provider services. See [evidence and permissions](docs/evidence-and-permissions.md).
+
+Maintained by [Mayank Gupta](https://github.com/Mayank2142).
