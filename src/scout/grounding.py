@@ -247,7 +247,9 @@ def _applies_to_vacancy(clause: str, title: str) -> bool:
     return True
 
 
-def _requirement_contexts(source: str, title: str = "") -> list[str]:
+def _requirement_contexts(
+    source: str, title: str = "", *, alternatives: set[tuple[str, ...]] | None = None,
+) -> list[str]:
     """Resolve the owner and adjacent denial before checking local or model-supplied quotes."""
     # A comma followed by "but" may create an empty fragment. Look ahead
     # to the next actual phrase before treating a requirement as unconditional.
@@ -260,19 +262,32 @@ def _requirement_contexts(source: str, title: str = "") -> list[str]:
         following = clauses[index + 1] if index + 1 < len(clauses) else ""
         if _level_exception(following, title):
             continue
-        # A choice is supported as a mention. No individual option is mandatory.
-        if re.search(r"\bor\b", clause) and len({
-            label for label, pattern in _SKILL_PATTERNS if pattern.search(clause)
-        }) > 1:
-            continue
         if any(rule.match(following) for rule in (_ROLE_DENIAL, _EXCLUDED_SUBJECT, _FOLLOWING_EXCEPTION)):
             continue
         exception = re.match(r"^(?:only |except |not for |unless |if |when |(?:candidates|applicants) can apply without)", following)
         if exception and (re.search(r"\b(?:if|when|unless|without it|not for (?:this|the current|your))\b", following)
                           or not _applies_to_vacancy(following, title)):
             continue
+        # The choice belongs to the posting. Never assign the requirement to each option.
+        if re.search(r"\bor\b", clause):
+            options = {name: hit[0] for name, pattern in _SKILL_PATTERNS if (hit := pattern.search(clause))}
+            if len(options) > 1:
+                if alternatives is not None and any(
+                    all(_direct_request(clause, alias, kind) for alias in options.values())
+                    for kind in _SKILL_REQUIREMENT
+                ):
+                    alternatives.add(tuple(sorted(options)))
+                continue
         verified.append(clause)
     return verified
+
+
+def skill_choices(posting: Posting) -> set[tuple[str, ...]]:
+    source = normalized(posting.description)
+    choices: set[tuple[str, ...]] = set()
+    if " or " in source:
+        _requirement_contexts(_resolve_contrast(source), posting.title, alternatives=choices)
+    return choices
 
 
 def _direct_request(clause: str, alias: str, requirement: str) -> bool:

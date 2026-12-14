@@ -17,6 +17,39 @@ PAY_LABELS = {"pay_q1": "First pay quartile", "pay_median": "Median annual pay",
 PAY_DISTRIBUTION_IDS = frozenset(PAY_LABELS)
 
 
+def salary_guidance(benchmark: PayBenchmark, counts: dict[str, int]) -> str:
+    """Explain what the pay sample supports using only publishable aggregates."""
+    n = benchmark.observations
+    if benchmark.status == "insufficient":
+        if n >= MIN_PAY_OBSERVATIONS:
+            return "The pay evidence could not be reconciled. Verify the source postings before setting a range."
+        missing = MIN_PAY_OBSERVATIONS - n
+        noun = "posting" if missing == 1 else "postings"
+        advice = f"Verify at least {missing} more comparable base-pay {noun} in one currency before setting a range."
+        if counts.get("pay_excluded_inclusive_package"):
+            return f"{advice} Ask for fixed pay separately from bonuses and benefits."
+        if counts.get("pay_excluded_unverified_pay_market"):
+            return f"{advice} Confirm which salary applies to the selected location."
+        if any(value and key.endswith(("_paid_months", "_paid_weeks", "_weekly_hours"))
+               for key, value in counts.items()):
+            return f"{advice} Confirm paid hours and the length of the working year."
+        return advice
+    description = f"The range covers the middle half of {n} comparable annual base-pay observations."
+    if benchmark.status == "directional":
+        return f"{description} Use it for initial research and verify local rates before setting an offer."
+    return description
+
+
+def comparable_benchmark(count: int, eligible: int, limited: bool) -> PayBenchmark:
+    if count < MIN_PAY_OBSERVATIONS or count > eligible:
+        status = "insufficient"
+    elif limited or count < MIN_COMPARISON_OBSERVATIONS or count / eligible < MIN_COMPARABLE_PAY_COVERAGE:
+        status = "directional"
+    else:
+        status = "supported"
+    return PayBenchmark(status=status, observations=count, eligible=eligible)
+
+
 def pay_benchmark(brief: MarketBrief) -> PayBenchmark:
     distribution = {item.id: item for item in brief.insights if item.id in PAY_DISTRIBUTION_IDS}
     median = distribution.get("pay_median")
@@ -42,10 +75,7 @@ def pay_benchmark(brief: MarketBrief) -> PayBenchmark:
             )
             and median.unit == f"{band.currency} per year"
             and (not brief.scope.currency or brief.scope.currency == band.currency)):
-        status = "directional" if (
-            brief.status == "partial" or median.confidence == "Low"
-            or count < MIN_COMPARISON_OBSERVATIONS or count / eligible < MIN_COMPARABLE_PAY_COVERAGE
-        ) else "supported"
+        return comparable_benchmark(count, eligible, brief.status == "partial" or median.confidence == "Low")
     return PayBenchmark(status=status, observations=count, eligible=eligible)
 
 

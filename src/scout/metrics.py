@@ -17,8 +17,14 @@ from .contracts import (
     Posting,
     Recommendations,
 )
-from .grounding import contains, ground, normalized, parse_date
-from .salary import MIN_PAY_OBSERVATIONS, PayObservation, observe_pay
+from .grounding import contains, ground, normalized, parse_date, skill_choices
+from .salary import (
+    MIN_PAY_OBSERVATIONS,
+    PayObservation,
+    comparable_benchmark,
+    observe_pay,
+    salary_guidance,
+)
 
 _PAY_VERSION = "base-pay-v10"
 
@@ -152,7 +158,7 @@ def _pay_findings(
     scope: HiringRequest,
     rows: list[tuple[Posting, Extraction]],
     window: str,
-    ceiling: Confidence,
+    ceiling: Confidence, *, incomplete: bool,
 ) -> tuple[list[Finding], PayBand | None, str, dict[str, int], list[str]]:
     observations = {
         posting.posting_id: observe_pay(posting, extraction, scope.country, location=scope.location)
@@ -235,10 +241,12 @@ def _pay_findings(
         notes.append("Full-time hourly pay was annualized using 2,080 hours where weekly hours were unspecified.")
     if outliers:
         notes.append("Flagged unusual pay values remain in the percentile calculation.")
+    benchmark = comparable_benchmark(len(comparable), total, incomplete)
+    guidance = salary_guidance(benchmark, counts)
     if low is not None and high is not None and len(comparable) >= MIN_PAY_OBSERVATIONS and currency:
         band = PayBand(low=low, high=high, currency=currency, observations=len(comparable))
-        return out, band, "The suggested range uses the middle half of comparable advertised pay.", counts, notes
-    return out, None, "A suggested salary range needs at least five comparable postings in one currency.", counts, notes
+        return out, band, guidance, counts, notes
+    return out, None, guidance, counts, notes
 
 
 def _representative_title(
@@ -270,29 +278,43 @@ def _representative_title(
 
 def _requested_skills(
     rows: list[tuple[Posting, Extraction]], text_ads: int, window: str, ceiling: Confidence,
-) -> tuple[list[str], list[Finding]]:
+) -> tuple[list[str], list[Finding], list[str]]:
     by_skill: dict[str, dict[str, str]] = defaultdict(dict)
     for posting, review in rows:
-        if not any(mention.requirement != "mentioned" for mention in review.skills):
+        choices = skill_choices(posting)
+        if not choices and not any(mention.requirement != "mentioned" for mention in review.skills):
             continue
-        # Recheck the exact quote, including when a posting was reviewed before this policy existed.
-        for verified in ground(review, posting).skills:
+        verified_skills = ground(review, posting).skills
+        labels = {item.label for item in verified_skills}
+        for group in sorted(choices):
+            if labels.issuperset(group):
+                for name in group:
+                    by_skill[name][posting.posting_id] = " or ".join(group)
+        # An independent request for this skill takes priority over an alternative.
+        for verified in verified_skills:
             if verified.requirement != "mentioned":
                 by_skill[verified.label][posting.posting_id] = verified.requirement
     required = {name: sum(kind == "required" for kind in ids.values()) for name, ids in by_skill.items()}
     ranked = sorted(by_skill, key=lambda name: (-len(by_skill[name]), -required[name], name.casefold(), name))[:5]
     findings = []
+    choices_in_report: set[str] = set()
     for position, name in enumerate(ranked, 1):
         ids = list(by_skill[name])
         count = len(ids)
+        kinds = Counter(by_skill[name].values())
+        groups = sorted(set(kinds) - {"required", "preferred"})
+        breakdown = f"{kinds['required']} required, {kinds['preferred']} preferred"
+        if groups:
+            choices_in_report.update(groups)
+            breakdown += ", " + ", ".join(f"{kinds[group]} as a choice of {group}" for group in groups)
         findings.append(_finding(
             f"requested_skill_{position}",
             f"{name} was requested in {count} of {text_ads} available snippets "
-            f"({required[name]} required, {count - required[name]} preferred).",
+            f"({breakdown}).",
             ids, text_ads, count, "postings", window, _ratio(text_ads, len(rows)), ceiling,
             "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v9",
         ))
-    return ranked, findings
+    return ranked, findings, sorted(choices_in_report)
 
 
 def analyse_market(
@@ -352,7 +374,7 @@ def analyse_market(
             _ratio(len(employers), total), ceiling,
         ))
 
-    salary, band, salary_note, pay_counts, limitations = _pay_findings(scope, rows, window, ceiling)
+    salary, band, salary_note, pay_counts, limitations = _pay_findings(scope, rows, window, ceiling, incomplete=incomplete)
     findings.extend(salary)
     text_ads = 0
     skills: dict[str, set[str]] = {}
@@ -385,7 +407,7 @@ def analyse_market(
     recommendations = Recommendations(title=scope.role, salary_band=band, salary_note=salary_note, skills=rank[:5])
     if recommendation_version == "v2":
         title, title_finding = _representative_title(scope, rows, window, ceiling)
-        requested, requested_findings = _requested_skills(rows, text_ads, window, "Medium")
+        requested, requested_findings, choices = _requested_skills(rows, text_ads, window, "Medium")
         findings.extend(requested_findings)
         if title_finding:
             findings.append(title_finding)
@@ -394,6 +416,8 @@ def analyse_market(
             title_finding_id=title_finding.id if title_finding else None,
             skill_finding_ids=[finding.id for finding in requested_findings],
             skills_note=(
+                f"Some postings accept {choices[0]} as alternatives. Check the individual posting before screening."
+                if choices else
                 "Each listed skill appeared in just one posting. Confirm these preferences with the hiring manager "
                 "before using them to screen applicants."
                 if requested_findings and all(f.support_count == 1 for f in requested_findings) else None

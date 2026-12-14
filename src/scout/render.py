@@ -12,7 +12,6 @@ from .contracts import (
     ClaimReference,
     Finding,
     MarketBrief,
-    PayBenchmark,
     PublishedBrief,
     RunNotes,
     ScopeRevision,
@@ -29,6 +28,7 @@ from .salary import (
     compensation_mentions,
     observe_pay,
     pay_benchmark,
+    salary_guidance,
 )
 
 _MARKDOWN = re.compile(r"([\\\x60*_\[\]{}()#+!|~])")
@@ -107,29 +107,6 @@ def describe_scope_revision(revision: ScopeRevision) -> str:
     )
 
 
-def _salary_guidance(benchmark: PayBenchmark, counts: dict[str, int]) -> str:
-    """Explain what the pay sample supports using only publishable aggregates."""
-    n = benchmark.observations
-    if benchmark.status == "insufficient":
-        if n >= MIN_PAY_OBSERVATIONS:
-            return "The pay evidence could not be reconciled. Verify the source postings before setting a range."
-        missing = MIN_PAY_OBSERVATIONS - n
-        noun = "posting" if missing == 1 else "postings"
-        advice = f"Verify at least {missing} more comparable base-pay {noun} in one currency before setting a range."
-        if counts.get("pay_excluded_inclusive_package"):
-            return f"{advice} Ask for fixed pay separately from bonuses and benefits."
-        if counts.get("pay_excluded_unverified_pay_market"):
-            return f"{advice} Confirm which salary applies to the selected location."
-        if any(value and key.endswith(("_paid_months", "_paid_weeks", "_weekly_hours"))
-               for key, value in counts.items()):
-            return f"{advice} Confirm paid hours and the length of the working year."
-        return advice
-    description = f"The range covers the middle half of {n} comparable annual base-pay observations."
-    if benchmark.status == "directional":
-        return f"{description} Use it for initial research and verify local rates before setting an offer."
-    return description
-
-
 def publish_brief(brief: MarketBrief, *, manifest: dict | None = None) -> PublishedBrief:
     """Build the public view while preserving raw audit findings in the store."""
     policy = check_report(brief, "read", manifest=manifest)
@@ -176,7 +153,7 @@ def publish_brief(brief: MarketBrief, *, manifest: dict | None = None) -> Publis
     qualifier = "" if outlook.assessed else "Provisional · "
     recommendations = brief.recommendations.model_copy(update={
         "salary_band": band,
-        "salary_note": _salary_guidance(benchmark, notes.counts),
+        "salary_note": salary_guidance(benchmark, notes.counts),
     })
     if recommendations.version == "v1":
         # Historical recommendations used all mentions. Their original findings retain that evidence.

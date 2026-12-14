@@ -15,6 +15,7 @@ from scout.compare import compare_briefs
 from scout.config import Limits
 from scout.contracts import ApprovePlan, HiringRequest, Posting, ProviderPage
 from scout.grounding import exclude_reason
+from scout.metrics import analyse_market
 from scout.models import ChatModels, ModelResult
 from scout.runtime import open_runtime
 from scout.salary import observe_pay
@@ -122,7 +123,8 @@ def mock(monkeypatch, proposed):
         ("Annual pay: $100k. Total compensation: $115k.", 100000),
         ("Monthly salary: $3500. Paid for the second half of each year.", 21000),
         ("Monthly salary: $3500. Paid only for the last half of the year.", 21000),
-        ("Hourly rate: $40. 30 hours per week. Paid for only 42 weeks.", 50400),
+        ("Hourly rate: $40. 30 hours per week. Paid for only 42 weeks.", None),
+        ("Full time. Hourly rate: $40. 30 hours per week. Paid for only 42 weeks.", 50400),
         ("Hourly pay: $40. 30 hours per week. Paid during academic terms.", None),
         ("Full time. $35/hour. 30 hours per week. School term only.", None),
         ("Full time. $35/hour. 30 hours per week. Paid only when school is in session.", None),
@@ -698,3 +700,16 @@ def test_alias_relevance_in_both_directions(role, title):
         request = scope.model_copy(update={"role": requested})
         assert local_review(request, ad("", found)).relevant
         assert not local_review(request, ad("", "Data Analyst")).relevant
+
+
+def test_alternatives_keep_posting_evidence_without_mandatory_counts():
+    p = ad("We require SQL or Python.")
+    market = analyse_market(
+        scope, [(p, local_review(scope, p))], at=datetime.now(UTC), window_days=30, incomplete=False
+    )
+    assert set(market.recommendations.skills) == {"SQL", "Python"}
+    choices = [f for f in market.findings if f.id.startswith("requested_skill_")]
+    assert len(choices) == 2
+    for choice in choices:
+        assert choice.posting_ids == [p.posting_id]
+        assert "0 required, 0 preferred, 1 as a choice of Python or SQL" in choice.statement
