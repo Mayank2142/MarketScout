@@ -257,6 +257,7 @@ See the [decision room and recovery guide](docs/team-review.md) for membership r
 - One jobs provider supplies an observed sample within search and provider limits. Snippet length, missing dates, and unclear work arrangements can reduce usable coverage.
 - Market checking uses request text and supported aliases. There is no global city registry. Review the proposed market when a name could refer to more than one jurisdiction. A city match requires locality evidence. Mandatory office attendance and temporary remote arrangements can disqualify an otherwise remote-looking listing.
 - Run Notes distinguish approved queries, those with retrieved pages and those with verified exhaustion. Early target stops and incomplete coverage limit numeric comparisons. Historical briefs without these counts can still be inspected side by side.
+- A brief explains which pay evidence is missing and what to verify before setting an offer. Location-specific rates, inclusive packages and unclear paid schedules are checked before annualization. [Examples and review limits](docs/quality-validation.md#reading-the-recommendations)
 - Pay benchmarks require comparable annual base-pay in the same currency. A thin sample can still support demand or skill findings while withholding pay estimates.
 - One host executes one action per source. Up to ten actions can wait across the workspace, three per account. A full queue returns HTTP 429 before charging admission. [Shared pilot results](docs/shared-pilot-results.md)
 

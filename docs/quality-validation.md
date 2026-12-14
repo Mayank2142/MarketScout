@@ -114,3 +114,25 @@ The 24-posting packet and a separate 12-posting supplement await independent lab
 The 201-posting regression test runs the same evidence with one and two review workers and checks identical findings, evidence IDs and call usage. Separate tests cover a failed parallel task after its sibling saved a receipt and concurrent reservations at the workspace call cap.
 
 Ten paired Denver fixture runs used four five-posting batches and simulated 150 ms per review call. Median time to brief fell from **2.37 s** to **1.70 s** and p95 fell from **2.98 s** to **2.10 s**. Both paths used four fixture review calls per run and produced identical findings. This measures the path with multiple ready batches on a local machine. [Benchmark results](../benchmarks/parallel-review-fixture.json) · [Reproduction script](../scripts/benchmark_batch_review.py)
+
+## Reading the recommendations
+
+A job's location and the place covered by its salary may differ. An Austin, Texas posting can quote a Dallas rate or a rate for Austin, Minnesota. Those figures stay outside the Austin, Texas benchmark. An amount marked CTC or including a bonus cannot establish base pay. An independently stated base salary can still qualify.
+
+For monthly pay, an explicit paid half-year at USD 4,000 per month contributes USD 24,000. An hourly school-term job with unknown paid weeks cannot support a full-year estimate. The evidence detail shows the exclusion reason. Below five comparable postings, the recommendation gives the shortfall and, when possible, the next detail to verify. Directional ranges need a local rate check before use.
+
+Remote eligibility is checked against residency restrictions as well as the advertised location. A required office visit conflicts with a fully remote request. A preference can guide outreach, while a junior exemption or a choice between two skills does not establish an individual screening requirement. Snippets can omit qualifiers. Check the full posting before rejecting an applicant.
+
+A provisional outlook explains which evidence was missing, including short windows, gaps in review and missing dates or employers. Demand pressure is inferred from posting activity. The product does not measure the number of available candidates.
+
+### Reproduce the decision checks
+
+Run the [offline tests](../tests/test_output_decisions.py) with the locked environment.
+
+~~~sh
+uv run --locked pytest -q tests/test_output_decisions.py
+~~~
+
+The mixed cases use five eligible base salaries and a sixth rate that may or may not qualify. When the sixth rate is a Dallas-only salary the Austin median stays USD 80,000. When it is an Indian CTC package the Bengaluru median stays INR 800,000. The same values with ordinary local base-pay wording change the respective medians to USD 85,000 and INR 850,000. These are controlled examples. They do not describe current market pay or measure live model accuracy.
+
+The current pay and requested-skill calculations are versioned as `base-pay-v10` and `requested-skill-v9`. Reverify saved evidence before comparing versions. Reverification keeps the original retrieved cohort. Start a new search if the original location, dates or eligibility criteria were wrong.

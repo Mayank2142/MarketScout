@@ -20,7 +20,7 @@ from .contracts import (
 from .grounding import contains, ground, normalized, parse_date
 from .salary import MIN_PAY_OBSERVATIONS, PayObservation, observe_pay
 
-_PAY_VERSION = "base-pay-v9"
+_PAY_VERSION = "base-pay-v10"
 
 _FORMULA_VERSION = "v1"
 _UNKNOWN_EMPLOYERS = {"unknown", "confidential", "undisclosed", "not provided", "n/a", "na"}
@@ -99,14 +99,21 @@ def _outlook(
         "known_employers": len(employer_counts), "leading_employer_share": leading,
         "last_7_day_share": recent, "incomplete_coverage": incomplete,
     }
-    if (
-        incomplete or len(cohort) < 30 or date_coverage < 0.8 or employer_coverage < 0.8
-        or (scope.days is not None and scope.days < 30)
-    ):
+    gaps = []
+    if incomplete:
+        gaps.append("retrieval or review was incomplete")
+    if scope.days is not None and scope.days < 30:
+        gaps.append(f"the requested window was only {scope.days} days")
+    if len(cohort) < 30:
+        gaps.append(f"the sample contained {len(cohort)} of the 30 required dated postings")
+    if date_coverage < 0.8:
+        gaps.append("date coverage was below 80%")
+    if employer_coverage < 0.8:
+        gaps.append("employer coverage was below 80%")
+    if gaps:
         return Outlook(
             label="Competitive", assessed=False, confidence="Low",
-            reason=(f"Insufficient evidence from {len(cohort)} dated ads and {len(employer_counts)} known "
-                    "employers in the 30-day cohort to judge hiring difficulty."),
+            reason="Insufficient evidence to judge hiring difficulty because " + ", ".join(gaps) + ".",
             inputs=inputs,
         )
     if len(employer_counts) >= 15 and leading <= 0.35 and recent >= 0.35:
@@ -283,7 +290,7 @@ def _requested_skills(
             f"{name} was requested in {count} of {text_ads} available snippets "
             f"({required[name]} required, {count - required[name]} preferred).",
             ids, text_ads, count, "postings", window, _ratio(text_ads, len(rows)), ceiling,
-            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v8",
+            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v9",
         ))
     return ranked, findings
 

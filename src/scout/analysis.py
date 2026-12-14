@@ -139,7 +139,7 @@ def _other_occupation(scope: HiringRequest, ad: Posting) -> bool:
 
 def local_review(scope: HiringRequest, ad: Posting) -> Extraction:
     role = ROLES.get(title_key(scope.role))
-    titles = (scope.role, *role.variants) if role else (scope.role,)
+    titles = (scope.role, role.title, *role.variants) if role else (scope.role,)
     observed = title_key(normalized(ad.title))
     relevant = not _other_occupation(scope, ad) and any(
         contains(observed, title_key(title)) for title in titles

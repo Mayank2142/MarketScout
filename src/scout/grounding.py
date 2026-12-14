@@ -133,8 +133,8 @@ def _grounded_skill(source: str, quote: str, aliases: tuple[str, ...]) -> bool:
 def _resolve_contrast(text: str) -> str:
     """Preserve quote offsets when the same subject is optional but explicitly preferred."""
     return re.sub(
-        r"\b(?:is |are )?not (?:mandatory|required|essential|necessary|a must)(?:\s*,?\s*(?:but|yet|although|though)|\. it)\s+"
-        r"(?=(?:(?:is|are|still|would be|highly) )*(?:preferred|desirable|desired|nice[ -]to[ -]have|a plus|a bonus|beneficial)\b)",
+        r"\b(?:is |are )?(?:optional|not (?:mandatory|required|essential|necessary|a must))(?:\s*,?\s*(?:but|yet|although|though)|\. it)\s+"
+        r"(?=(?:(?:is|are|still|would be|highly|strongly) )*(?:preferred|desirable|desired|nice[ -]to[ -]have|a plus|a bonus|beneficial)\b)",
         lambda m: " " * len(m[0]), text,
     )
 
@@ -187,8 +187,8 @@ _ROLE_DENIAL = re.compile(
 _OTHER_OWNER = re.compile(
     r"\b(?:for|by|of|among)\s+(?:a |the |our |their )?(?:clients?|customers?|vendors?|"
     r"partners?|stakeholders?|contractors?|(?:[a-z]+ ){0,2}teams?|managers?|supervisors?)\b"
-    r"|\b(?:clients?|customers?|vendors?|teams?|managers?)\s+(?:must (?:have|know|use)|"
-    r"(?:are|is) (?:required|expected) to|needs? (?:to|knowledge|experience))\b"
+    r"|\b(?:partners?|clients?|customers?|vendors?|teams?|managers?)\s+(?:requires?|needs?|"
+    r"must (?:have|know|use)|(?:are|is) (?:required|expected) to)\b"
 )
 _RESTRICTED_LEVEL = re.compile(
     r"\b(?:for|of|among)\s+(?:the |our |a )?"
@@ -211,9 +211,29 @@ _FOLLOWING_EXCEPTION = re.compile(
 )
 
 
+_LEVEL_EXCEPTION = re.compile(
+    r"\b(?P<prefix>except (?:for )?|excluding |not for )?"
+    r"(?P<level>senior|junior|lead|staff|principal|entry[ -]level)s?\b"
+    r"(?:[ -]level)?(?: (?:roles?|positions?|hires?|staff|candidates?|applicants?|engineers?|analysts?))?"
+    r"(?P<exempt> (?:are |is )?(?:exempt|excluded|excepted|need not apply))?"
+)
+
+
+def _level_exception(clause: str, title: str) -> bool:
+    """A waiver overrides a general rule. Unknown job level cannot resolve a waiver."""
+    levels = {"jr": "junior", "sr": "senior", "entry level": "junior", "entry-level": "junior"}
+    role = re.search(r"\b(?:senior|junior|sr|jr|lead|staff|principal|entry[ -]level)\b", normalized(title))
+    for qualifier in _LEVEL_EXCEPTION.finditer(clause):
+        if not (qualifier["prefix"] or qualifier["exempt"]):
+            continue
+        if not role or levels.get(role[0], role[0]) == levels.get(qualifier["level"], qualifier["level"]):
+            return True
+    return False
+
+
 def _applies_to_vacancy(clause: str, title: str) -> bool:
     """A qualification belonging to someone else is still a mention, never a recruiting criterion."""
-    if _DIFFERENT_VACANCY.search(clause):
+    if _DIFFERENT_VACANCY.search(clause) or _level_exception(clause, title):
         return False
     owner = _OTHER_OWNER.search(clause)
     if owner is not None:
@@ -222,7 +242,7 @@ def _applies_to_vacancy(clause: str, title: str) -> bool:
         if not denied and not (owner[0].startswith("by ") and explicit):
             return False
     for level in _RESTRICTED_LEVEL.finditer(clause):
-        if not contains(title, level["level"]):
+        if not clause[:level.start()].endswith(("except ", "not ")) and not contains(title, level["level"]):
             return False
     return True
 
@@ -238,6 +258,13 @@ def _requirement_contexts(source: str, title: str = "") -> list[str]:
         if _NEGATED_REQUIREMENT.search(clause) or not _applies_to_vacancy(clause, title):
             continue
         following = clauses[index + 1] if index + 1 < len(clauses) else ""
+        if _level_exception(following, title):
+            continue
+        # A choice is supported as a mention. No individual option is mandatory.
+        if re.search(r"\bor\b", clause) and len({
+            label for label, pattern in _SKILL_PATTERNS if pattern.search(clause)
+        }) > 1:
+            continue
         if any(rule.match(following) for rule in (_ROLE_DENIAL, _EXCLUDED_SUBJECT, _FOLLOWING_EXCEPTION)):
             continue
         exception = re.match(r"^(?:only |except |not for |unless |if |when |(?:candidates|applicants) can apply without)", following)
@@ -263,7 +290,7 @@ def _direct_request(clause: str, alias: str, requirement: str) -> bool:
             gap = re.sub(r"\b(?:at least |minimum of |over )?(?:\d{1,2}(?:\s*[-+]\s*\d{0,2})?|"
                          r"one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:years?|yrs?|months?)\b'?", " ", gap)
             gap = re.sub(r"\b(?:candidates?|applicants?)\s+(?=with|who have|having)", " ", gap)
-            gap = re.sub(r"\b(?:is|are|be|a|an|both|qualifications?|include|includes|comfortable|highly|still|strong|have|know|use|skills?|with|in|of|knowledge|"
+            gap = re.sub(r"\b(?:is|are|be|a|an|both|qualifications?|include|includes|comfortable|highly|strongly|still|strong|have|know|use|using|skills?|with|in|of|knowledge|"
                          r"experience|proficient|proficiency|and|or|expertise|working|prior|professional|"
                          r"would|will|considered|seen as|who have|having)\b", " ", gap)
             if all(not item.strip() or canonical_skill(item.strip()) in SKILL_ALIASES
@@ -375,6 +402,7 @@ _MODE_TERMS: dict[WorkMode, str] = {
 _MODE_CUES = {
     "remote": re.compile(
         r"\b(?:(?:fully|100%)\s+(?:remote|work from home)|remote[- ]only"
+        r"|home[ -]based (?:job|position|role)|work from home with no (?:mandatory )?office attendance"
         r"|remote\s+(?:job|position|role)|(?:work from home|work remotely)\s+only)\b",
     ),
     "onsite": re.compile(
@@ -411,11 +439,12 @@ _REMOTE_REGION_ONLY = re.compile(
 )
 _REQUIRED_ATTENDANCE = re.compile(
     r"\b(?:must|required to|expected to)\s+attend (?:the |our )?office\b"
-    r"|\boffice attendance (?:is )?(?:required|mandatory|compulsory)\b"
+    r"|\b(?<!no )office attendance (?:is )?(?:required|mandatory|compulsory)\b"
     r"|\b(?:must|required to|expected to)\s+(?:work|be|come|report)\s+"
     r"(?:on[ -]?site|(?:in|to|at) (?:the |our )?office)\b"
     r"|\b(?:on[ -]?site|in (?:the )?office)\s+(?:for )?(?:[1-7]|one|two|three|four|five) days?\b"
-    r"|\b(?:[1-7]|one|two|three|four|five) days?\s+(?:(?:a|per) week )?(?:on[ -]?site|in (?:the )?office)\b"
+    r"|\b(?:[1-7]|one|two|three|four|five) days?\s+(?:(?:a|per|each|every) (?:week|month|quarter) )?"
+    r"(?:on[ -]?site|in (?:the )?office)\b(?! (?:are |is )?(?:optional|not required))"
 )
 _TEMPORARY_REMOTE = re.compile(
     r"\b(?:remote(?: work)?|work from home)\b[^.;!?]{0,50}\b(?:only (?:during|for|until)|temporar(?:y|ily))\b"
@@ -433,8 +462,9 @@ _RESIDENCY = re.compile(
     r"|\b(?:only )?([a-z][a-z -]{0,45}?) residents? (?:only|are eligible|may apply)\b"
 )
 _RESIDENCY_EXCLUSION = re.compile(
-    r"\b(?:(?:cannot|can't|may not|must not|do not|don't) (?:be performed|work|hire|reside|live|be based) (?:in|from)|"
-    r"not (?:available|open|permitted) (?:to residents of|in)|excluding|except(?: residents of)?) "
+    r"\b(?:(?:cannot|can't|may not|must not|do not|don't|unable to) (?:be performed|work|hire(?: candidates| applicants)?|reside|live|be based) (?:in|from)|"
+    r"not (?:available|open|permitted) (?:to residents of|to (?:applicants|candidates) (?:in|from)|in)|"
+    r"(?:excluding|except(?: for)?)(?: residents of| (?:applicants|candidates) (?:in|from))?) "
     r"(?:the )?([^.;!?]{1,90})"
 )
 
@@ -447,7 +477,10 @@ def _residence_matches(place: str, scope: HiringRequest) -> bool:
     allowed.update(regions.get(p, p) for p in tuple(allowed))
     if scope.country == "in" and (city := CITY_NAMES.get(normalized(scope.location))):
         allowed.add(normalized(CITIES[city]))
-    for alternative in re.split(r"\s+or\s+|\s*/\s*", place):
+    place = re.sub(r"\b(?:the )?state of ", "", place)
+    place = re.sub(r"\s+to (?:be considered|apply|qualify|be eligible)$", "", place.strip())
+    # A list of states is a union. City, state is a single qualified location.
+    for alternative in re.split(r"\s+(?:or|and)\s+|\s*/\s*", place):
         alternative = re.sub(r"^(?:only |for |open to |eligible |restricted to |either |the )+", "", alternative.strip())
         alternative = re.sub(r"\s+(?:only|are eligible|may apply|to (?:qualify|apply|be eligible)|at the time of application)$",
                              "", alternative)
@@ -456,6 +489,10 @@ def _residence_matches(place: str, scope: HiringRequest) -> bool:
             if city and len(state) == 2 and state in regions and alternative not in regions:
                 alternative = f"{city}, {state}"
         fields = [part.strip().removesuffix(" state") for part in alternative.split(",") if part.strip()]
+        if len(fields) > 1 and all(p in regions for p in fields):
+            if any(regions[p] in allowed for p in fields):
+                return True
+            continue
         if fields and all(regions.get(p, p) in allowed or set(location_aliases(p)) & allowed for p in fields):
             return True
     return False
@@ -549,7 +586,9 @@ def exclude_reason(posting: Posting, scope: HiringRequest, cutoff: datetime, day
             for level in levels.get(normalized(scope.seniority), (scope.seniority,))
         ):
             return "seniority_unverified"
-    if scope.work_mode is None and re.search(r"\bremote\b", normalized(posting.description + " " + posting.title)):
+    if scope.work_mode is None and re.search(
+        r"\b(?:remote|home[ -]based|work from home)\b", normalized(posting.description + " " + posting.title)
+    ):
         source = normalized(posting.title + ". " + posting.description)
         if _residency_conflict(source, scope):
             return "work_mode_region_unverified"

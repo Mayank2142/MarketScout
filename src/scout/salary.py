@@ -61,7 +61,7 @@ _AMOUNT = r"(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?"
 _MAGNITUDE = r"(?:k|lakhs?|crores?)"
 _PERIOD = (
     r"(?:lpa|per\s+(?:year|annum|month|hour)|/\s*(?:year|yr|annum|month|mo|hour|hr|h)"
-    r"|annually|yearly|monthly|hourly|a\s+(?:year|month|hour))"
+    r"|p\.a|annually|yearly|monthly|hourly|a\s+(?:year|month|hour))"
 )
 _PAY = re.compile(
     rf"(?<![\w.,$€£₹+\-])"
@@ -83,7 +83,7 @@ _LOWER = re.compile(r"\b(?:min(?:imum)?|floor|starts? at|starting|from|at least|
 _UPPER = re.compile(r"\b(?:max(?:imum)?|ceiling|up to|at most|under)\b")
 _BOUND_TAIL = re.compile(
     r"^\s*(?:,\s*)?(?:\(\s*)?(?:(?P<lower>at (?:a |the )?(?:minimum|least)|starting(?: rate| salary)?|to start|min|and (?:up|above|higher|more)|or (?:more|greater|higher|above)|minimum|"
-    r"and upwards?)|(?P<upper>at (?:a |the )?(?:maximum|most)|up to|and (?:down|below)|or (?:less|lower|below)|max(?:imum)?))\b(?:\s*\))?"
+    r"(?:and )?upwards?)|(?P<upper>at (?:a |the )?(?:maximum|most)|up to|and (?:down|below)|or (?:less|lower|below)|max(?:imum)?))\b(?:\s*\))?"
     r"|^\s*(?P<open>\+)(?=\s*(?:[.,;!?]|$))"
 )
 _ALTERNATIVE = re.compile(
@@ -136,9 +136,10 @@ _PAID_WEEKS = re.compile(
 )
 _MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 _LIMITED_SCHEDULE = re.compile(
-    r"\b(?:seasonal|temporary assignment|limited term|term[ -]time|(?:school|academic) year|"
+    r"\b(?:seasonal|temporary assignment|limited term|term[ -]time|(?:school|academic) (?:year|terms?|semesters?)|"
+    r"(?:school|classes) (?:is |are )?in session|school days? only|during (?:the )?semester|"
     r"(?:summer|winter|spring|autumn|fall)[ -](?:only|contract|assignment|term)|"
-    r"(?:half (?:of )?(?:the |a )?year|half-year)|\d+[ -]days? (?:only|contract|assignment)|"
+    r"(?:half (?:of )?(?:the |a |each |every )?year|half-year|(?:first|last|second) half|during term|term only)|\d+[ -]days? (?:only|contract|assignment)|"
     r"(?:contract|assignment|term) (?:lasts |of |for |is )?(?:only )?\d+[ -]days?|"
     r"unpaid (?:break|leave)|"
     r"(?:\d+|few|several|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]"
@@ -148,9 +149,12 @@ _LIMITED_SCHEDULE = re.compile(
 _INCLUSIVE = re.compile(
     r"^\s*(?:[.;]\s*(?:(?:(?:this|that|the|such) (?:amount|total|package|salary|figure|rate|sum)"
     r"|this|that|it|which) )?(?:already )?)?"
-    r"[,(:-]?\s*(?:inc\.|incl\.|(?:includ(?:es?|ing)|inclusive(?: of)?|with(?:in)? (?:a |an )?"
+    r"[,(:-]?\s*(?:comprising\b|"
+    rf"(?:with |plus )?(?:an? )?(?:{_CURRENCY}\s*{_AMOUNT}(?:\s*{_MAGNITUDE})? |\d+(?:\.\d+)?% )?"
+    r"(?:annual |performance |variable )?(?:bonus(?:es)?|commissions?|equity|benefits?|tips|incentives?) "
+    r"(?:(?:is|are) )?(?:already )?included\b|inc\.|incl\.|(?:includ(?:es?|ing)|inclusive(?: of)?|with(?:in)? (?:a |an )?"
     r"(?:bonus(?:es)?|commissions?|tips|equity|benefits?) included|of (?:which|this)|base (?:pay )?(?:plus|\+) (?:bonus|commission|variable pay)|"
-    r"(?:bonus(?:es)?|commission|benefits?|equity|tips) (?:is |are )?(?:already )?included|all[ -]in|total (?:package|compensation))\b)"
+    r"(?:bonus(?:es)?|commission|benefits?|equity|tips) (?:is |are )?(?:already )?included|all[ -]in|total (?:package|compensation)(?!\s*[:=]))\b)"
 )
 # A separate sentence can continue a rate table without repeating the salary heading.
 _NEXT_RATE = re.compile(
@@ -163,6 +167,10 @@ def _paid_weeks(text: str) -> tuple[int | None, str | None]:
     """An explicitly limited schedule must never silently become a 52-week job."""
     text = numeric_durations(text)
     text = re.sub(r"\b\d+ weeks? (?:of )?(?:paid )?(?:vacation|pto|holiday|annual leave)\b", "", text)
+    text = re.sub(
+        r"\bpaid for (?:only )?(\d{1,2}) (?:weeks?|wks?)(?=\s*(?:[.,;!?]|$))",
+        r"\1 paid weeks", text,
+    )
     matches = list(_PAID_WEEKS.finditer(text))
     values = {int(m["weeks"]) for m in matches}
     for m in matches:
@@ -257,7 +265,7 @@ def _currency(label: str | None, country: str) -> str | None:
 def _period(text: str | None) -> str | None:
     if text is None:
         return None
-    if text == "lpa" or any(word in text for word in ("year", "annual", "annum")) or text.endswith("yr"):
+    if text in {"lpa", "p.a"} or any(word in text for word in ("year", "annual", "annum")) or text.endswith("yr"):
         return "annual"
     if "month" in text or text.endswith("mo"):
         return "monthly"
@@ -416,8 +424,8 @@ def _provider_pay(posting: Posting) -> PayEvidence | None:
 
 
 _PAID_MONTHS = re.compile(
-    r"\b(?:paid|payable) for (?:(\d{1,2}) months (?:each|per|a) year|"
-    r"(?:exactly )?half (?:of )?(?:the |a )?year)(?=[.,;]|$)"
+    r"\b(?:paid|payable) (?:only )?for (?:only )?(?:(\d{1,2}) months (?:each|per|a) year|"
+    r"(?:exactly )?(?:the )?(?:(?:first|last|second) )?half (?:of )?(?:the |a |each |every )?year)(?=[.,;]|$)"
 )
 
 
@@ -477,13 +485,20 @@ def _annual_bounds(
     return (low, high), None, assumed
 
 
+_PACKAGE_LABEL = re.compile(r"^\s*(?:\(|,|-)\s*(?:ctc|cost[ -]to[ -]company|total compensation)\b(?!\s*[:=])")
 _RATE_PLACE = re.compile(
-    r"^\s*[(]?(?:for|in|within|at)\s+(?:the )?([a-z][a-z' -]{0,55}?)(?=\s*(?:[.,;:!?)]|$|"
+    r"^\s*(?:\(\s*(?:(?:for|in|within|at)\s+)?|(?:for|in|within|at)\s+)(?:the )?([a-z][a-z' -]{0,55}?)(?=\s*(?:[.,;:!?)]|$|"
     r"\bonly\b|\bplus\b|\band\b|\bor\b|\bwith\b))"
 )
 _RATE_LABEL = re.compile(rf"^[.;,]?\s*[a-z][a-z' -]{{1,40}}(?:\s+pays?|\s*:)\s*{_CURRENCY}\s*{_AMOUNT}")
 _NON_MARKET = re.compile(r"^(?:annual|base|full[ -]time|part[ -]time|this (?:role|job|position)|cash|salary|pay|"
-                         r"half |up to |the first |[a-z]+ (?:weeks?|months?))\b")
+                         r"half |per |up to |the first |[a-z]+ (?:weeks?|months?))\b")
+
+
+_RATE_REGION = re.compile(
+    r"^(?:,\s*|\s+|\s*\()(" + "|".join(sorted(US_REGIONS, key=len, reverse=True))
+    + r")(?=\s*(?:[,.;:!?)]|$|\bonly\b|\bplus\b|\bwith\b))"
+)
 
 
 def _pay_context(
@@ -500,17 +515,29 @@ def _pay_context(
     for quote in claims.values():
         for match in re.finditer(re.escape(quote), text):
             suffix = text[match.end():]
-            if _INCLUSIVE.match(suffix):
+            if _INCLUSIVE.match(suffix) or _PACKAGE_LABEL.match(suffix):
                 return "inclusive_package"
             place = _RATE_PLACE.match(suffix)
             if not place or _NON_MARKET.match(place[1]):
                 continue
             region = place[1].strip()
             if country == "us":
+                # A city and postal code can be written without a comma.
+                city, _, state = region.rpartition(" ")
+                if city and region not in US_REGIONS and state in US_REGIONS:
+                    if US_REGIONS[state] not in markets:
+                        return "unverified_pay_market"
+                    region = city
                 region = US_REGIONS.get(region, region)
             if region not in markets:
                 return "unverified_pay_market"
             rest = suffix[place.end():].removeprefix(" only")
+            # An identical city name does not establish the jurisdiction of this rate.
+            if country == "us" and (state := _RATE_REGION.match(rest)):
+                if US_REGIONS[state[1]] not in markets:
+                    return "unverified_pay_market"
+                rest = rest[state.end():]
+            rest = rest.lstrip(" )")
             if _RATE_LABEL.match(rest):
                 return "conflicting_pay_claims"
             if _INCLUSIVE.match(rest):

@@ -17,6 +17,7 @@ from .duplicates import review_pairs
 from .evidence import EvidenceStore
 from .grounding import normalized, parse_date
 from .metrics import analyse_market
+from .salary import MIN_PAY_OBSERVATIONS
 from .search import DEFAULT_SEARCH_WINDOW_DAYS, propose_search, query_counts
 from .state import ScoutState
 
@@ -277,5 +278,6 @@ def brief_summary(
         coverage = f"{disclosed} of {count} postings disclosed pay and {comparable} supported annual comparison"
         second = (f"{coverage}, with the middle half at {band.currency} {band.low:,.0f} to "
                   f"{band.high:,.0f} per year{qualifier}." if band else
-                  f"{coverage}, too few for a reliable salary range.")
+                  f"{coverage}, too few for a reliable salary range." if comparable < MIN_PAY_OBSERVATIONS else
+                  f"{coverage}, but the pay evidence could not be reconciled.")
     return " ".join([first, second, *(["Retrieval or review coverage was incomplete."] if incomplete else [])])

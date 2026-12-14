@@ -13,7 +13,7 @@ _MODE = re.compile(r"\b(remote|hybrid|on[ -]?site)\b")
 _CODES = "|".join(sorted(set(CURRENCIES.values())))
 _CURRENCY = re.compile(rf"(?:^|[,;]\s*)({_CODES})(?=\s*(?:[,;.!]|$))", re.IGNORECASE)
 _FILTER_PHRASES = {
-    "remote": r"(?:100% work from home|work(?:ing)?[ -]from[ -]home|wfh|fully distributed|remote work)",
+    "remote": r"(?:100% work from home|home[ -]based|work(?:ing)?[ -]from[ -]home|wfh|fully distributed|remote work)",
     "onsite": r"(?:wfo|in[ -]person|on[ -]premises|office only|office[ -]based|(?:must )?work(?:ing)? (?:from|in|at) (?:the )?office|in[ -]office)",
     "junior": r"(?:entry[ -]level|fresh graduates?|(?:new|recent) grad(?:uate)?s?|(?:for )?freshers?|graduate level)",
     "intern": r"(?:internships?|interns)",
@@ -38,6 +38,10 @@ _MONEY_CUE = (
     r"(?:please )?(?:use|report in|convert to|show in|display in|quote in))"
     r"(?:\s*[:=]\s*|\s+)"
 )
+_CURRENCY_FIRST = re.compile(
+    rf"\b({_CODES})(?:[ -]denominated)?\s+(?:salar(?:y|ies)|pay|compensation|wages?|figures?|amounts?)\b",
+    re.IGNORECASE,
+)
 _MONEY = re.compile(
     rf"(?:(?:{_MONEY_CUE}|\bin\s+)(?P<code>{_CODES})|(?:{_MONEY_CUE})?(?P<name>{'|'.join(_MONEY_NAMES.values())}))\b",
     re.IGNORECASE,
@@ -47,7 +51,9 @@ _DURATION = re.compile(rf"\b({DURATION_COUNT})[ -]*(?:calendar )?(days?|d|weeks?
 # Classify non-search intervals before converting the remaining durations to posting ages.
 _COUNT_UNIT = r"\d+[ -]*(?:days?|weeks?|wks?|hours?|hrs?|months?)\b"
 _NON_POSTING_TIME = re.compile(
-    rf"\b{_COUNT_UNIT}\s+(?:(?:a|per|each|every) week|(?:working |work[ -]?)week|"
+    rf"\b{_COUNT_UNIT}'?\s+(?:(?:of )?(?:paid |unpaid )?(?:pto|vacation|annual leave|leave|holidays?|sick leave)|"
+    r"(?:of )?(?:remote work|working remotely|work from home)(?: weekly| per week)?|"
+    r"(?:a|per|each|every) week|(?:working |work[ -]?)week|"
     r"(?:in|at|from) (?:the )?office|on[ -]?site|at home|remote|contract|assignment|"
     r"notice(?: period)?|(?:of|after|from|before) (?:the )?(?:hire|hiring|joining|start date|onboarding))\b"
     rf"|\b(?:contract(?: lasts)?|assignment|notice period|start|join|onboard|hire|hiring)"
@@ -82,6 +88,7 @@ def _filter_text(message: str) -> str:
         )
         return ", " + code + ","
 
+    text = _CURRENCY_FIRST.sub(r", \1,", text)
     text = _MONEY.sub(money, text)
     text = re.sub(rf"\b({_CODES}) only\b", r", \1,", text, flags=re.IGNORECASE)
     text = re.sub(r",\s*please\b", ",", text)
@@ -171,7 +178,7 @@ def _explicit_filters(text: str) -> dict:
 def filter_evidence(message: str, values: dict) -> dict[str, str]:
     """Keep original short spans only. Never copy an entire free-form request into a brief."""
     spans = {
-        "currency": [_MONEY, re.compile(rf"\b(?:{_CODES})\b", re.IGNORECASE)],
+        "currency": [_CURRENCY_FIRST, _MONEY, re.compile(rf"\b(?:{_CODES})\b", re.IGNORECASE)],
         "days": [
             re.compile(
                 r"\b(?:last|past|previous)\s+(?:week|month)\b|"

@@ -159,7 +159,7 @@ _SHORT_CITY = {
 
 _MARKET_CORRECTION = re.compile(
     r"(?:^|[.,;!?]\s*|\s+)(?:actually[,]? (?:use |choose |search (?:in )?)?|"
-    r"correction[: ,]+|i meant |switch to |change (?:it )?to |use instead )",
+    r"correction[: ,]+|i meant |make (?:that|it) |switch to |change (?:it )?to |use instead )",
     re.IGNORECASE,
 )
 
@@ -246,6 +246,17 @@ def _market_conflict(message: str, scope: HiringRequest) -> bool:
     text = normalized(re.sub(r"\bOR(?=\s*(?:[,;.!?]|USA\b|US\b|$))", "Oregon", message))
     if re.search(r"\b(?:or|versus|vs)\s+(?=[a-z0-9])|\bexcept\s+(?:downtown|the city|the metro)\b", text):
         return True
+    # A model may choose one of several named markets even though the user
+    # has not. Restrict this test to geography, not "SQL and Python" filters.
+    if re.search(r"\b(?:neither|nor)\b", text):
+        return True
+    locality = normalized(scope.location.split(",")[0])
+    for side in re.split(r"\s+and\s+|\s*/\s*", text):
+        if side == text or contains(side, locality):
+            continue
+        if (_explicit_us_state(side) or normalized(side.strip(" ,.")) in CITY_NAMES
+                or any(contains(side, city) for city in _SHORT_CITY.get(_explicit_us_state(text), ()))):
+            return True
     rejected = re.findall(
         r"\b(?:not|except|exclude|excluding|avoid|instead of|rather than)\s+(?:in |the )?([^,;.!?]+)", text
     )

@@ -140,7 +140,12 @@ def _audit(store: EvidenceStore, brief: MarketBrief, *,
                 or measured.recommendations.title != brief.recommendations.title):
             raise ReportUnavailable("sample_integrity_failed")
         # Legacy reports used a shorter explanation. Never accept a changed label or cohort.
-        if (notes.versions.execution_mode is None
+        inputs = measured.outlook.inputs
+        previous_reason = (
+            f"Insufficient evidence from {inputs['dated_ads_in_cohort']} dated ads and "
+            f"{inputs['known_employers']} known employers in the 30-day cohort to judge hiring difficulty."
+        )
+        if ((notes.versions.execution_mode is None or brief.hiring_outlook.reason == previous_reason)
                 and brief.hiring_outlook.model_dump(exclude={"reason"})
                 == measured.outlook.model_dump(exclude={"reason"})):
             brief.hiring_outlook = measured.outlook
