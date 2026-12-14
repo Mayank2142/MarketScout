@@ -25,8 +25,7 @@ These [historical Adzuna runs](samples/README.md) used OpenAI for tool selection
 
 *An offline browser test shows the report layout. These six synthetic postings illustrate a directional estimate.*
 
-<details>
-<summary><strong>See the search workspace and evidence inspector</strong></summary>
+#### Search workspace and evidence inspector
 
 **Plan the search.** Enter a role and market, then choose whether to review the query before retrieval.
 
@@ -37,8 +36,6 @@ These [historical Adzuna runs](samples/README.md) used OpenAI for tool selection
 ![Evidence tab showing the selected pay median, low confidence, filters and a link to its calculation](docs/screenshots/evidence.png)
 
 Both captures use the isolated test workspace. The 3D instrument is optional. Reduced-motion and non-WebGL browsers have a static view.
-
-</details>
 
 - **Control the search.** Edit a proposed role or location, approve the revised plan, or reopen a paused search from **Saved briefs → Needs input**. [India search and Hindi/Hinglish intake](docs/india-depth.md) · [Multi-city search](docs/multi-market.md)
 - **Compare markets.** Organize briefs in [projects](docs/projects.md), ask questions across up to three [saved markets](docs/ask-my-markets.md), and see why a numeric comparison may be unsafe. [Watchlists](docs/watchlists.md) track changes across captures.
@@ -73,8 +70,7 @@ uv run --locked python -m uvicorn scout.api:app --host 127.0.0.1 --port 8765 --n
 
 Open `http://127.0.0.1:8765/`. Try `Engineer, Texas` with **Review search plan** selected. Confirm the discipline and city, then inspect the proposed titles, posting target and date window before approval.
 
-<details>
-<summary><strong>Run from the CLI</strong></summary>
+### Run from the CLI
 
 Stop the web server first if it uses the same data directory. Replace `RUN_ID` with the returned UUID once the brief is available.
 
@@ -84,8 +80,6 @@ uv run --locked python -m scout.cli --live export RUN_ID --format md
 ```
 
 For the model-required path use `--live --assessment` before the subcommand. See [resume and verification commands](docs/assessment-run.md).
-
-</details>
 
 ## Architecture
 
@@ -111,8 +105,7 @@ flowchart TD
     class Journal,Checkpoints,Evidence store
 ```
 
-<details>
-<summary><strong>Follow one request from clarification to a saved brief</strong></summary>
+### From clarification to a saved brief
 
 ```mermaid
 sequenceDiagram
@@ -139,8 +132,6 @@ sequenceDiagram
 
 Editing a plan sends the request back through intake for fresh approval. Clarification stops after two rounds. Search can expand at most twice within the approved boundaries. A partial report records gaps in coverage. A provider failure alone cannot establish zero demand.
 
-</details>
-
 | Engineering decision | Why it matters |
 | --- | --- |
 | [Checkpointed interrupts](src/scout/graph.py) and a separate [action journal](src/scout/run_journal.py) | The journal covers the gap between HTTP acceptance and the first graph checkpoint. The checkpoint preserves answers and progress after a pause. |
@@ -148,8 +139,7 @@ Editing a plan sends the request back through intake for fresh approval. Clarifi
 | [Evidence checks](src/scout/grounding.py) before [calculation](src/scout/metrics.py) | “Python and either SQL or Tableau” keeps Python mandatory. A waiver for one skill leaves the others intact. Location exclusions can override an advertised remote label. |
 | [Pay rules](src/scout/salary.py) across all outputs | MarketScout withholds the median and quartiles below five comparable salaries in one currency. A partial sample or assumed full-time hours makes an otherwise usable estimate directional. [Comparison rules](src/scout/compare.py) are stricter. |
 
-<details>
-<summary><strong>Storage, technology stack and repository map</strong></summary>
+### Storage, technology stack and repository map
 
 The [evidence schema](src/scout/schema.sql) keys each run by UUID. Its child tables store page receipts (`pages`), posting dispositions and analysis (`postings`), provider attempts (`api_calls`) and numbered report snapshots (`report_revisions`). [Reverification](docs/assessment-run.md#recheck-a-saved-report-offline) preserves the original cohort. A wrong market requires a new search.
 
@@ -174,8 +164,6 @@ scripts/         Evaluation and operational utilities
 ```
 
 [Graph state reference](docs/graph-state.md) · [One-page technical write-up](docs/technical-writeup.md) · [Quality thresholds](docs/quality-validation.md)
-
-</details>
 
 ## API
 
