@@ -4,6 +4,20 @@
 
 The public site runs as static assets on a Cloudflare workers.dev subdomain. Its API runs on the existing AWS EC2 host. The reviewer service has its own origin and database. Public pages use aggregates from the published examples. A guest draft stays in the current tab until the visitor explicitly hands it to the sign-in flow.
 
+## Sign in on the public site
+
+1. [Open MarketScout](https://marketscout.arket--cout--gent.workers.dev/) and select **Sign in → Continue with Google**. Choose the Google account the operator approved. You can leave the access key field empty.
+2. The workspace opens after the server checks membership. Each Google identity gets a separate library. To open research created with a workspace key, sign in with that key instead.
+3. Use **Sign out** to end the session. **Continue as guest** is available to everyone without an invitation or a provider call.
+
+![MarketScout sign-in dialog with Google and workspace key options](screenshots/google-login.png)
+
+If the popup closes before you choose an account, retry from **Sign in**. If the browser blocks the popup, allow popups for this site only. If Google succeeds but MarketScout denies access, check the selected address with the workspace operator. Never send tokens or workspace keys in a support request.
+
+### Hosted verification
+
+On 14 December 2026, an approved account completed Google sign-in on the public domain, reopened the same private workspace after a reload and signed out to the public page. Separate checks covered popup cancellation, workspace-key access, guest downloads and rejection of an invalid login proof. These checks did not start a research run.
+
 ## Access and privacy
 
 Member keys remain supported. The optional Google button uses [Firebase Authentication](https://firebase.google.com/docs/auth/web/google-signin). It only appears in a build configured with a Firebase project. The browser loads the public Firebase web settings at sign-in and keeps Firebase authentication in memory. It exchanges a fresh Firebase ID token for a MarketScout session and signs out of the Firebase SDK. No Firebase service account, Google password or OAuth client secret belongs in the frontend.

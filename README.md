@@ -210,11 +210,11 @@ npm --prefix frontend run test:e2e
 
 ## Deployment and limits
 
-The [public frontend](https://marketscout.arket--cout--gent.workers.dev/) runs on a free Cloudflare subdomain and uses the AWS API. Guest browsing and workspace-key login are live. Firebase Google sign-in is implemented behind a configuration switch. Activation requires a verified Spark project and Google provider setup. [Hosting and authentication guide](docs/hosted-sign-in.md)
+The [public frontend](https://marketscout.arket--cout--gent.workers.dev/) runs on a free Cloudflare subdomain and uses the AWS API. Approved members can choose **Sign in → Continue with Google** using Firebase Authentication. Google access is invite-only. Existing workspace keys still open their own separate libraries. [Hosting and authentication guide](docs/hosted-sign-in.md)
 
 **Guest access on shared servers.** Signed-out visitors open the public landing page. Choose **Continue as guest** to browse the [published Bengaluru and Austin examples](samples/README.md), compare sample coverage or download a summary. **Plan a search** creates a draft in memory. Choosing **Sign in with this request** transfers it into the search form with plan review selected. The member still needs to submit it. Guest tools make no AI or jobs requests. The globe uses [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) land data.
 
-**Private workspace.** Members use **Sign in** for saved research and live runs. Sign-out clears workspace drafts. The designated operator can check daily provider attempts in **Settings → Workspace usage**. These counters measure calls, not account balances. Local single-user mode opens the workspace directly.
+**Private workspace.** Use the same [sign-in method](docs/hosted-sign-in.md#sign-in-on-the-public-site) each time to return to saved research and live runs. Sign-out clears workspace drafts. The designated operator can check daily provider attempts in **Settings → Workspace usage**. These counters measure calls, not account balances. Local single-user mode opens the workspace directly.
 
 - **Local research** uses `data/` by default. Set `SCOUT_DATA_DIR` to change it. Keep one server process per directory and back up the databases together. The local service is for loopback use.
 - **Shared research** requires an exact HTTPS origin, provisioned accounts and provider allowances. Follow the [single-host setup](docs/shared-workspace.md) and [recovery guide](docs/team-review.md). The worker limits concurrency, so busy teams may encounter a queue.
