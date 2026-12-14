@@ -80,8 +80,8 @@ _CUE = re.compile(
 _LOWER = re.compile(r"\b(?:min(?:imum)?|floor|starts? at|starting|from|at least|over)\b")
 _UPPER = re.compile(r"\b(?:max(?:imum)?|ceiling|up to|at most|under)\b")
 _BOUND_TAIL = re.compile(
-    r"^\s*(?:,\s*)?(?:\(\s*)?(?:(?P<lower>starting(?: rate| salary)?|min|and (?:up|above)|or (?:more|higher|above)|minimum|"
-    r"and upwards?)|(?P<upper>and (?:down|below)|or (?:less|lower|below)|max(?:imum)?))\b(?:\s*\))?"
+    r"^\s*(?:,\s*)?(?:\(\s*)?(?:(?P<lower>starting(?: rate| salary)?|to start|min|and (?:up|above|higher|more)|or (?:more|greater|higher|above)|minimum|"
+    r"and upwards?)|(?P<upper>up to|and (?:down|below)|or (?:less|lower|below)|max(?:imum)?))\b(?:\s*\))?"
     r"|^\s*(?P<open>\+)(?=\s*(?:[.,;!?]|$))"
 )
 _ALTERNATIVE = re.compile(
@@ -127,16 +127,27 @@ _SCHEDULE_HINT = re.compile(
 
 
 _PAID_WEEKS = re.compile(
-    r"\b(\d{1,3})\s*(?:paid |working )?(?:weeks?|wks?)\s*"
+    r"\b(?P<weeks>\d{1,3})\s*(?:"
+    r"(?:paid |working )?(?:weeks?|wks?)\s*"
     r"(?:(?:per |a |each |every |/\s*)(?:year|yr)|annually|yearly|of (?:paid )?work per year)\b"
+    r"|paid (?:weeks?|wks?)(?=\s*(?:[.,;!?]|$)))"
 )
+_MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 _LIMITED_SCHEDULE = re.compile(
     r"\b(?:seasonal|temporary assignment|limited term|term[ -]time|school year|summer only|unpaid (?:break|leave)|"
-    r"(?:\d+|few|several)[ -](?:weeks?|months?|wks?)\b|(?:weeks?|months?) (?:per|a|each) year)\b"
+    r"(?:\d+|few|several|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]"
+    r"(?:(?:unpaid|paid|working) )?(?:weeks?|months?|wks?)\b|(?:weeks?|months?) (?:per|a|each) year)\b"
+    rf"|\b{_MONTH}\s*(?:to|through|until|-)\s*{_MONTH}\b"
 )
 _INCLUSIVE = re.compile(
-    r"^\s*[,(:-]?\s*(?:includ(?:es?|ing)|inclusive(?: of)?|with(?:in)? (?:a |an )?"
-    r"(?:bonus|commission|tips|equity) included|of which|all[ -]in|total package)\b"
+    r"^\s*(?:[.;]\s*(?:(?:this|that|it|which|the (?:amount|total|package|salary)) )?)?"
+    r"[,(:-]?\s*(?:inc\.|incl\.|(?:includ(?:es?|ing)|inclusive(?: of)?|with(?:in)? (?:a |an )?"
+    r"(?:bonus(?:es)?|commissions?|tips|equity|benefits?) included|of which|all[ -]in|total (?:package|compensation))\b)"
+)
+# A separate sentence can continue a rate table without repeating the salary heading.
+_NEXT_RATE = re.compile(
+    rf"^\s*(?:[.;]\s*)?(?:{_CURRENCY}\s*{_AMOUNT}(?:\s*{_MAGNITUDE})?"
+    rf"(?:\s*{_PERIOD})?)\s+(?:for|in|at|within)\s+"
 )
 
 
@@ -144,7 +155,7 @@ def _paid_weeks(text: str) -> tuple[int | None, str | None]:
     """An explicitly limited schedule must never silently become a 52-week job."""
     text = re.sub(r"\b\d+ weeks? (?:of )?(?:paid )?(?:vacation|pto|holiday|annual leave)\b", "", text)
     matches = list(_PAID_WEEKS.finditer(text))
-    values = {int(m[1]) for m in matches}
+    values = {int(m["weeks"]) for m in matches}
     for m in matches:
         if re.search(r"(?:[.\d-]|-\s*|up to |at least |about |approx(?:imately)? |\bto |\bor |unpaid )$",
                      text[:m.start()]) or re.match(r"\s*(?:maximum|minimum|or \d+)", text[m.end():]):
@@ -153,7 +164,8 @@ def _paid_weeks(text: str) -> tuple[int | None, str | None]:
         return None, "conflicting_paid_weeks"
     if values:
         weeks = values.pop()
-        if 1 <= weeks <= 52 and not re.search(r"\d+[- ](?:weeks?|months?)\b", _PAID_WEEKS.sub("", text)):
+        remainder = _PAID_WEEKS.sub("", text)
+        if 1 <= weeks <= 52 and not re.search(r"\d+[- ](?:unpaid )?(?:weeks?|months?)\b", remainder):
             return weeks, None
         return None, "unverified_paid_weeks"
     if _LIMITED_SCHEDULE.search(text):
@@ -261,7 +273,7 @@ def _match_pay(match: re.Match[str], snippet: str, country: str) -> tuple[PayEvi
     period_token = match["period"]
     suffix = snippet[match.end():]
     base_suffix = _BASE_SUFFIX.match(suffix)
-    if _NON_BASE_SUFFIX.search(suffix):
+    if _NON_BASE_SUFFIX.search(suffix) and not (cue and _INCLUSIVE.match(suffix)):
         return None
     clause = _CLAUSE_BREAK.split(snippet[:start])[-1].strip()
     if re.search(rf"\b{_NON_BASE}\b", clause) and not (cue and "base" in cue[0]):
@@ -343,7 +355,16 @@ def _claims(text: str, country: str) -> tuple[dict[PayEvidence, str], bool]:
         if not parsed:
             continue
         evidence, quote = parsed
-        tail = _SENTENCE_END.split(snippet[match.end():], maxsplit=1)[0]
+        suffix = snippet[match.end():]
+        tail, *following = _SENTENCE_END.split(suffix, maxsplit=1)
+        continuation = following[0] if following else ""
+        other_rate = _NEXT_RATE.match(continuation)
+        if other_rate and not _NON_BASE_SUFFIX.match(continuation[other_rate.end():]):
+            conflict = True
+        if match["high"] and re.search(r"\band\b", match[0]) and re.search(
+            r"\b(?:cities|markets|locations|regions|offices|states|grades|levels)\b", tail
+        ):
+            conflict = True
         for alternative in _ALTERNATIVE.finditer(tail):
             # A second monetary amount can inherit the pay cue across a location or grade.
             # Don't confuse "and 3 years of experience" with an alternative salary.
@@ -419,7 +440,7 @@ def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayOb
     sources: list[PayEvidence] = []
     claims, conflict = _claims(posting.description, country)
     text = normalized(posting.description)
-    if any(_INCLUSIVE.match(text[text.index(quote) + len(quote):]) for quote in claims.values()):
+    if any(_INCLUSIVE.match(text[m.end():]) for quote in claims.values() for m in re.finditer(re.escape(quote), text)):
         return PayObservation(True, reason="inclusive_package", source="text")
     if conflict:
         return PayObservation(True, reason="conflicting_pay_claims", source="text")

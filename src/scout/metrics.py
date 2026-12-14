@@ -20,7 +20,7 @@ from .contracts import (
 from .grounding import contains, ground, normalized, parse_date
 from .salary import MIN_PAY_OBSERVATIONS, PayObservation, observe_pay
 
-_PAY_VERSION = "base-pay-v7"
+_PAY_VERSION = "base-pay-v8"
 
 _FORMULA_VERSION = "v1"
 _UNKNOWN_EMPLOYERS = {"unknown", "confidential", "undisclosed", "not provided", "n/a", "na"}
@@ -277,7 +277,7 @@ def _requested_skills(
             f"{name} was requested in {count} of {text_ads} available snippets "
             f"({required[name]} required, {count - required[name]} preferred).",
             ids, text_ads, count, "postings", window, _ratio(text_ads, len(rows)), ceiling,
-            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v6",
+            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v7",
         ))
     return ranked, findings
 
