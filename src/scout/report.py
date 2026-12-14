@@ -1,6 +1,7 @@
 """Compose a validated brief from committed evidence, with no model-written figures."""
 
 from .adzuna import Adzuna
+from .config import OPENAI_ADAPTER
 from .contracts import (
     AdzunaAttribution,
     Exchange,
@@ -200,6 +201,7 @@ class ReportWorkflow:
                     execution_mode=("fixture" if self.fixture else "local"
                                     if manifest.get("analysis_version") == "local-title-v1" else "gemini"
                                     if manifest.get("model_config", {}).get("adapter") == "gemini-generateContent-v1"
+                                    else "openai" if manifest.get("model_config", {}).get("adapter") == OPENAI_ADAPTER
                                     else None),
                     model=manifest.get("model") if not self.fixture else None,
                     catalog=manifest.get("catalog_version", "unknown"),

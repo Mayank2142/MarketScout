@@ -67,7 +67,7 @@ def _evidence_index(brief: MarketBrief, rows: list[tuple[Posting, Extraction]], 
 
 
 def _verify_model_evidence(store: EvidenceStore, brief: MarketBrief, pages: list[dict], rows: list) -> None:
-    """Require model receipts for every executed query and accepted posting in a Gemini bundle."""
+    """Require model receipts for every executed query and accepted posting in a model-reviewed bundle."""
     def receipts(operation: str) -> list[dict]:
         return [json.loads(attempt["receipt_json"]) for attempt in store.calls(brief.run_id, operation)
                 if attempt["outcome"] == "ok"]
@@ -124,7 +124,7 @@ def _audit(store: EvidenceStore, brief: MarketBrief, *,
         or notes.usage != store.usage(run_id)
     ):
         raise ReportUnavailable("sample_integrity_failed")
-    if notes.versions.execution_mode == "gemini":
+    if notes.versions.execution_mode in {"gemini", "openai"}:
         _verify_model_evidence(store, brief, pages, rows)
     window = max((page["query"]["days"] for page in pages), default=brief.scope.days or 30)
     incomplete = brief.status == "partial"

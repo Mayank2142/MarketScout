@@ -1,11 +1,11 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, BookOpenCheck, MessageCircleQuestion, SendHorizontal } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { z } from "zod/mini";
 import { Button } from "../../components/ui/button";
 import { Notice } from "../../components/ui/feedback";
-import { errorMessage, runPath, scoutJson } from "../../lib/api";
+import { providerLabel, settingsQuery, errorMessage, runPath, scoutJson } from "../../lib/api";
 import { utcDate } from "../../lib/presentation";
 import { claimReference, type MarketBrief } from "../report/contracts";
 import { path, type Project, type Update } from "./api";
@@ -47,6 +47,8 @@ function EvidenceLink({ cite }: { cite: z.infer<typeof citation> }) {
 export function AskMarkets({ item, reports, change, busy }: {
   item: Project; reports: (MarketBrief | undefined)[]; change: (action: Update) => void; busy: boolean;
 }) {
+  const settings = useQuery({ ...settingsQuery, enabled: item.source === "live" });
+  const provider = providerLabel(settings.data?.model_provider);
   const [chosen, choose] = useState(item.markets.length <= 3 ? item.markets.map(m => m.run_id) : []);
   const [question, setQuestion] = useState("");
   const ask = useMutation({
@@ -127,11 +129,11 @@ export function AskMarkets({ item, reports, change, busy }: {
     {item.source === "live" && <div className="ask-translate">
       <Button variant="quiet" disabled={pending || !question.trim()}
         onClick={() => { ask.reset(); translation.mutate(question.trim()); }}>
-        {translation.isPending ? "Translating…" : "Translate to English with Gemini"}
+        {translation.isPending ? "Translating…" : "Translate to English with " + provider}
       </Button>
-      <small>Optional. Sends only your question to Google Gemini. Leave out private details.</small>
+      <small>Optional. Sends only your question to {provider}. Leave out private details.</small>
       <div aria-live="polite">
-        {translation.isError && <Notice error>Gemini translation unavailable. Check your key or quota, or ask directly.</Notice>}
+        {translation.isError && <Notice error>{provider} translation unavailable. Check your key or quota, or ask directly.</Notice>}
         {translation.data && <>
           <p dir="auto">{translation.data.question}</p>
           <small>Check locations, skills and dates before asking.</small>

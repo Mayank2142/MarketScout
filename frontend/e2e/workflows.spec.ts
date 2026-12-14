@@ -70,6 +70,10 @@ test("saves currency, edits a checkpointed search plan, and shows the approved s
   await page.goto("/");
   try {
     await page.getByRole("link", { name: "Settings" }).click();
+    const provider = page.getByLabel("AI provider", { exact: true });
+    await expect(provider).toHaveValue("gemini");
+    await expect(provider.locator('option[value="openai"]')).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Save provider" })).toBeDisabled();
     const currency = page.getByLabel("Default report currency");
     await currency.selectOption("CAD");
     await page.getByRole("button", { name: "Save preference" }).click();
@@ -359,8 +363,9 @@ test("keeps fixture mode usable when live providers need configuration", async (
     await expect(page.getByLabel("Hiring request")).toHaveValue("Data Analyst, Pune, India");
     await expect(page.getByLabel(/Review search plan/)).toBeChecked();
   }
-  await page.getByRole("radio", { name: "Synthetic fixture" }).focus();
-  await page.keyboard.press("Space");
+  const fixtureSource = page.getByRole("radio", { name: "Synthetic fixture" });
+  await fixtureSource.press("Space");
+  await expect(fixtureSource).toBeChecked();
   await expect(page.getByRole("button", { name: "Start search" })).toBeEnabled();
 });
 

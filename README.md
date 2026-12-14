@@ -6,7 +6,11 @@
 
 **MarketScout turns a hiring request into a brief you can audit, down to each job posting.** A LangGraph workflow behind FastAPI clarifies the role and location, searches Adzuna, and reports hiring activity, advertised pay and requested skills.
 
-[Read a sample brief](samples/clear/brief.md) · [Run locally](#quick-start) · [Architecture](#architecture) · [API](#api) · [Verification](#verification) · [Reviewer access](#deployment-and-limits)
+[Open MarketScout](https://marketscout.arket--cout--gent.workers.dev/) · [Read a sample brief](samples/clear/brief.md) · [Run locally](#quick-start) · [Architecture](#architecture) · [API](#api) · [Verification](#verification) · [Reviewer access](#deployment-and-limits)
+
+[![Public MarketScout home with a rotating globe and guest access](docs/screenshots/guest-home.png)](https://marketscout.arket--cout--gent.workers.dev/)
+
+**Explore without an account.** Drag the globe or use the arrow keys. Press Home or choose Recenter to return to the selected market. Switch between Bengaluru and Austin, compare sample coverage and download a summary. Reduced-motion preferences stop automatic rotation.
 
 ## What can you tell a hiring manager?
 
@@ -17,7 +21,7 @@ In the [Bengaluru data analyst search](samples/clear/brief.md), 50 relevant post
 | `Data Analyst, Bangalore` | A clear request goes straight to search. | [Brief](samples/clear/brief.md) · [JSON](samples/clear/brief.json) |
 | `Engineer, Texas` | The agent asks for clarification before fetching jobs. The same run resumes for a mechanical engineer in Austin. | [Conversation](samples/ambiguous/conversation.md) · [Brief](samples/ambiguous/brief.md) |
 
-These [historical Adzuna runs](samples/README.md) used OpenAI for tool selection. The current application uses local rules or Gemini. You can read both samples without credentials.
+These [historical Adzuna runs](samples/README.md) used OpenAI for tool selection. The web app defaults to Gemini for AI tasks. [Settings → AI provider](docs/ai-providers.md) also supports OpenAI when non-billable access and data-transfer permission have been verified. Local analysis remains available. You can read both samples without credentials.
 
 ### Inside the workspace
 
@@ -60,7 +64,8 @@ Copy [`.env.example`](.env.example) to `.env` in the repository root. Choose a m
 | --- | --- | --- |
 | Local analysis | Set `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`. Leave both flags at `0`. | Live Adzuna search with local intake and posting review. |
 | Gemini-assisted | Add `GEMINI_API_KEY`, select an available `GEMINI_MODEL` and set `SCOUT_ADZUNA_MODEL_TRANSFER=1` only with [permission](docs/evidence-and-permissions.md). | Gemini proposes scope and tool arguments and reviews posting snippets. Python validates them. |
-| Assessment | Use the Gemini settings plus `SCOUT_ASSESSMENT_MODE=1`. | Requires model-assisted search. Missing authorization or configuration blocks the run. [Assessment guide](docs/assessment-run.md) |
+| OpenAI (optional) | Follow the [private operator setup](docs/ai-providers.md). An API key alone does not unlock usage. | Supports the same scope, tool, review, translation and assistant paths. No automatic model switching. |
+| Assessment | Use the authorized model settings plus `SCOUT_ASSESSMENT_MODE=1`. | Requires model-assisted search. Missing authorization or configuration blocks the run. [Assessment guide](docs/assessment-run.md) |
 
 `ADZUNA_COUNTRIES` defaults to `us,gb,in`. Restart after changing settings. Without credentials you can open the UI and run [offline checks](#verification). Synthetic jobs are confined to pytest.
 
@@ -94,7 +99,7 @@ flowchart TD
     CLI["Python CLI"] --> Service
     Service --> Graph["LangGraph StateGraph"]
     Graph <--> Checkpoints[("SQLite checkpoints")]
-    Graph -. Authorized proposals and review .-> Gemini["Gemini"]
+    Graph -. Authorized proposals and review .-> Gemini["Gemini by default or approved OpenAI"]
     Graph --> Tool["Validated search tool"]
     Tool --> Adzuna["Adzuna Jobs API"]
     Graph <--> Evidence[("Postings, receipts and briefs")]
@@ -204,6 +209,12 @@ npm --prefix frontend run test:e2e
 [Continuous integration](.github/workflows/checks.yml) runs on pull requests and pushes to `main`. The [claim context tests](tests/test_claim_context.py) check whether corrected markets, pay exclusions and skill alternatives survive publication. [Quality validation](docs/quality-validation.md) separates offline checks from live observations.
 
 ## Deployment and limits
+
+The [public frontend](https://marketscout.arket--cout--gent.workers.dev/) runs on a free Cloudflare subdomain and uses the AWS API. Guest browsing and workspace-key login are live. Firebase Google sign-in is implemented behind a configuration switch. Activation requires a verified Spark project and Google provider setup. [Hosting and authentication guide](docs/hosted-sign-in.md)
+
+**Guest access on shared servers.** Signed-out visitors open the public landing page. Choose **Continue as guest** to browse the [published Bengaluru and Austin examples](samples/README.md), compare sample coverage or download a summary. **Plan a search** creates a draft in memory. Choosing **Sign in with this request** transfers it into the search form with plan review selected. The member still needs to submit it. Guest tools make no AI or jobs requests. The globe uses [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) land data.
+
+**Private workspace.** Members use **Sign in** for saved research and live runs. Sign-out clears workspace drafts. The designated operator can check daily provider attempts in **Settings → Workspace usage**. These counters measure calls, not account balances. Local single-user mode opens the workspace directly.
 
 - **Local research** uses `data/` by default. Set `SCOUT_DATA_DIR` to change it. Keep one server process per directory and back up the databases together. The local service is for loopback use.
 - **Shared research** requires an exact HTTPS origin, provisioned accounts and provider allowances. Follow the [single-host setup](docs/shared-workspace.md) and [recovery guide](docs/team-review.md). The worker limits concurrency, so busy teams may encounter a queue.

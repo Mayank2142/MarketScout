@@ -2,7 +2,9 @@ import { queryOptions } from "@tanstack/react-query";
 import type { ZodMiniType } from "zod/mini";
 import { acceptedSchema, errorSchema, preferencesSchema, settingsSchema, type Source } from "./contracts";
 
-const root = "/api/v1";
+const base = import.meta.env.VITE_SCOUT_API_ORIGIN || "";
+if (base && (new URL(base).origin !== base || !base.startsWith("https://"))) throw new Error("Invalid API origin");
+const root = base + "/api/v1";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -43,11 +45,16 @@ const messages: Record<string, string> = {
   unexpected_response: "Market Scout returned an unexpected response. Refresh and try again.",
   live_unavailable: "Adzuna search is unavailable. Check the server credentials and live search settings.",
   translation_disabled: "Translation is disabled in this workspace.",
-  translation_unavailable: "Gemini translation is unavailable. Try the local glossary or enter the request in English.",
+  openai_unavailable: "OpenAI is locked. Ask the operator to verify free access and data permission.",
+  translation_unavailable: "AI translation is unavailable. Try the local glossary or enter the request in English.",
   translation_limit: "The translation allowance is unavailable. Try the local glossary.",
   source_policy_denied: "This report is unavailable under the current source policy.",
   run_not_found: "No saved run matches that ID and data source.",
   signin_required: "Sign in again to open your workspace.",
+  google_not_invited: "This Google account is not approved for this workspace. Contact the operator for access.",
+  invalid_google_signin: "This Google sign-in could not be verified. Sign in again.",
+  google_unavailable: "Google sign-in is temporarily unavailable. Try again or use a workspace key.",
+  cookies_blocked: "Your browser blocked the private session. Allow cookies for this site to continue.",
   invalid_access_key: "That access key is invalid or has been revoked.",
   daily_run_limit: "You reached your daily run limit. It resets at midnight UTC.",
   daily_live_limit: "You reached your daily live-run limit. It resets at midnight UTC.",
@@ -105,7 +112,8 @@ export async function fetchScout<T>(
       };
 
   try {
-    const response = await fetch(root + path, request);
+    const response = await fetch(root + path, base
+      ? { ...request, credentials: "include", redirect: "error" } : request);
     if (!response.ok) {
       const problem = errorSchema.safeParse(await readJson(response));
       const code = problem.data?.error.code ?? "unexpected_response";
@@ -135,6 +143,16 @@ export const settingsQuery = queryOptions({
   queryFn: ({ signal }) => scoutJson("/settings", settingsSchema, { signal }),
   staleTime: 15_000,
 });
+
+export type ModelProvider = "gemini" | "openai";
+
+export function providerLabel(provider?: ModelProvider) {
+  return provider === "openai" ? "OpenAI" : "Gemini";
+}
+
+export function saveProvider(model_provider: ModelProvider) {
+  return scoutJson("/settings/provider", settingsSchema, { body: { model_provider } });
+}
 
 export const preferencesQuery = queryOptions({
   queryKey: ["preferences"],

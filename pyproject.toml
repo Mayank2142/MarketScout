@@ -12,6 +12,7 @@ dependencies = [
     "langgraph>=1.0,<2",
     "langgraph-checkpoint-sqlite>=3.0,<4",
     "pydantic>=2.10,<3",
+    "pyjwt[crypto]>=2.12,<3",
     "python-dotenv>=1.0,<2",
     "uvicorn>=0.40,<1",
 ]

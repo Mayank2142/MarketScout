@@ -24,6 +24,13 @@ CREATE TABLE IF NOT EXISTS accounts (
     access_digest TEXT NOT NULL UNIQUE,
     enabled INTEGER NOT NULL CHECK (enabled IN (0,1))
 );
+CREATE TABLE IF NOT EXISTS google_proofs (
+    digest TEXT PRIMARY KEY,
+    expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS google_members (
+    account TEXT PRIMARY KEY REFERENCES accounts(name)
+);
 CREATE TABLE IF NOT EXISTS sessions (
     digest TEXT PRIMARY KEY,
     account TEXT NOT NULL REFERENCES accounts(name),
@@ -188,14 +195,43 @@ class Accounts:
             ).fetchone()
             if not account:
                 raise SharedError("invalid_access_key", 401)
+            return self._session(db, account[0], current_token)
+
+    def google_session(
+        self, name: str, proof: str, expires: int, current_token: str | None,
+    ) -> tuple[str, str]:
+        if not re.fullmatch(r"g_[a-f0-9]{32}", name) or name == os.getenv("SCOUT_OPERATOR"):
+            raise SharedError("google_not_invited", 403)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             now = int(time())
-            db.execute("DELETE FROM sessions WHERE expires <= ?", (now,))
-            if current_token and _SECRET.fullmatch(current_token):
-                db.execute("DELETE FROM sessions WHERE digest=?", (_digest(current_token),))
-            token = secrets.token_urlsafe(32)
-            db.execute("INSERT INTO sessions VALUES (?,?,?)",
-                       (_digest(token), account[0], now + SESSION_SECONDS))
-        return account[0], token
+            db.execute("DELETE FROM google_proofs WHERE expires<=?", (now,))
+            if expires <= now or not db.execute(
+                "INSERT INTO google_proofs VALUES (?,?) ON CONFLICT DO NOTHING", (proof, expires),
+            ).rowcount:
+                raise SharedError("invalid_google_signin", 401)
+            if db.execute(
+                "INSERT INTO accounts VALUES (?,?,1) ON CONFLICT(name) DO NOTHING",
+                (name, _digest(secrets.token_urlsafe(32))),
+            ).rowcount:
+                db.execute("INSERT INTO google_members VALUES (?)", (name,))
+            if not db.execute(
+                "SELECT 1 FROM google_members m JOIN accounts a ON m.account=a.name "
+                "WHERE a.enabled=1 AND a.name=?", (name,),
+            ).fetchone():
+                raise SharedError("google_not_invited", 403)
+            return self._session(db, name, current_token)
+
+    @staticmethod
+    def _session(db: sqlite3.Connection, name: str, current_token: str | None) -> tuple[str, str]:
+        now = int(time())
+        db.execute("DELETE FROM sessions WHERE expires <= ?", (now,))
+        if current_token and _SECRET.fullmatch(current_token):
+            db.execute("DELETE FROM sessions WHERE digest=?", (_digest(current_token),))
+        token = secrets.token_urlsafe(32)
+        db.execute("INSERT INTO sessions VALUES (?,?,?)",
+                   (_digest(token), name, now + SESSION_SECONDS))
+        return name, token
 
     def sign_out(self, token: str | None) -> None:
         if token and _SECRET.fullmatch(token):

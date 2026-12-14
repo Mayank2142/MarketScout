@@ -14,6 +14,7 @@ from pydantic import Field, TypeAdapter
 
 from . import policy
 from .brief_questions import BriefAssistant
+from .config import OPENAI_ADAPTER, ModelProvider, ModelSettings
 from .contracts import Contract, PlanDecision
 from .evidence import EvidenceStore, IncompatibleEvidenceSchema, InvalidSavedBrief
 from .run_journal import ACTIVE, Admission, Claim, Operation, RunAction, RunJournal, RunKey, Source
@@ -61,7 +62,8 @@ class WebRuntime:
             self._preferences.setup()
             self._preference_resources = resources.pop_all()
         self.assistant = BriefAssistant()
-        self._runtimes: dict[Source, Runtime] = {}
+        self._openai_assistant = BriefAssistant("openai")
+        self._runtimes: dict[tuple[Source, ModelProvider], Runtime] = {}
         self._stores: dict[Source, EvidenceStore] = {}
         self._resources_lock = Lock()
         self._jobs: dict[RunKey, Job] = {}
@@ -78,6 +80,29 @@ class WebRuntime:
     @staticmethod
     def _preference_namespace(account: str | None) -> tuple[str, ...]:
         return ("preferences", "local") if account is None else ("preferences", "accounts", account)
+
+    def model_provider(self, account: str | None) -> ModelProvider:
+        item = self._preferences.get(self._preference_namespace(account), "model_provider")
+        return item.value["provider"] if item else "gemini"
+
+    def set_model_provider(self, account: str | None, provider: ModelProvider) -> None:
+        self._preferences.put(self._preference_namespace(account), "model_provider", {"provider": provider})
+
+    def assistant_for(self, account: str | None) -> BriefAssistant:
+        return self._openai_assistant if self.model_provider(account) == "openai" else self.assistant
+
+    def run_provider(self, source: Source, run_id: str, default: ModelProvider = "gemini") -> ModelProvider:
+        # Admission precedes the first graph checkpoint. After start, the manifest owns the choice.
+        if source != "live":
+            return "gemini"
+        pending = self.journal.pending((source, run_id))
+        if pending and pending.operation == "start":
+            return pending.payload.get("model_provider", "gemini")
+        store = self.store_if_present(source)
+        if store and store.has_run(run_id):
+            adapter = store.manifest(run_id).get("model_config", {}).get("adapter")
+            return "openai" if adapter == OPENAI_ADAPTER else "gemini"
+        return default
 
     def preferred_currency(self, account: str | None) -> str | None:
         item = self._preferences.get(self._preference_namespace(account), "currency")
@@ -96,20 +121,27 @@ class WebRuntime:
     def checkpoint_path(self, source: Source) -> Path:
         return self._directory(source) / "checkpoints.db"
 
-    def service(self, source: Source) -> RunService:
+    def service(self, source: Source, provider: ModelProvider = "gemini") -> RunService:
+        key = (source, provider)
+        if provider == "openai":
+            try:
+                ModelSettings.from_env(provider)
+            except ValueError as exc:
+                raise ProviderSetupError("configuration_required", str(exc)) from None
         with self._resources_lock:
-            if source not in self._runtimes:
-                self._runtimes[source] = open_runtime(
-                    self._directory(source), live=source == "live", search=True,
+            if key not in self._runtimes:
+                self._runtimes[key] = open_runtime(
+                    self._directory(source), live=source == "live", search=True, model_provider=provider,
                 )
-            return self._runtimes[source].service
+            return self._runtimes[key].service
 
     def store_if_present(self, source: Source) -> EvidenceStore | None:
         if source == "fixture" and not policy.OFFLINE_TESTS:
             return None
         with self._resources_lock:
-            if source in self._runtimes:
-                return self._runtimes[source].service.store
+            for (kind, _), runtime in self._runtimes.items():
+                if kind == source:
+                    return runtime.service.store
             if source not in self._stores:
                 path = self._directory(source) / "evidence.db"
                 if not path.is_file():
@@ -220,7 +252,7 @@ class WebRuntime:
         service = None
         try:
             self.journal.guard(claim)
-            service = self.service(source)
+            service = self.service(source, self.run_provider(source, run_id))
             store = service.store
             store.before_commit = lambda: self.journal.guard(claim, settling=True)
             store._reserve_outbound = lambda kind: self.journal.reserve(claim, kind)
@@ -229,7 +261,8 @@ class WebRuntime:
             if uncertain:
                 raise ServiceError("uncertain_provider_call")
             if action.operation == "start":
-                result = service.start(**action.payload, run_id=run_id, on_progress=progress)
+                payload = {k: v for k, v in action.payload.items() if k != "model_provider"}
+                result = service.start(**payload, run_id=run_id, on_progress=progress)
                 if claim.replay:
                     result = service.recover(run_id, on_progress=progress)
             elif action.operation == "recover" or (

@@ -266,7 +266,7 @@ class SearchCoverage(Contract):
 class RunVersions(Contract):
     """Unrecorded versions in older reports are never filled from current settings."""
 
-    execution_mode: Literal["local", "gemini", "fixture"] | None = None
+    execution_mode: Literal["local", "gemini", "openai", "fixture"] | None = None
     model: str | None = None
     catalog: str = "unknown"
     normalization: str = "unknown"

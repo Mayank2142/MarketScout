@@ -97,7 +97,7 @@ function QueuePanel({ source }: { source: Source }) {
   const budget = history.data?.allowance ?? plan?.allowance;
   return <div className="mq-panel">
     <p>Choose a catalog role and up to three Indian cities. Each city gets an independent brief.
-      {live ? " Live searches can spend Adzuna and Gemini credits." : " Synthetic searches use no provider credits."}</p>
+      {live ? " Live searches can use Adzuna and AI provider quotas." : " Synthetic searches use no provider credits."}</p>
     {(choices.isError || history.isError) && <Notice error>Could not load the queue or catalog.
       <Button onClick={() => { refresh(); void choices.refetch(); }}>Retry</Button></Notice>}
     {budget && <div className="mq-budgets">

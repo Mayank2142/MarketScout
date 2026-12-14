@@ -1,9 +1,31 @@
+import hashlib
+import hmac
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from dotenv import load_dotenv
+
+ModelProvider = Literal["gemini", "openai"]
+OPENAI_ADAPTER = "openai-chat-completions-v1"
+
+
+def openai_authorized(key: str) -> bool:
+    """Local operator attestation, never a substitute for a non-billable upstream account."""
+    try:
+        until = datetime.fromisoformat(os.getenv("SCOUT_OPENAI_FREE_UNTIL", ""))
+        digest = os.getenv("SCOUT_OPENAI_FREE_KEY_SHA256", "")
+        return bool(key and until.tzinfo and datetime.now(UTC) < until
+                    and hmac.compare_digest(hashlib.sha256(key.encode()).hexdigest(), digest)
+                    and hmac.compare_digest(key, os.getenv("OPENAI_API_KEY", "").strip())
+                    and os.getenv("SCOUT_ADZUNA_OPENAI_TRANSFER") == "1"
+                    and os.getenv("SCOUT_ADZUNA_MODEL_TRANSFER") == "1")
+    except (ValueError, TypeError):
+        return False
+
 
 _DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
@@ -76,10 +98,21 @@ class JobSettings:
 class ModelSettings:
     api_key: str
     model: str
+    provider: ModelProvider = field(default="gemini", kw_only=True)
 
     @classmethod
-    def from_env(cls):
+    def from_env(cls, provider: ModelProvider = "gemini"):
         load_dotenv()
+        if provider == "openai":
+            key = os.getenv("OPENAI_API_KEY", "").strip()
+            if not openai_authorized(key):
+                raise ValueError("OpenAI requires confirmed non-billable access and job data permission.")
+            model = os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
+            if not re.fullmatch(r"gpt-[a-z0-9.-]{1,90}", model):
+                raise ValueError("Set OPENAI_MODEL to a supported GPT model ID.")
+            return cls(api_key=key, model=model, provider=provider)
+        if provider != "gemini":
+            raise ValueError("Unsupported model provider.")
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
         if not api_key:
             raise ValueError("Set GEMINI_API_KEY in the local .env file.")
@@ -94,20 +127,8 @@ class Settings(ModelSettings):
     data_dir: Path = Path("data")
 
     @classmethod
-    def from_env(cls):
-        load_dotenv()
-        required = ("GEMINI_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY")
-        missing = [key for key in required if not os.getenv(key, "").strip()]
-        if missing:
-            raise ValueError("Set these values in the local .env file: " + ", ".join(missing))
-        return cls(
-            api_key=os.environ[required[0]].strip(),
-            model=gemini_model(os.getenv("GEMINI_MODEL") or _DEFAULT_MODEL),
-            app_id=os.environ[required[1]],
-            app_key=os.environ[required[2]],
-            countries=frozenset(
-                code.strip().lower()
-                for code in os.getenv("ADZUNA_COUNTRIES", "us,gb,in").split(",")
-                if code.strip()
-            ),
-        )
+    def from_env(cls, provider: ModelProvider = "gemini"):
+        model = ModelSettings.from_env(provider)
+        jobs = JobSettings.from_env()
+        return cls(api_key=model.api_key, model=model.model, provider=provider,
+                   app_id=jobs.app_id, app_key=jobs.app_key, countries=jobs.countries)

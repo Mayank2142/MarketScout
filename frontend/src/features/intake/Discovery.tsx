@@ -5,21 +5,23 @@ import { Button } from "../../components/ui/button";
 import { Notice } from "../../components/ui/feedback";
 import { errorMessage, scoutJson } from "../../lib/api";
 
-const config = z.object({ gemini: z.boolean(), model_review: z.boolean() });
+const config = z.object({ gemini: z.optional(z.boolean()), openai: z.optional(z.boolean()), model_review: z.boolean() });
 const preview = z.object({ draft: z.string(), original: z.string(), method: z.string() });
 
 export function Discovery({ disabled, onConfirm }: { disabled: boolean; onConfirm: (draft: string) => void }) {
   const [input, edit] = useState("");
   const settings = useQuery({ queryKey: ["discovery"], queryFn: ({ signal }) => scoutJson("/discovery", config, { signal }) });
   const prepare = useMutation({
-    mutationFn: (useGemini: boolean) => scoutJson("/live/discovery", preview, {
-      body: { question: input.trim(), use_gemini: useGemini },
+    mutationFn: (useAI: boolean) => scoutJson("/live/discovery", preview, {
+      body: { question: input.trim(), use_ai: useAI },
     }),
     retry: false,
   });
+  const provider = settings.data?.openai ? "OpenAI" : "Gemini";
+  const translation = settings.data?.openai || settings.data?.gemini;
   const pending = disabled || prepare.isPending;
   return <div className="field">
-    {settings.data && <p>Adzuna · {settings.data.model_review ? "Gemini-assisted search and review" :
+    {settings.data && <p>Adzuna · {settings.data.model_review ? provider + "-assisted search and review" :
       "Local title and pay checks. Use an India catalog role or a supported US search."}</p>}
     <details className="india-picker">
       <summary className="india-toggle">Hindi / Hinglish · हिंदी में खोजें</summary>
@@ -32,10 +34,10 @@ export function Discovery({ disabled, onConfirm }: { disabled: boolean; onConfir
         <p>Try “Gurgaon mein finance analyst ki jobs dikhao”. Use one role and location. Omit personal details.</p>
         <div className="button-row">
           <Button disabled={pending || !input.trim()} onClick={() => prepare.mutate(false)}>Preview locally</Button>
-          {settings.data?.gemini && <Button disabled={pending || !input.trim()}
-            onClick={() => prepare.mutate(true)}>Send request to Gemini for translation</Button>}
+          {translation && <Button disabled={pending || !input.trim()}
+            onClick={() => prepare.mutate(true)}>Send request to {provider} for translation</Button>}
         </div>
-        {settings.data?.gemini && <small>Optional Gemini translation sends only the text above and can consume credits.</small>}
+        {translation && <small>Optional {provider} translation sends only the text above and can consume credits.</small>}
         {prepare.isError && <Notice error>{errorMessage(prepare.error)}</Notice>}
         {prepare.data && <div className="field">
           <p>{prepare.data.method} · English draft</p>

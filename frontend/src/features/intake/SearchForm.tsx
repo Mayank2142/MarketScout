@@ -7,7 +7,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod/mini";
 import { Button } from "../../components/ui/button";
 import { Notice } from "../../components/ui/feedback";
-import { ApiError, errorMessage, runPath, settingsQuery, startRun } from "../../lib/api";
+import { ApiError, errorMessage, runPath, providerLabel, settingsQuery, startRun } from "../../lib/api";
 import { offlineTests, workspaceSource, type Source } from "../../lib/contracts";
 import { IndiaRoles } from "./IndiaRoles";
 import { Discovery } from "./Discovery";
@@ -154,7 +154,7 @@ export function SearchForm() {
         <p className="muted" role="status">
           {settings.data.model_review
             ? (settings.data.execution_mode === "assessment" ? "Assessment · " : "") +
-              "Gemini selects Adzuna searches and reviews posting snippets. Provider charges may apply."
+              providerLabel(settings.data.model_provider) + " selects Adzuna searches and reviews posting snippets."
             : "Local analysis · Adzuna supplies live jobs. Local rules select searches and review postings."}
         </p>
       )}

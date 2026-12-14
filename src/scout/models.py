@@ -6,7 +6,7 @@ import httpx
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from .config import gemini_model, live_disabled
+from .config import gemini_model, live_disabled, openai_authorized
 from .contracts import (
     ExtractionBatch,
     Intake,
@@ -43,7 +43,7 @@ MODEL_DEFAULTS = {"adapter": "gemini-generateContent-v1", "max_retries": 0, "tim
 PROMPT_VERSIONS = {"intake": "intake-v3", "select": "select-v1", "extract": "extract-v3"}
 
 
-def _gemini_schema(schema) -> dict:
+def _model_schema(schema, *, strict=False) -> dict:
     """Inline the nonrecursive Pydantic contracts, omitting unsupported schema annotations."""
     root = schema.model_json_schema()
 
@@ -54,6 +54,8 @@ def _gemini_schema(schema) -> dict:
                                        "maximum", "minItems", "maxItems") if k in node}
         if "properties" in node:
             result["properties"] = {k: build(v) for k, v in node["properties"].items()}
+            if strict:
+                result.update(additionalProperties=False, required=list(result["properties"]))
         if "items" in node:
             result["items"] = build(node["items"])
         if "anyOf" in node:
@@ -64,13 +66,14 @@ def _gemini_schema(schema) -> dict:
 
 
 class ChatModels:
-    """One Gemini request per metered attempt. Tools are proposals only."""
+    """One provider request per metered attempt. Tools are proposals only."""
 
     def __init__(
         self, settings, *, timeout: float = MODEL_DEFAULTS["timeout"], max_tokens: int = MODEL_DEFAULTS["max_tokens"],
         transport: httpx.BaseTransport | None = None,
     ):
-        self.version = gemini_model(settings.model)
+        self.provider = settings.provider
+        self.version = settings.model if self.provider == "openai" else gemini_model(settings.model)
         self._key = settings.api_key
         self._timeout = timeout
         self._max_tokens = max_tokens
@@ -79,6 +82,8 @@ class ChatModels:
     def _invoke(self, instruction: str, payload: dict, schema=None) -> ModelResult:
         if live_disabled():
             raise ModelError("live_disabled")
+        if self.provider == "openai":
+            return self._openai(instruction, payload, schema)
         config = {"maxOutputTokens": self._max_tokens}
         body = {
             "systemInstruction": {"parts": [{"text": instruction}]},
@@ -88,19 +93,23 @@ class ChatModels:
         if schema is None:
             body["tools"] = [{"functionDeclarations": [{
                 "name": search_jobs.name, "description": search_jobs.description,
-                "parametersJsonSchema": _gemini_schema(SearchQuery),
+                "parametersJsonSchema": _model_schema(SearchQuery),
             }]}]
             body["toolConfig"] = {"functionCallingConfig": {
                 "mode": "ANY", "allowedFunctionNames": [search_jobs.name],
             }}
         else:
-            config.update(responseMimeType="application/json", responseJsonSchema=_gemini_schema(schema))
+            config.update(responseMimeType="application/json", responseJsonSchema=_model_schema(schema))
 
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.version}:generateContent"
+        raw = self._post(url, {"x-goog-api-key": self._key}, body)
+        return self._parse_gemini(raw, schema)
+
+    def _post(self, url, headers, body):
         try:
             with httpx.Client(timeout=self._timeout, transport=self._transport, trust_env=False,
                               follow_redirects=False) as client:
-                response = client.post(url, headers={"x-goog-api-key": self._key}, json=body)
+                response = client.post(url, headers=headers, json=body)
                 response.raise_for_status()
         except httpx.HTTPStatusError as exc:
             # Never log request headers or provider bodies (they can contain private inputs).
@@ -109,7 +118,62 @@ class ChatModels:
             raise ModelError("model_request_failed") from None
 
         try:
-            raw = response.json()
+            return response.json()
+        except (ValueError, RecursionError):
+            raise ModelError("model_schema_invalid") from None
+
+    def _openai(self, instruction, payload, schema):
+        # Check again for every attempt, including cached clients and batch workers.
+        if not openai_authorized(self._key):
+            raise ModelError("openai_unavailable")
+        body = {
+            "model": self.version, "store": False, "max_completion_tokens": self._max_tokens,
+            "messages": [{"role": "system", "content": instruction},
+                         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+        }
+        if schema is None:
+            body["tools"] = [{"type": "function", "function": {
+                "name": search_jobs.name, "description": search_jobs.description,
+                "strict": True, "parameters": _model_schema(SearchQuery, strict=True),
+            }}]
+            body["tool_choice"] = "required"
+        else:
+            body["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": schema.__name__, "strict": True, "schema": _model_schema(schema, strict=True),
+            }}
+        raw = self._post("https://api.openai.com/v1/chat/completions",
+                         {"Authorization": f"Bearer {self._key}"}, body)
+        try:
+            choice, = raw["choices"]
+            message = choice["message"]
+            expected = "tool_calls" if schema is None else "stop"
+            if message.get("refusal") or choice["finish_reason"] != expected:
+                raise ModelError("model_request_failed")
+            usage = raw.get("usage", {})
+            tokens = [usage.get(k) for k in ("prompt_tokens", "completion_tokens")]
+            if any(n is not None and (type(n) is not int or n < 0) for n in tokens):
+                raise ModelError("model_schema_invalid")
+            if schema is None:
+                result = []
+                for call in message["tool_calls"]:
+                    fn = call["function"]
+                    args = json.loads(fn["arguments"])
+                    if call["type"] != "function" or fn["name"] != search_jobs.name or not isinstance(args, dict):
+                        raise ModelError("model_schema_invalid")
+                    result.append({"name": fn["name"], "arguments": args})
+                if not 1 <= len(result) <= 2:
+                    raise ModelError("model_schema_invalid")
+            else:
+                result = json.loads(message["content"])
+                if not isinstance(result, dict) or message.get("tool_calls"):
+                    raise ModelError("model_schema_invalid")
+            return ModelResult(result, *tokens)
+        except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
+            raise ModelError("model_schema_invalid") from None
+
+    @staticmethod
+    def _parse_gemini(raw, schema):
+        try:
             candidates = raw["candidates"]
             if len(candidates) != 1 or candidates[0]["finishReason"] != "STOP":
                 raise ModelError("model_request_failed")

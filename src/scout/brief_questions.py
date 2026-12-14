@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from .config import ModelSettings
+from .config import ModelProvider, ModelSettings
 from .contracts import Contract, Finding, MarketBrief, QuestionSelection, Translation
 from .market_scope import MarketScope
 from .models import ChatModels, ModelError
@@ -94,10 +94,13 @@ def _model_catalogue(brief: MarketBrief) -> list[dict]:
 
 
 class BriefAssistant:
-    def __init__(self):
-        self._model: ChatModels | None = None
+    def __init__(self, provider: ModelProvider = "gemini"):
+        self.provider = provider
         self._slot = Lock()
         self._attempts: deque[float] = deque()
+
+    def _settings(self):
+        return ModelSettings.from_env() if self.provider == "gemini" else ModelSettings.from_env(self.provider)
 
     def _admit(self, reserve: Callable[[], bool] | None) -> bool:
         # Both language actions hold the same slot and share an hourly limit.
@@ -113,7 +116,7 @@ class BriefAssistant:
         if not self._slot.acquire(blocking=False):
             raise ModelError("busy")
         try:
-            model = ChatModels(ModelSettings.from_env(), timeout=8, max_tokens=1024)
+            model = ChatModels(self._settings(), timeout=8, max_tokens=1024)
             if not self._admit(reserve):
                 raise ModelError("limit")
             result = Translation.model_validate(model.translate_question(question).payload)
@@ -147,12 +150,11 @@ class BriefAssistant:
             saved.fallback = "busy"
             return saved
         try:
-            if self._model is None:
-                self._model = ChatModels(ModelSettings.from_env(), timeout=8, max_tokens=300)
+            model = ChatModels(self._settings(), timeout=8, max_tokens=300)
             if not self._admit(reserve_model_call):
                 saved.fallback = "limit"
                 return saved
-            result = self._model.answer_brief({
+            result = model.answer_brief({
                 "question": question,
                 "scope": {
                     "role": brief.scope.role[:150], "location": brief.scope.location[:150],

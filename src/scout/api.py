@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, StrictBool, StringConstraints, field_validator
 from starlette.datastructures import MutableHeaders
+from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -24,7 +25,7 @@ from .batches import Approval, BatchRequest, allowance, list_queue, preview
 from .brief_questions import QuestionAnswer
 from .collaboration import Access, Action, Collaboration
 from .compare import Comparison, compare_briefs
-from .config import ModelSettings
+from .config import ModelProvider, ModelSettings
 from .contracts import (
     ClaimReference,
     Contract,
@@ -38,6 +39,7 @@ from .decision import DecisionRequest, decide, decision_markdown
 from .discovery import draft as discovery_draft
 from .duplicates import review_page
 from .evidence import InvalidSavedBrief, fingerprint
+from .firebase_login import GoogleLogin
 from .grounding import SKILL_ALIASES
 from .india import CITIES, CITY_NAMES, GROUPS, METROS, ROLES
 from .library import LibraryPage, list_briefs, list_needs_input
@@ -124,7 +126,13 @@ class Accepted(Contract):
     run_id: str
 
 
+class ProviderChoice(Contract):
+    model_provider: ModelProvider
+
+
 class SettingsView(Contract):
+    model_provider: ModelProvider = "gemini"
+    openai_available: bool = False
     live_configured: bool
     execution_mode: str | None = None
     model_review: bool | None = None
@@ -149,6 +157,10 @@ class PreferenceRequest(Contract):
 
 class SignInRequest(Contract):
     access_key: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class GoogleRequest(Contract):
+    google_token: Annotated[str, StringConstraints(min_length=64, max_length=8192)]
 
 
 class SessionView(Contract):
@@ -210,11 +222,11 @@ def _error(code: str, status: int) -> JSONResponse:
     return JSONResponse({"error": {"code": code}}, status_code=status)
 
 
-def _check_mutation(request: Request, *, shared: bool = False) -> JSONResponse | None:
+def _check_mutation(request: Request, *, shared: bool = False, web: str = "") -> JSONResponse | None:
     if request.headers.get("x-scout-request") != "1":
         return _error("request_denied", 403)
     origin = request.headers.get("origin")
-    if (shared or origin) and origin != f"{request.url.scheme}://{request.url.netloc}":
+    if (shared or origin) and origin != f"{request.url.scheme}://{request.url.netloc}" and not (web and origin == web):
         return _error("request_denied", 403)
     content_type = request.headers.get("content-type", "").partition(";")[0]
     if content_type.lower().strip() != "application/json":
@@ -230,13 +242,15 @@ def _check_mutation(request: Request, *, shared: bool = False) -> JSONResponse |
 
 
 class Discovery(Translation):
-    use_gemini: StrictBool = False
+    use_gemini: StrictBool = False  # legacy clients explicitly consented to Gemini only
+    use_ai: StrictBool = False
 
 
 class WebBoundary:
     """Apply the local HTTP boundary without buffering disconnected requests."""
 
-    def __init__(self, app: ASGIApp, shared: SharedConfig | None):
+    def __init__(self, app: ASGIApp, shared: SharedConfig | None, web: str = ""):
+        self.web = web
         self.app = app
         self.shared = shared
 
@@ -269,7 +283,7 @@ class WebBoundary:
             await _error("workspace_origin_required", 403)(scope, receive, send_headers)
             return
         if is_api and scope["method"] in {"POST", "PATCH", "DELETE"}:
-            denial = _check_mutation(http, shared=self.shared is not None)
+            denial = _check_mutation(http, shared=self.shared is not None, web=self.web)
             if denial is not None:
                 await denial(scope, receive, send_headers)
                 return
@@ -319,7 +333,17 @@ def create_app(
         openapi_url="/api/openapi.json", docs_url=None, redoc_url=None,
     )
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
-    app.add_middleware(WebBoundary, shared=shared)
+    google = GoogleLogin.from_env() if shared else None
+    web_origin = os.getenv("SCOUT_WEB_ORIGIN", "").strip() if shared else ""
+    app.add_middleware(WebBoundary, shared=shared, web=web_origin)
+    if web_origin:
+        if "*" in web_origin or SharedConfig(web_origin).origin == shared.origin:
+            raise ValueError("Set one separate HTTPS frontend origin")
+        app.add_middleware(
+            CORSMiddleware, allow_origins=[web_origin], allow_credentials=True,
+            allow_methods=["GET", "POST", "PATCH", "DELETE"],
+            allow_headers=["Content-Type", "X-Scout-Request"], expose_headers=["Retry-After"],
+        )
     hosts = [shared.hostname] if shared is not None else ["127.0.0.1", "localhost"]
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts, www_redirect=False)
 
@@ -359,9 +383,24 @@ def create_app(
     def runtime(request: Request) -> WebRuntime:
         return request.app.state.scout
 
+    def cookie_name(http: Request) -> str:
+        if web_origin and http.headers.get("origin") == web_origin:
+            return "__Host-scout_web"
+        return SESSION_COOKIE
+
+    def set_session(http: Request, response: Response, token: str = "") -> None:
+        # Keep cross-site sessions partitioned by the exact hosting site (CHIPS).
+        external = cookie_name(http) != SESSION_COOKIE
+        response.set_cookie(
+            cookie_name(http), token, max_age=SESSION_SECONDS if token else 0,
+            secure=True, httponly=True, samesite="none" if external else "strict", path="/",
+        )
+        if external:
+            response.headers["set-cookie"] += "; Partitioned"
+
     def current_account(http: Request) -> tuple[Accounts | None, str | None]:
         accounts: Accounts | None = http.app.state.accounts
-        return (accounts, accounts.user_for(http.cookies.get(SESSION_COOKIE))) if accounts else (None, None)
+        return (accounts, accounts.user_for(http.cookies.get(cookie_name(http)))) if accounts else (None, None)
 
     def authenticated(http: Request) -> tuple[Accounts | None, str | None]:
         accounts, user = current_account(http)
@@ -416,13 +455,21 @@ def create_app(
         return SessionView(shared=accounts is not None, user=user)
 
     @app.post(API + "/session")
-    def sign_in(http: Request, response: Response, body: SignInRequest) -> SessionView:
+    def sign_in(http: Request, response: Response, body: SignInRequest | GoogleRequest) -> SessionView:
         accounts: Accounts | None = http.app.state.accounts
         if accounts is None:
             raise SharedError("endpoint_not_found", 404)
-        name, token = accounts.sign_in(body.access_key, http.cookies.get(SESSION_COOKIE))
-        response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_SECONDS, secure=True,
-                            httponly=True, samesite="strict", path="/")
+        previous = http.cookies.get(cookie_name(http))
+        if isinstance(body, GoogleRequest):
+            if not google:
+                raise SharedError("google_unavailable", 503)
+            identity = google.verify(body.google_token)
+            name, token = accounts.google_session(
+                identity.account, identity.proof, identity.expires, previous,
+            )
+        else:
+            name, token = accounts.sign_in(body.access_key, previous)
+        set_session(http, response, token)
         return SessionView(shared=True, user=name)
 
     @app.post(API + "/session/end")
@@ -430,16 +477,27 @@ def create_app(
         accounts: Accounts | None = http.app.state.accounts
         if accounts is None:
             raise SharedError("endpoint_not_found", 404)
-        accounts.sign_out(http.cookies.get(SESSION_COOKIE))
-        response.delete_cookie(SESSION_COOKIE, secure=True, httponly=True, samesite="strict", path="/")
+        accounts.sign_out(http.cookies.get(cookie_name(http)))
+        set_session(http, response)
         return SessionView(shared=True)
 
     @app.get(API + "/settings", response_model_exclude_none=True)
     def settings(http: Request) -> SettingsView:
-        authenticated(http)
+        user = authenticated(http)[1]
+        provider = runtime(http).model_provider(user)
         if not live_allowed():
-            return SettingsView(live_configured=False)
-        return SettingsView(**live_capabilities())
+            return SettingsView(live_configured=False, model_provider=provider)
+        alternative = live_capabilities(model_provider="openai")
+        active = alternative if provider == "openai" else live_capabilities()
+        return SettingsView(model_provider=provider, openai_available=alternative["model_review"], **active)
+
+    @app.post(API + "/settings/provider", response_model_exclude_none=True)
+    def choose_provider(http: Request, body: ProviderChoice) -> SettingsView:
+        user = authenticated(http)[1]
+        if body.model_provider == "openai" and not settings(http).openai_available:
+            raise SharedError("openai_unavailable", 403)
+        runtime(http).set_model_provider(user, body.model_provider)
+        return settings(http)
 
     @app.get(API + "/india-catalog")
     def india_catalog(http: Request) -> dict:
@@ -454,12 +512,13 @@ def create_app(
 
     @app.get(API + "/discovery")
     def discovery_settings(http: Request):
-        authenticated(http)
+        user = authenticated(http)[1]
+        provider = runtime(http).model_provider(user)
         try:
-            available = live_allowed() and bool(ModelSettings.from_env().api_key)
+            available = live_allowed() and bool(ModelSettings.from_env(provider).api_key)
         except ValueError:
             available = False
-        return {"gemini": available, "model_review": available and policy.model_transfer_allowed(policy.ADZUNA)}
+        return {provider: available, "model_review": available and policy.model_transfer_allowed(policy.ADZUNA)}
 
     @app.get(API + "/settings/preferences")
     def preferences(http: Request) -> PreferencesView:
@@ -511,7 +570,8 @@ def create_app(
         if not body.approved or body.digest != batch["digest"]:
             raise ServiceError("invalid_search_plan")
         check_provider_write(source)
-        service = web.service(source)
+        provider = web.model_provider(user) if source == "live" else "gemini"
+        service = web.service(source, provider)
         if source == "live" and "in" not in service._configuration["countries"]:
             raise SharedError("unsupported_country", 422)
         items = []
@@ -519,6 +579,8 @@ def create_app(
             ident = child["id"]
             exists = service.store.has_run(ident)
             payload = {"request": child["request"], "batch_plan": child["plan"]}
+            if source == "live":
+                payload["model_provider"] = provider
 
             def admit(db, run=ident, request=child["request"], present=exists):
                 if accounts and user and shared:
@@ -541,7 +603,8 @@ def create_app(
         if existing is not None and existing.has_run(run_id):
             authorized_run(http, source, body.run_id)
         check_provider_write(source)
-        service = web.service(source)
+        provider = web.run_provider(source, run_id, web.model_provider(user))
+        service = web.service(source, provider)
         evidence_exists = accounts is not None and service.store.has_run(run_id)
 
         def admit(db) -> None:
@@ -552,6 +615,8 @@ def create_app(
                 )
 
         payload = {"request": body.request}
+        if source == "live":
+            payload["model_provider"] = provider
         if body.review_search_plan:
             payload["review_search_plan"] = True
         if currency := web.preferred_currency(user):
@@ -575,7 +640,7 @@ def create_app(
                 run_id=key[1], status="cancelled", stage="cancelled", progress_counts=counts,
             ))
         try:
-            run = web.service(source).inspect(key[1])
+            run = web.service(source, web.run_provider(*key)).inspect(key[1])
         except ProviderSetupError:
             try:
                 brief = web.store(source).brief(key[1])
@@ -607,7 +672,7 @@ def create_app(
         web = authorized_run(http, source, run_id)
         check_provider_write(source)
         ident = str(run_id)
-        web.service(source)
+        web.service(source, web.run_provider(source, ident))
         web.submit((source, ident), RunAction("resume", body.model_dump()), owner=authenticated(http)[1] or "@local")
         return Accepted(run_id=ident)
 
@@ -616,7 +681,7 @@ def create_app(
         web = authorized_run(http, source, run_id)
         check_provider_write(source)
         ident = str(run_id)
-        web.service(source)
+        web.service(source, web.run_provider(source, ident))
         web.submit((source, ident), RunAction("resume", body.model_dump(mode="json")), owner=authenticated(http)[1] or "@local")
         return Accepted(run_id=ident)
 
@@ -624,7 +689,7 @@ def create_app(
     def cancel(http: Request, source: Source, run_id: UUID, body: CancelRequest) -> Accepted:
         web = authorized_run(http, source, run_id)
         ident = str(run_id)
-        web.service(source)
+        web.service(source, web.run_provider(source, ident))
         web.submit((source, ident), RunAction("cancel", body.model_dump()), owner=authenticated(http)[1] or "@local")
         return Accepted(run_id=ident)
 
@@ -633,7 +698,7 @@ def create_app(
         web = authorized_run(http, source, run_id)
         check_provider_write(source)
         ident = str(run_id)
-        web.service(source)
+        web.service(source, web.run_provider(source, ident))
         web.submit((source, ident), RunAction("recover", {}), owner=authenticated(http)[1] or "@local")
         return Accepted(run_id=ident)
 
@@ -822,19 +887,25 @@ def create_app(
         owner = authenticated(http)[1]
         if "@" in body.question or "://" in body.question:
             raise SharedError("discovery_unclear", 422)
-        if not body.use_gemini:
+        if not (body.use_ai or body.use_gemini):
             return discovery_draft(body.question)
         if source != "live" or not live_allowed():
             raise SharedError("translation_disabled", 403)
         try:
-            translated = runtime(http).assistant.translate(body.question, language_budget(http))
+            assistant = runtime(http).assistant_for(owner)
+            if body.use_gemini and assistant.provider != "gemini":
+                raise SharedError("translation_disabled", 403)
+            translated = assistant.translate(body.question, language_budget(http))
         except (ModelError, ValueError) as error:
             if str(error) in {"busy", "limit"}:
                 raise SharedError("translation_limit", 429) from None
             raise SharedError("translation_unavailable", 503) from None
         if authenticated(http)[1] != owner:
             raise SharedError("signin_required", 401)
-        return discovery_draft(body.question, translated)
+        draft = discovery_draft(body.question, translated)
+        if assistant.provider == "openai":
+            draft["method"] = "OpenAI"
+        return draft
 
     @app.post(API + "/projects/{ident}/translate")
     def translate_question(http: Request, ident: UUID, body: Translation) -> Translation:
@@ -843,7 +914,7 @@ def create_app(
         if board.source != "live" or not live_allowed():
             raise SharedError("translation_disabled", 403)
         try:
-            draft = runtime(http).assistant.translate(body.question, language_budget(http))
+            draft = runtime(http).assistant_for(authenticated(http)[1]).translate(body.question, language_budget(http))
         except (ModelError, ValueError) as error:
             if isinstance(error, ModelError) and str(error) in {"busy", "limit"}:
                 raise SharedError("translation_limit", 429) from None
@@ -966,7 +1037,7 @@ def create_app(
     def question(http: Request, source: Source, run_id: UUID, body: AskBriefRequest) -> QuestionAnswer:
         web = authorized_run(http, source, run_id)
         report = saved_brief(web, source, run_id)
-        answer = web.assistant.answer(
+        answer = web.assistant_for(authenticated(http)[1]).answer(
             report, body.question, use_ai=body.use_ai and source == "live" and live_allowed(),
             reserve_model_call=language_budget(http),
         )

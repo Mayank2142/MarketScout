@@ -30,7 +30,7 @@ class RunAction:
 
     @property
     def digest(self):
-        return fingerprint({k: v for k, v in self.payload.items() if k != "preferred_currency"})
+        return fingerprint({k: v for k, v in self.payload.items() if k not in {"preferred_currency", "model_provider"}})
 
     @property
     def token(self):

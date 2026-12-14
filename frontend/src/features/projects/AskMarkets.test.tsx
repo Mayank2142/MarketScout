@@ -7,7 +7,9 @@ import { AskMarkets } from "./AskMarkets";
 function board(source: "live" | "fixture") {
   const item = { id: "private", name: "project", role: "", goal: "", notes: "Private notes",
     revision: 1, archived: false, source, markets: [] };
-  render(<QueryClientProvider client={new QueryClient()}>
+  const client = new QueryClient();
+  client.setQueryData(["settings"], { live_configured: true, model_provider: "gemini" });
+  render(<QueryClientProvider client={client}>
     <AskMarkets item={item} reports={[]} change={vi.fn()} busy={false} />
   </QueryClientProvider>);
 }

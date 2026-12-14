@@ -27,7 +27,9 @@ export const searchPlanSchema = z.object({
 export type SearchPlan = z.infer<typeof searchPlanSchema>;
 export const settingsSchema = z.object({
   live_configured: z.boolean(),
-  execution_mode: z.optional(z.enum(["local", "gemini", "assessment"])),
+  model_provider: z.optional(z.enum(["gemini", "openai"])),
+  openai_available: z.optional(z.boolean()),
+  execution_mode: z.optional(z.enum(["local", "gemini", "openai", "assessment"])),
   model_review: z.optional(z.boolean()),
   setup_error: z.optional(z.string()),
 });

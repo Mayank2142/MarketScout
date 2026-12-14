@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import policy
 from .adzuna import Adzuna
-from .config import JobSettings, Limits, Settings, live_disabled
+from .config import JobSettings, Limits, ModelProvider, Settings, live_disabled
 from .fixtures import FixtureJobs, fixture_review
 from .graph import catalog_intake, fixture_intake
 from .models import ChatModels
@@ -39,18 +39,18 @@ class Runtime:
         self.resources.close()
 
 
-def live_capabilities(*, assessment: bool = False) -> dict:
+def live_capabilities(*, assessment: bool = False, model_provider: ModelProvider = "gemini") -> dict:
     """Describe the full search path without making a provider request."""
     transfer = model_transfer_allowed(ADZUNA)
     required = assessment or os.getenv("SCOUT_ASSESSMENT_MODE") == "1"
-    mode = "assessment" if required else "gemini" if transfer else "local"
+    mode = "assessment" if required else model_provider if transfer else "local"
     error = None
     try:
         JobSettings.from_env()
         if required and not transfer:
             error = "Assessment mode needs clearance and SCOUT_ADZUNA_MODEL_TRANSFER=1."
-        elif transfer:
-            Settings.from_env()
+        elif transfer or model_provider == "openai":
+            Settings.from_env(model_provider)
     except ValueError as exc:
         error = str(exc)
     return {"execution_mode": mode, "model_review": transfer and not error,
@@ -59,6 +59,7 @@ def live_capabilities(*, assessment: bool = False) -> dict:
 
 def open_runtime(
     directory: Path, *, live: bool, search: bool, report: bool = True, assessment: bool = False,
+    model_provider: ModelProvider = "gemini",
     limits: Limits | None = None, reserve_outbound: Callable[[str], bool] | None = None,
 ) -> Runtime:
     if not live and not policy.OFFLINE_TESTS:
@@ -69,7 +70,7 @@ def open_runtime(
         raise ProviderSetupError("assessment_requires_live_report")
     capabilities = None
     if live and search:
-        capabilities = live_capabilities(assessment=assessment)
+        capabilities = live_capabilities(assessment=assessment, model_provider=model_provider)
         if capabilities["setup_error"]:
             raise ProviderSetupError("configuration_required", capabilities["setup_error"])
     local_analysis = capabilities is not None and not capabilities["model_review"]
@@ -87,7 +88,7 @@ def open_runtime(
             search_adapters = SearchAdapters(None, provider)
         elif live:
             try:
-                settings = Settings.from_env()
+                settings = Settings.from_env(model_provider)
             except ValueError as error:
                 raise ProviderSetupError("configuration_required", str(error)) from None
             try:
@@ -113,7 +114,7 @@ def open_runtime(
             directory, intake, countries=countries, model_version=model, limits=limits,
             paid_intake=live, search_adapters=search_adapters,
             analysis_adapter=review if report else None,
-            local_analysis=local_analysis and report,
+            local_analysis=local_analysis and report, model_provider=model_provider,
             reserve_outbound=reserve if live else None,
         )
         resources.callback(service.close)

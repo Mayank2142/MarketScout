@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
-from .config import Limits
+from .config import OPENAI_ADAPTER, Limits, ModelProvider
 from .contracts import (
     ApprovePlan,
     EditPlanScope,
@@ -57,6 +57,7 @@ class RunService:
         *,
         countries: frozenset[str],
         model_version: str,
+        model_provider: ModelProvider = "gemini",
         paid_intake: bool = False,
         limits: Limits | None = None,
         fetch_page: SearchBoundary | None = None,
@@ -114,6 +115,8 @@ class RunService:
             "formula_version": "v2",
             "limits": asdict(limits),
         }
+        if paid_intake and model_provider == "openai":
+            self._configuration["model_config"]["adapter"] = OPENAI_ADAPTER
         if search_adapters is not None:
             self._configuration["search_version"] = "v1"
         if model_version == "local-title-v1" or local_analysis:

@@ -61,7 +61,7 @@ export const marketBriefSchema = z.object({
     filter_evidence: z.optional(z.record(z.string(), z.string())),
     archive_notice: z.nullish(z.string()),
     versions: z.optional(z.object({
-      execution_mode: z.nullish(z.enum(["local", "gemini", "fixture"])), model: z.nullish(z.string()),
+      execution_mode: z.nullish(z.enum(["local", "gemini", "openai", "fixture"])), model: z.nullish(z.string()),
       catalog: z.string(), normalization: z.string(), data_policy: z.string(), formula: z.string(),
       prompts: z.nullable(z.record(z.string(), z.string())), unknown_before_resume: z.array(z.string()),
     })),

@@ -1,10 +1,10 @@
 import { useDraft } from "../../lib/drafts";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity, ArrowRight, ArrowUpRight, BadgeDollarSign, ListChecks } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "../../components/ui/button";
 import { Loading, Notice } from "../../components/ui/feedback";
-import { ApiError, errorMessage } from "../../lib/api";
+import { providerLabel, settingsQuery, ApiError, errorMessage } from "../../lib/api";
 import type { Source } from "../../lib/contracts";
 import { int } from "../../lib/presentation";
 import { askBrief } from "./api";
@@ -46,6 +46,8 @@ function AnswerFinding({ finding, multiple, directional, onInspect }: {
 export function BriefQuestions({ report, source, onInspect }: {
   report: MarketBrief; source: Source; onInspect: (id: string) => void;
 }) {
+  const settings = useQuery({ ...settingsQuery, enabled: source === "live" });
+  const provider = providerLabel(settings.data?.model_provider);
   const title = useId();
   const input = useId();
   const submitted = useRef(false);
@@ -99,7 +101,7 @@ export function BriefQuestions({ report, source, onInspect }: {
         </div>
         {canUseAi && <label className="brief-ai-toggle">
           <input type="checkbox" checked={useAi} onChange={(event) => setUseAi(event.target.checked)} />
-          <span>Let Google Gemini find relevant evidence. Sends your question and saved findings to Google Gemini.</span>
+          <span>Let {provider} find relevant evidence. Sends your question and saved findings to {provider}.</span>
         </label>}
       </form>
     </div>

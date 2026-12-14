@@ -87,7 +87,7 @@ function Editor({ item, reports }: Props) {
   }
   return <div className="jd-editor">
     <p><LockKeyhole size={14} aria-hidden /> Session only until you save. The studio reviews text in this browser.
-      It never sends descriptions to Gemini or changes a market brief.</p>
+      It never sends descriptions to an AI provider or changes a market brief.</p>
     <label className="field">Job description
       <textarea className="control" rows={7} maxLength={12000} value={doc.text} autoComplete="off" spellCheck={false}
         placeholder="Paste a job title, location, requirements and pay wording…"
