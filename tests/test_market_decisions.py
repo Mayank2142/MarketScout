@@ -124,6 +124,39 @@ def mock(monkeypatch, proposed):
         ("Annual salary: $5,000 per month.", None),
         ("Salary: $60k per year. Salary: $70k per year.", None),
         ("Salary: $80,000-$100,000 per year, excluding bonus.", 90000),
+        ("Annual base salary: $96,000 plus 10% commission.", 96000),
+        ("Annual salary: $96,000 including a 10% commission.", None),
+        ("Annual salary: $96,000. Of this, $16,000 is variable compensation.", None),
+        ("Annual salary: $96,000 (base plus bonus).", None),
+        ("Annual salary: $96,000, inclusive of a performance bonus.", None),
+        ("Annual salary: $96,000. Bonus is included in that figure.", None),
+        ("Annual base pay: $96,000 excluding bonus.", 96000),
+        ("Salary: $96,000 a year before bonus.", 96000),
+        ("Annual salary: $96,000 for Boston only.", None),
+        ("Annual salary: $96,000 for Chicago. Austin pays $72,000.", None),
+        ("Annual salary: $96,000 in Chicago; Austin: $72,000.", None),
+        ("Annual salary: $96,000 in Chicago. $72,000 in Austin.", None),
+        ("Annual salary: $96,000 in Austin.", 96000),
+        ("Annual salary: $96,000 and above.", None),
+        ("Annual salary: $96,000 at most.", None),
+        ("Annual salary: $96,000 at a minimum.", None),
+        ("Annual salary: $96,000 minimum, $125,000 maximum.", None),
+        ("Annual salary: $96,000 - $120,000.", 108000),
+        ("Full time. Hourly pay: $40. 35 hours/week for 46 weeks a year.", 64400),
+        ("Full time. Hourly pay: $40. 35 hours/week for forty paid weeks.", 56000),
+        ("Full time. Hourly pay: $30. 40 hours/week, summer contract only.", None),
+        ("Full-time. Hourly pay: $30. Thirty-two hours/week for forty-six paid weeks.", 44160),
+        ("Full time. Hourly pay: $40. 35 hours/week, 2 weeks of unpaid leave.", None),
+        ("Full time. Hourly pay: $40. 35 hours/week for half the year.", None),
+        ("Full time. Hourly pay: $40. 35 hours/week. Contract lasts 90 days.", None),
+        ("Full time. Hourly pay: $40. 35 hours/week. Four months only.", None),
+        ("Full time. Hourly pay: $40. Paid for 180 days, 8 hours per day.", None),
+        ("Full time. Hourly pay: $40. 35 hours/week, 46 paid weeks plus 6 unpaid weeks.", None),
+        ("Full time. Hourly pay: $40. 35 hours/week with 4 weeks paid annual leave.", 72800),
+        ("Full time. Hourly pay: $40. 35 hours/week during the academic year only.", None),
+        ("Monthly salary: $8,000, payable for 10 months each year.", 80000),
+        ("Monthly salary: $8,000, from September through April.", None),
+        ("Monthly salary: $8,000, paid for half the year.", 48000),
     ],
 )
 def test_pay(phrase, want):
@@ -184,6 +217,36 @@ def test_pay(phrase, want):
         ("SQL preferred and Excel required.", "preferred"),
         ("SQL is preferred, but not mandatory.", "preferred"),
         ("SQL is required for this role, not Python.", "required"),
+        ("SQL is required, but only for our contractors.", "mentioned"),
+        ("SQL is required for this position.", "required"),
+        ("SQL is essential for this job.", "required"),
+        ("SQL is required for applicants to our other team.", "mentioned"),
+        ("SQL required for a different position.", "mentioned"),
+        ("SQL required for senior analysts only.", "mentioned"),
+        ("SQL is required for senior analysts, not juniors.", "mentioned"),
+        ("SQL is required for the senior role only.", "mentioned"),
+        ("SQL was required last year.", "mentioned"),
+        ("SQL is required. This applies to managers only.", "mentioned"),
+        ("SQL is required. It only applies to managers.", "mentioned"),
+        ("SQL required. This applies to all candidates.", "required"),
+        ("SQL is required. This does not apply to junior applicants.", "mentioned"),
+        ("SQL is required, unless you are a junior analyst.", "mentioned"),
+        ("SQL is mandatory for this job, but Python is optional.", "required"),
+        ("SQL and Python are compulsory.", "required"),
+        ("You must be proficient in SQL.", "required"),
+        ("You will need SQL.", "required"),
+        ("Strong SQL skills are a prerequisite.", "required"),
+        ("SQL skills are an advantage.", "preferred"),
+        ("SQL desirable but not mandatory.", "preferred"),
+        ("SQL experience is a bonus.", "preferred"),
+        ("SQL is not a requirement for this role.", "mentioned"),
+        ("SQL is not needed.", "mentioned"),
+        ("SQL is helpful but optional.", "mentioned"),
+        ("SQL is no longer required for junior roles.", "mentioned"),
+        ("SQL is not required, although preferred.", "preferred"),
+        ("Python is required, but SQL is not.", "mentioned"),
+        ("Python is optional; SQL is essential.", "required"),
+        ("You do not need SQL.", "mentioned"),
     ],
 )
 def test_skill(words, want):
@@ -225,6 +288,30 @@ def test_skill(words, want):
         ("Fully remote. Weekly office attendance is mandatory.", False),
         ("Fully remote. Expected to work onsite every Monday.", False),
         ("Fully remote. Remote only during onboarding.", False),
+        ("Fully remote. Must be based in California.", False),
+        ("Fully remote. Must be based in Texas.", True),
+        ("Fully remote. Applicants must be physically located in California.", False),
+        ("Fully remote. Applicants must be physically located in Austin, Texas.", True),
+        ("Fully remote. Must reside in Austin, Texas, USA.", True),
+        ("Fully remote. Must reside in Austin, TX or Dallas, TX.", True),
+        ("Fully remote. You must live within 20 miles of San Diego.", False),
+        ("Fully remote. Work from anywhere except Texas.", False),
+        ("Fully remote. Open to US applicants excluding Texas residents.", False),
+        ("Fully remote. We can't hire in Texas.", False),
+        ("Fully remote. Candidates in Texas are ineligible.", False),
+        ("Fully remote. Candidates in Texas are welcome.", True),
+        ("Fully remote. Applicants must reside in one of the following states: WA, OR, CA.", False),
+        ("Fully remote. Must be a California resident.", False),
+        ("Fully remote. Only California-based candidates will be considered.", False),
+        ("Fully remote. This role is open only to California residents.", False),
+        ("Fully remote. California residents only.", False),
+        ("Fully remote. Employees are required to be in our Dallas office every Friday.", False),
+        ("Fully remote. Two days in the office per week are mandatory.", False),
+        ("Fully remote. Occasional office visits are optional.", True),
+        ("Fully remote. Onsite attendance is not required.", True),
+        ("Fully remote. Texas residents are not eligible to apply.", False),
+        ("Fully remote. Candidates must be based in the United States.", True),
+        ("Fully remote. Applicants must reside in either Texas or Oklahoma.", True),
     ],
 )
 def test_residency(text, want):
@@ -357,6 +444,26 @@ def test_filter(tmp_path, monkeypatch, words, key, val):
         "the whole state",
         "use your judgment",
         "The entire state of Texas",
+        "Austin",
+        "either is fine",
+        "No city in mind",
+        "whatever works",
+        "your choice",
+        "I have not decided",
+        "skip this",
+        "not certain",
+        "still deciding",
+        "not decided",
+        "Not yet",
+        "Not applicable",
+        "any city works",
+        "as you like",
+        "my options are open",
+        "I'm flexible",
+        "No specific preference",
+        "Austin or Houston",
+        "I am unsure",
+        "the capital of Texas",
     ],
 )
 def test_reopen(tmp_path, monkeypatch, reply):
@@ -369,7 +476,7 @@ def test_reopen(tmp_path, monkeypatch, reply):
         app.resume(r.run_id, r.interrupt_id, {r.pending_questions[0].id: reply})
         if reply in ("search the entire state", "the whole state", "The entire state of Texas"):
             assert {c[0] for c in calls} == {"Texas"}
-        elif reply == "Austin, TX":
+        elif reply in {"Austin", "Austin, TX"}:
             assert {c[0] for c in calls} == {"Austin, Texas"}
         elif reply == "not statewide, Austin":
             assert all(c[0] == "Austin, Texas" for c in calls)
@@ -396,6 +503,23 @@ def test_reopen(tmp_path, monkeypatch, reply):
         ("All of Texas", "Texas", "Texas"),
         ("Texas statewide", "Austin, Texas", None),
         ("Not statewide", "Texas", None),
+        ("Austin, please", "Austin, Texas", "Austin, Texas"),
+        ("Dallas TX", "Dallas, Texas", "Dallas, Texas"),
+        ("Not Austin. Dallas instead.", "Austin, Texas", None),
+        ("Austin is out. Dallas please.", "Austin, Texas", None),
+        ("Austin is not an option", "Austin, Texas", None),
+        ("Anywhere but Austin", "Austin, Texas", None),
+        ("Anywhere except Austin", "Austin, Texas", None),
+        ("Austin and Dallas", "Austin, Texas", None),
+        ("Austin / Dallas", "Dallas, Texas", None),
+        ("Austin or Houston", "Austin, Texas", None),
+        ("I'm leaning towards Austin but not sure", "Austin, Texas", None),
+        ("Dallas rather than Austin", "Austin, Texas", None),
+        ("Austin, TX. Actually use Dallas, TX.", "Austin, Texas", None),
+        ("Austin, TX. Actually use Dallas, TX.", "Dallas, Texas", "Dallas, Texas"),
+        ("Austin? I haven't decided", "Austin, Texas", None),
+        ("Not sure yet", "Austin, Texas", None),
+        ("I have no preference", "Texas", None),
     ],
 )
 def test_questions(tmp_path, monkeypatch, reply, proposed, expected):
@@ -422,7 +546,16 @@ def test_questions(tmp_path, monkeypatch, reply, proposed, expected):
 
 
 @pytest.mark.parametrize(
-    "words", ["past 4w, office only, all figures to be in GBP", "last 28 days, onsite, pay in GBP"]
+    "words",
+    [
+        "past 4w, office only, all figures to be in GBP",
+        "last 28 days, onsite, pay in GBP",
+        "past 4w, office only, pay in GBP",
+        "last 28 days, work from office, currency should be GBP",
+        "last 28 days, 100% WFO, pay in GBP",
+        "last 28 days, office only, GBP only",
+        "last 28 days, onsite, pay in pounds sterling",
+    ],
 )
 def test_plan(tmp_path, monkeypatch, words):
     proposed = scope.model_copy(update={"days": 28, "work_mode": "onsite", "currency": "GBP"})
@@ -484,6 +617,42 @@ def test_plan(tmp_path, monkeypatch, words):
         ("Fully remote. Must live in California.", None, [], "Texas", True, 0),
         ("Fully remote. Applicants must live in Austin, TX.", None, [], "Texas", True, 5),
         ("Fully remote. This role cannot be performed in Texas.", None, [], "Texas", True, 0),
+        (
+            "Full time. Hourly pay: $40. 35 hours/week for forty paid weeks.",
+            56000,
+            [],
+            "Texas",
+            False,
+            5,
+        ),
+        (
+            "Full time. Hourly pay: $40. 35 hours/week for 40 paid weeks.",
+            56000,
+            [],
+            "Texas",
+            False,
+            5,
+        ),
+        ("Monthly salary: $8,000, paid for half the year.", 48000, [], "Texas", False, 5),
+        ("Annual salary: $96,000 for Chicago. Austin pays $72,000.", None, [], "Texas", False, 5),
+        ("Annual salary: $96,000 for Boston only.", None, [], "Texas", False, 5),
+        ("Annual salary: $96,000 at most.", None, [], "Texas", False, 5),
+        ("Annual salary: $96,000 (base plus bonus).", None, [], "Texas", False, 5),
+        ("Annual salary: $96,000 plus bonus.", 96000, [], "Texas", False, 5),
+        ("SQL is required. This does not apply to junior applicants.", None, [], "Texas", False, 5),
+        ("SQL and Python are compulsory.", None, ["SQL", "Python"], "Texas", False, 5),
+        ("SQL and Python are mandatory.", None, ["SQL", "Python"], "Texas", False, 5),
+        (
+            "Fully remote. Applicants must be physically located in California.",
+            None,
+            [],
+            "Texas",
+            True,
+            0,
+        ),
+        ("Fully remote. Texas residents are not eligible to apply.", None, [], "Texas", True, 0),
+        ("Fully remote. Must be based in Texas.", None, [], "Texas", True, 5),
+        ("Fully remote. California residents only.", None, [], "Texas", True, 0),
     ],
 )
 def test_impact(tmp_path, monkeypatch, description, want_pay, want_skills, place, remote, expect):
@@ -571,6 +740,8 @@ def test_impact(tmp_path, monkeypatch, description, want_pay, want_skills, place
             detail = client.get(url + "/evidence/pay_median").json()["postings"]
             assert len(detail) == 5
             assert all(row["pay"]["annual_midpoint"] == want_pay for row in detail)
+            if "paid for half the year" in description:
+                assert all(row["pay"]["paid_months"] == 6 for row in detail)
         assert client.get(url + "/export/md").content == md.encode()
     n = j["run_notes"]["accepted_ads"]
     median = next(i["value"] for i in j["insights"] if i["id"] == "pay_median")
@@ -609,3 +780,165 @@ def test_role_answer_controls_dispatch(tmp_path, monkeypatch, role, valid):
         assert bool(calls) == valid
         if valid:
             assert b.scope.role == "Financial Analyst"
+
+
+@pytest.mark.parametrize(
+    "text,value",
+    [
+        ("Annual salary: INR 1,200,000.", 1200000),
+        ("Annual salary: INR 12,00,000.", 1200000),
+        ("Annual salary: Rs. 12 lakh.", 1200000),
+        ("Salary: 12 LPA.", 1200000),
+        ("Salary: 8 to 12 LPA.", 1000000),
+        ("Salary: 8-12 LPA CTC.", None),
+        ("Salary: INR 75000 per month.", 900000),
+        ("Salary: 12 LPA plus annual bonus.", 1200000),
+        ("Salary: INR 12 LPA including variable pay.", None),
+        ("Salary: 12 LPA fixed.", 1200000),
+        ("Salary: up to 12 LPA.", None),
+        ("Salary: INR 1 lakh per month.", 1200000),
+    ],
+)
+def test_in_salary(text, value):
+    sc = HiringRequest(role="Data Analyst", location="Bengaluru", country="in")
+    p = ad(text).model_copy(update={"locations": ["Bengaluru"]})
+    o = observe_pay(p, local_review(sc, p), "in")
+    assert o.annual == value
+    if value is not None:
+        assert o.currency == "INR"
+
+
+@pytest.mark.parametrize(
+    "text,amount",
+    [
+        ("Annual salary: $80,000.", 80000),
+        ("Annual salary: $90,000.", None),
+        ("Annual salary: $80,000 or more.", None),
+        ("Annual salary: up to $80,000.", None),
+        ("Annual salary: $80,000 including bonuses.", None),
+        ("Annual salary: $80,000 plus bonus.", 80000),
+        ("Annual salary: $75,000 to $85,000.", 80000),
+    ],
+)
+def test_structured_pay_against_salary_text(text, amount):
+    p = ad(
+        text,
+        salary_min=80000,
+        salary_max=80000,
+        salary_predicted=False,
+        salary_currency="USD",
+        salary_period="annual",
+    )
+    o = observe_pay(p, local_review(scope, p), "us")
+    assert o.annual == amount
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_distinct_posting_measures_and_aliases(reverse):
+    from datetime import timedelta
+
+    now = datetime(2026, 12, 14, tzinfo=UTC)
+    rows = []
+    for i, age in enumerate([1, 7, 10, 28, 30, 40, None]):
+        pay = f"Annual salary: ${50000 + 10000 * i}." if i < 5 else "No pay shown."
+        p = ad(
+            "PostgreSQL required. Postgres required. " + pay,
+            posted_at=(now - timedelta(days=age)).isoformat() if age else None,
+            employer=["Apex", "APEX", "Bee", "Cee", "Dee", "Unknown", None][i],
+        ).model_copy(update={"source_id": str(i), "posting_id": str(i)})
+        rows.append((p, local_review(scope, p)))
+    rows += rows[:1]
+    m = analyse_market(
+        scope, rows[::-1] if reverse else rows, at=now, window_days=60, incomplete=False
+    )
+    index = {f.id: f for f in m.findings}
+    assert all(
+        index[k].value == v
+        for k, v in {
+            "observed_postings": 7,
+            "pay_q1": 60000,
+            "pay_median": 70000,
+            "pay_q3": 80000,
+            "employer_1": 2,
+            "recent_7d": 2,
+            "recent_30d": 5,
+        }.items()
+    )
+    assert index["recent_7d"].denominator == 6
+    assert index["skill_1"].support_count == 7 and "skill_2" not in index
+    assert index["pay_disclosure"].support_count == 5
+    assert m.outlook.assessed is False and m.outlook.confidence == "Low"
+
+
+@pytest.mark.parametrize(
+    "suffix,key,val",
+    [
+        ("3 days in the office each week", "days", None),
+        ("hybrid, 2 days in office", "days", None),
+        ("hybrid, 3 days a week on site", "days", None),
+        ("past 14 days, hybrid with 2 days in office", "days", 14),
+        ("four-day work week", "days", None),
+        ("within 2 weeks of hire", "days", None),
+        ("published in the last 3 weeks", "days", 21),
+        ("last 14d", "days", 14),
+        ("posted in the last 96h", "days", 4),
+        ("posted in the past 36 hours", "days", "stop"),
+        ("posted year to date", "days", "stop"),
+        ("posted between March 1 and March 20", "days", "stop"),
+        ("posted in November 2026", "days", "stop"),
+        ("last thirty days", "days", 30),
+        ("last two w", "days", 14),
+        ("last twenty-one days", "days", 21),
+        ("join within two weeks", "days", None),
+        ("100% WFO", "work_mode", "onsite"),
+        ("work on site", "work_mode", "onsite"),
+        ("office-based", "work_mode", "onsite"),
+        ("remote is not allowed", "work_mode", "stop"),
+        ("remote is not required", "work_mode", "stop"),
+        ("remote preferred", "work_mode", "stop"),
+        ("pay in pounds sterling", "currency", "GBP"),
+        ("GBP only", "currency", "GBP"),
+        ("salary figures in EUR", "currency", "EUR"),
+        ("currency should be GBP", "currency", "GBP"),
+        ("report the pay using INR", "currency", "INR"),
+        ("compensation in Canadian dollars", "currency", "CAD"),
+        ("senior-level", "seniority", "senior"),
+        ("entry level candidates", "seniority", "junior"),
+        ("trainees and interns only", "seniority", "intern"),
+    ],
+)
+def test_constraints(tmp_path, monkeypatch, suffix, key, val):
+    proposed = scope.model_copy(update={key: val if val != "stop" else None})
+    calls = mock(monkeypatch, proposed)
+    with open_runtime(tmp_path, live=True, search=True, assessment=True) as app:
+        r = app.start("Data Analyst in Austin, Texas, " + suffix)
+        if suffix in {
+            "last thirty days",
+            "last two w",
+            "last twenty-one days",
+            "100% WFO",
+            "GBP only",
+            "report the pay using INR",
+            "currency should be GBP",
+        }:
+            assert calls
+        if calls:
+            assert val != "stop" and getattr(r.scope, key) == val
+            if key == "days" and val:
+                assert all(c[2] <= val for c in calls)
+        else:
+            assert r.stage == "clarify_interrupt"
+
+
+@pytest.mark.parametrize("market", ["Bengaluru", "Mumbai", "Hyderabad", "Delhi", "Chennai", "Pune"])
+def test_indian_market_filter_preservation(tmp_path, monkeypatch, market):
+    calls = mock(monkeypatch, scope)
+    monkeypatch.setenv("SCOUT_ADZUNA_MODEL_TRANSFER", "0")
+    with open_runtime(tmp_path, live=True, search=True) as app:
+        r = app.start(f"Senior Data Analyst, {market}, INR, past 14 days, remote")
+        assert calls and all(c[1:] == ("in", 14) and market.lower() in c[0].lower() for c in calls)
+        assert (
+            r.scope.currency == "INR"
+            and r.scope.seniority == "senior"
+            and r.scope.work_mode == "remote"
+        )
