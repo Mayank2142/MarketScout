@@ -87,13 +87,27 @@ Nine distinct earlier runs were rechecked offline on copies. The two earlier ass
 
 ## Market decision verification
 
-The [regression suite](../tests/test_market_decisions.py) adds 202 cases from the follow-up review plus four checks for calendar and occupation answers. A further 24 variations challenged the updated rules. One initially exposed an inclusive commission described as “This amount includes” in a second sentence. The corrected parser excludes that package from base pay. It uses controlled provider and model responses. The combined cases cover 49 pay decisions, 45 skill contexts, 26 remote restrictions, 71 intake and local resume checks, 18 assessment restart and editing checks, and 17 report scenarios. Ambiguous pay must have an exclusion reason. The supported controls require an exact number. Agreement between output formats alone would allow the same wrong result everywhere.
+The [decision checks](../tests/test_market_decisions.py) use controlled model responses and job pages. The latest audit challenged 200 cases, including 15 publication scenarios. Further variations caught a summer contract treated as a full year, a written duration with an abbreviated unit and a restriction applying only to managers. Reproductions now cover those variants. These cases overlap with earlier checks and cannot estimate production accuracy.
 
-- A limited schedule may be worded as “40 paid weeks” or “40 weeks a year”. Multi-market rates, uncertain durations, inclusive packages and one-sided pay do not establish an exact benchmark.
-- Location clauses can name alternatives or exclusions. A fully remote title cannot override an explicit California restriction for an Austin search. A city and state in the same residency clause must agree.
-- The same role and qualification checks apply to locally extracted phrases and quotes proposed by the model. Current requests and incidental mentions remain separate. The contrast following “but” may restrict who needs a skill.
+- **Scope.** Reopen a paused request, correct the city, and verify every dispatched query. Compare the accepted city with a deliberately stale proposal. Test residency denials alongside positive controls in the same state.
+- **Time.** Distinguish a four-day work week from postings in the last four days. Unsupported calendar periods require clarification before retrieval. Preserve the original filter evidence across plan edits.
+- **Compensation.** Require exact supported amounts, a disclosed exclusion reason for ambiguous rates, and agreement across report surfaces. At USD 40/hour for 35 hours per week, both “40 paid weeks” and “forty paid weeks” give USD 56,000. A city-specific rate must apply to the confirmed market. Unresolved rate tables are withheld. A calendar span alone cannot establish paid months.
+- **Skills.** Verify role ownership before promoting a requirement. Test an explicit request and a following exception together. Count unsupported promotions separately from missed requests and required/preferred disagreements.
 
-The updated evidence rules were checked on eleven distinct private searches, including the four Gemini assessment runs. All remained below the five-observation pay floor. None of the saved accepted postings failed the new eligibility checks. Rechecking an existing cohort cannot recover previously missed postings. Re-run a search if its original scope or eligibility was wrong. The public samples remain historical. An independent reviewer has yet to label the separate 24-posting packet.
+### Reverification of saved Gemini results
+
+These aggregates describe saved Adzuna retrievals with Gemini review. The updated rules re-evaluate the original evidence locally. No new model or jobs requests are implied.
+
+| Journey | Accepted / reviewed | Comparable pay | Findings |
+|---|---:|---:|---:|
+| Latest clear | 15 / 15 | 0 | 21 |
+| Latest clarified | 9 / 9 | 1 | 17 |
+| Earlier clear | 52 / 91 | 0 | 26 |
+| Earlier clarified, partial | 54 / 123 | 1 | 22 |
+
+Across eleven distinct saved searches, all samples were below the five-observation benchmark floor. None of the previously accepted postings failed the revised eligibility checks. A replay cannot recover missing jobs. A wrong market requires fresh retrieval.
+
+The 24-posting packet and a separate 12-posting supplement await independent labels. The supplement mixes one posting with three positive predictions and eleven controls from older Gemini runs. Keep scores separate. One positive posting cannot establish general precision. The public samples preserve their original model provenance.
 
 ## Parallel posting review
 

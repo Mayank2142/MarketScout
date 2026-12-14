@@ -28,10 +28,10 @@ Ambiguous requests pause for clarification. Reviewers can also opt into pre-fetc
 
 ## Failure modes
 
-Five test ads at USD 50/hour with “Hours: 30 per week” once produced USD 104,000 instead of USD 78,000. The verifier now distinguishes a missing schedule from an unclear one. At 40 paid weeks that same schedule yields USD 60,000. Unclear seasonal schedules are excluded. Excluding those observations can leave too few salaries for a band. Ask the employer to confirm hours before quoting pay. [Regression tests](../tests/test_intent_variations.py)
+Five test ads at USD 50/hour with “Hours: 30 per week” once produced USD 104,000 instead of USD 78,000. The verifier now distinguishes a missing schedule from an unclear one. At 40 paid weeks that same schedule yields USD 60,000. An ad can omit a seasonal limit entirely. At USD 40/hour for 35 hours/week, assuming 52 weeks instead of 40 overstates pay by USD 16,800. We exclude recognized ambiguous limits. Confirm the schedule before quoting pay. [Regression tests](../tests/test_intent_variations.py)
 
 The graph asks again for an uncertain market and checks every query against the confirmed city or state. Skill checks use the enclosing clause and job level. A multi-city rate list can leave the brief without a benchmark. Ask the employer for one local base rate. Truncation can hide an exception to a skill requirement, so confirm it before screening. Each [historical sample](../samples/) has one comparable salary. Reverification preserves the original, while a wrong market requires a new search. [Supported-pay test](pay-evidence-fixture.md)
 
 ## What comes next
 
-The [local HTTPS queue test](release-audit.md) completed 20 submissions, including 16 queued, with simulated provider latency. The hosted workspace supports review only. A separate 24-posting review awaits independent labels. Measure missed requirements and false promotions separately. Posting volume alone cannot measure candidate supply.
+The [local HTTPS queue test](release-audit.md) completed 20 submissions, including 16 queued, with simulated provider latency. The hosted workspace supports review only. Two private review packets await independent labels. Measure missed requirements and false promotions separately. Posting volume alone cannot measure candidate supply.

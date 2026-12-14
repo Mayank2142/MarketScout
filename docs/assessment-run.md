@@ -79,6 +79,16 @@ The compatibility flag `sample --recheck-skills` now runs the same persistent re
 
 The [hosted review service](cloudflare-reviewer.md) accepts review work only. Live hosting needs a separately authorized, persistent HTTPS research host with enforceable free-only limits for storage, compute and provider usage. Application quotas alone cannot guarantee zero charges. Keep live access disabled until these conditions are confirmed. Follow the [shared workspace procedure](shared-workspace.md) with separate reviewer accounts. Verify a clear search, a paused search across a restart, same-run resume, both exports, cross-account denial, quota exhaustion and recovery before sharing a research URL.
 
+## Verify a decision
+
+In the [decision tests](../tests/test_market_decisions.py), the graph reopens a Texas clarification after restart. A stale Austin proposal after an explicit correction to Dallas must result in zero job calls. The publication tests use five distinct listings to check the API, evidence, Markdown, JSON and saved-answer behavior at the salary threshold. A verified six-month rate must carry six paid months to the [evidence table](../frontend/src/features/report/Explorer.tsx). An unresolved two-city rate cannot establish a benchmark.
+
+```sh
+uv run --locked python -m pytest -q tests/test_market_decisions.py
+```
+
+See [aggregate Gemini evidence](quality-validation.md#market-decision-verification) for results on stored live runs. Keep original postings and provider receipts private.
+
 ## Offline checks
 
 The [language regression suite](../tests/test_assessment_language.py) covers 90 input cases, 19 downstream outcomes and three assessment-mode API checks. The [variation tests](../tests/test_intent_variations.py) cover plan edits, weekly hours, competing pay and applicant context. The [separate challenge set](../tests/test_language_challenge.py) checks false promotions and missed requests independently. These cases are now regression tests. Their pass rate cannot estimate accuracy on unseen employer postings.
