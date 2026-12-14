@@ -1,3 +1,4 @@
+import itertools
 import json
 import re
 from collections.abc import Callable
@@ -16,6 +17,8 @@ from .geography import COUNTRIES, US_REGIONS
 from .grounding import contains, location_aliases, normalized
 from .india import CITIES, CITY_NAMES, CITY_PATTERN, ROLE_PATTERN, ROLES, title_key
 from .intent import (
+    _CALENDAR,
+    _CALENDAR_RETRY,
     _CURRENCY,
     _DAY_RETRY,
     _DAYS,
@@ -206,6 +209,24 @@ def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState
     return scope.model_copy(update={"location": f"{city}, {named_state.title()}"})
 
 
+def _market_conflict(message: str, scope: HiringRequest) -> bool:
+    """Check polarity and unresolved alternatives before trusting the proposed market."""
+    # OR can be the postal qualifier in Portland OR, including before a national suffix.
+    text = normalized(re.sub(r"\bOR(?=\s*(?:[,;.!?]|USA\b|US\b|$))", "Oregon", message))
+    if re.search(r"\b(?:or|versus|vs)\s+(?=[a-z0-9])|\bexcept\s+(?:downtown|the city|the metro)\b", text):
+        return True
+    rejected = re.findall(
+        r"\b(?:not|except|exclude|excluding|avoid|instead of|rather than)\s+(?:in |the )?([^,;.!?]+)", text
+    )
+    for part in map(normalized, scope.location.split(",")):
+        names = set(location_aliases(part))
+        if scope.country == "us" and part in US_REGIONS:
+            names.update(k for k, v in US_REGIONS.items() if v == US_REGIONS[part])
+        if any(contains(negative, name) for negative in rejected for name in names):
+            return True
+    return False
+
+
 def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) -> list[str]:
     """A well-formed model response still needs evidence for its role and market."""
     for index in reversed(range(len(exchanges))):
@@ -215,6 +236,24 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
             exchanges = exchanges[index + 1:]
             break
     answers = [reply for turn in exchanges for reply in turn["answers"].values()]
+    # Resolve only the role alternatives. Geographic choices still need their own answer.
+    role_text = title_key(request)
+    occupations = list(ROLE_PATTERN.finditer(role_text))
+    for left, right in itertools.pairwise(occupations):
+        if role_text[left.end():right.start()].strip() not in {"or", "vs", "versus"}:
+            continue
+        choices = [t["answers"][q["id"]] for t in exchanges for q in t["questions"]
+                   if t.get("fields", {}).get(q["id"]) == "role"]
+        roles = {ROLES[m[0]] for m in ROLE_PATTERN.finditer(title_key(choices[-1]))} if choices else set()
+        if len(roles) != 1 or ROLES.get(title_key(scope.role)) not in roles:
+            return [_ROLE_QUESTION]
+        request = role_text[:left.start()] + scope.role + role_text[right.end():]
+        break
+    # A later explicit period replaces just the unsupported calendar expression.
+    if any(_purpose(t) == "calendar" for t in exchanges):
+        request = _CALENDAR.sub("", normalized(request))
+        if not any(_DAYS.search(_filter_text(a)) for a in answers):
+            return [_CALENDAR_RETRY]
     text = _filter_text(" ".join([request, *answers]))
     questions = []
     role = normalized(scope.role)
@@ -232,13 +271,17 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
     places = [p for p in parts if p not in countries]
     if any(_vague_market(p) for p in places):
         questions.append(_MARKET_QUESTION)
+    market_messages = [request]
     for turn in reversed(exchanges):
         replies = [turn["answers"][q["id"]] for q in turn["questions"]
                    if turn.get("fields", {}).get(q["id"]) == "market" or _GEOGRAPHY.search(q["text"])]
         if replies:
+            market_messages = replies
             if any(not _confirmed_market(a, _explicit_us_state(request)) for a in replies):
                 questions.append(_MARKET_FORMAT)
             break
+    if any(_market_conflict(message, scope) for message in market_messages):
+        return [_MARKET_FORMAT]
     if scope.country == "in":
         named = {CITY_NAMES[m[0]] for m in CITY_PATTERN.finditer(text.replace("delhi-ncr", "delhi ncr"))}
         if named and (not places or named != {CITY_NAMES.get(places[0])}):
@@ -355,7 +398,7 @@ def _constraint_status(scope, questions, messages):
             hits = [set(pattern.findall(_filter_text(m))) for m in messages]
             if any(len(group) > 1 for group in hits):
                 status[key] = "conflicting"
-            elif retry in questions:
+            elif retry in questions or (key == "days" and _CALENDAR_RETRY in questions):
                 status[key] = "unsupported"
             elif any(hits):
                 status[key] = "ambiguous"
@@ -764,6 +807,7 @@ _QUESTION_FIELDS = {
     _ROLE_QUESTION: "role", _INDIA_ROLE: "india_role",
     _MARKET_QUESTION: "market", _MARKET_FORMAT: "market",
     _INDIA_RETRY: "replace", _FIXTURE_RETRY: "replace",
+    _CALENDAR_RETRY: "calendar",
     _MODE_RETRY: "replace", _DAY_RETRY: "replace", _LEVEL_RETRY: "replace", _MONEY_RETRY: "replace",
 }
 
@@ -799,7 +843,11 @@ def catalog_intake(payload: dict) -> ModelResult:
         field = _purpose(exchange)
         answers = [exchange["answers"][q["id"]] for q in exchange["questions"]]
         previous = ", ".join(parts)
-        if field == "replace":
+        if field == "calendar":
+            if not _DAYS.search(_filter_text(answers[0])):
+                return ModelResult({"questions": [_CALENDAR_RETRY]})
+            parts = [_CALENDAR.sub("", normalized(previous)).strip(" ,"), *answers]
+        elif field == "replace":
             parts = answers
         elif field == "role":
             discipline = normalized(answers[0])

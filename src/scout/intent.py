@@ -7,14 +7,15 @@ from .geography import US_REGIONS
 from .grounding import normalized
 
 _DAYS = re.compile(r"\b(\d{1,6})[ -]+days?\b")
-_SENIORITY = re.compile(r"\b(senior|junior|mid|principal|staff|lead|sr|jr)\b")
+_SENIORITY = re.compile(r"\b(senior|junior|mid|principal|staff|lead|sr|jr|intern)\b")
 _MODE = re.compile(r"\b(remote|hybrid|on[ -]?site)\b")
 _CODES = "|".join(sorted(set(CURRENCIES.values())))
 _CURRENCY = re.compile(rf"(?:^|[,;]\s*)({_CODES})(?=\s*(?:[,;.!]|$))", re.IGNORECASE)
 _FILTER_PHRASES = {
-    "remote": r"(?:100% work from home|work(?:ing)? from home|wfh|fully distributed|remote work)",
-    "onsite": r"(?:in[ -]person|office[ -]based|(?:must )?work(?:ing)? (?:from|in|at) (?:the )?office|in[ -]office)",
-    "junior": r"(?:entry[ -]level|fresh graduates?|new grad(?:uate)?s?|(?:for )?freshers?|graduate level)",
+    "remote": r"(?:100% work from home|work(?:ing)?[ -]from[ -]home|wfh|fully distributed|remote work)",
+    "onsite": r"(?:in[ -]person|on[ -]premises|office only|office[ -]based|(?:must )?work(?:ing)? (?:from|in|at) (?:the )?office|in[ -]office)",
+    "junior": r"(?:entry[ -]level|fresh graduates?|(?:new|recent) grad(?:uate)?s?|(?:for )?freshers?|graduate level)",
+    "intern": r"internships?",
     "mid": r"(?:mid[ -]level|intermediate level)",
 }
 _MONEY_NAMES = {
@@ -32,12 +33,12 @@ _MONEY_NAMES = {
 _MONEY_CUE = (
     r"\b(?:(?:(?:please )?(?:report|show|display|quote|give|use|convert|express)(?: all)? )?"
     r"(?:salar(?:y|ies)|compensation|pay|wages?|amounts?|currency|figures?|results?)"
-    r"(?: (?:in|as|to|of|is|denominated in|reported in|shown in|expressed in|should be in|must be in))?|"
+    r"(?: (?:in|as|to|of|is|denominated in|reported in|shown in|expressed in|should be in|must be in|to be in))?|"
     r"(?:please )?(?:use|report in|convert to|show in|display in|quote in))"
     r"(?:\s*[:=]\s*|\s+)"
 )
 _MONEY = re.compile(
-    rf"(?:{_MONEY_CUE}(?P<code>{_CODES})|(?:{_MONEY_CUE})?(?P<name>{'|'.join(_MONEY_NAMES.values())}))\b",
+    rf"(?:(?:{_MONEY_CUE}|\bin\s+)(?P<code>{_CODES})|(?:{_MONEY_CUE})?(?P<name>{'|'.join(_MONEY_NAMES.values())}))\b",
     re.IGNORECASE,
 )
 _NUMBERS = {
@@ -55,7 +56,7 @@ _NUMBERS = {
     "twelve": 12,
 }
 _DURATION = re.compile(
-    r"\b(\d{1,5}|" + "|".join(_NUMBERS) + r")[ -]*(?:calendar )?(days?|d|weeks?|wks?)\b", re.IGNORECASE
+    r"\b(\d{1,5}|" + "|".join(_NUMBERS) + r")[ -]*(?:calendar )?(days?|d|weeks?|wks?|w)\b", re.IGNORECASE
 )
 
 
@@ -85,6 +86,7 @@ def _filter_text(message: str) -> str:
         return ", " + code + ","
 
     text = _MONEY.sub(money, text)
+    text = re.sub(r",\s*please\b", ",", text)
     text = re.sub(r"\bi want (?:the )?(?=,)", "", text)
     text = re.sub(r"\b(?:past|last|previous) week\b", "7 days", text)
     text = re.sub(r"\b(?:past|last|previous) month\b", "30 days", text)
@@ -116,9 +118,19 @@ _MONEY_RETRY = (
 )
 
 
+_CALENDAR = re.compile(
+    r"\b(?:(?:posted |postings? )?(?:in |from |during )?(?:the )?(?:last |past |previous )?"
+    r"\d+\s+(?:business|working) days?|(?:in |during )?q[1-4](?:\s+\d{4})?|"
+    r"(?:posted |postings? )?this (?:calendar )?(?:year|quarter)|(?:last|previous) quarter)\b(?: only)?"
+)
+_CALENDAR_RETRY = "Which rolling period should replace the calendar limit? Give 1–90 days, for example 14 days."
+
+
 def _unsupported_constraint(text: str) -> str | None:
     if _MODE_EXCLUSION.search(text):
         return _MODE_RETRY
+    if _CALENDAR.search(text):
+        return _CALENDAR_RETRY
     if _PARTIAL_DAY.search(text) or re.search(
         r"\b(?:today|yesterday|this (?:week|month)|(?:since|after|before|on) (?:last )?(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)|"
         r"(?:since|after|before|on) (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(?:since|after|before|on) \d{1,4}|"
