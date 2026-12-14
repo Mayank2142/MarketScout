@@ -174,6 +174,7 @@ class EvidencePay(Contract):
     assumed_full_time_hours: int | None
     weekly_hours: float | None = None
     paid_weeks: int | None = None
+    paid_months: int | None = None
     exclusion_reason: str | None
 
 

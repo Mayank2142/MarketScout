@@ -96,7 +96,7 @@ export function PayCell({ row }: { row: EvidencePosting }) {
   return <>
     {exactPay(pay.annual_midpoint, pay.currency)}
     <span className="table-detail">Original period · {pay.period ?? "unverified"}
-      {pay.period === "monthly" && pay.annual_midpoint !== null && " × 12"}
+      {pay.period === "monthly" && pay.annual_midpoint !== null && pay.paid_months != null && ` × ${pay.paid_months}`}
       {pay.period === "hourly" && pay.annual_midpoint !== null &&
         (pay.assumed_full_time_hours ? " · assumed 2,080 h/year" : pay.weekly_hours && pay.paid_weeks
           ? ` · ${pay.weekly_hours} h/week × ${pay.paid_weeks} weeks` : " · hourly rate")}</span>

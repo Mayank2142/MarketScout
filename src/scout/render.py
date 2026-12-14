@@ -348,14 +348,14 @@ def finding_evidence(store: EvidenceStore, run_id: str, finding_id: str, *, sour
         }
         row["employer_key"] = employer_key(posting.employer)
         verified = ground(review, posting)
-        pay = observe_pay(posting, verified, brief.scope.country)
+        pay = observe_pay(posting, verified, brief.scope.country, location=brief.scope.location)
         comparable = posting.posting_id in cohort
         reason = pay.reason
         if not comparable and not reason:
             reason = "different_currency" if currency and currency != pay.currency else "outside_saved_cohort"
         row["pay"] = {
             "disclosed": pay.disclosed, "currency": pay.currency, "annual_midpoint": pay.annual,
-            "weekly_hours": pay.weekly_hours, "paid_weeks": pay.paid_weeks,
+            "weekly_hours": pay.weekly_hours, "paid_weeks": pay.paid_weeks, "paid_months": pay.paid_months,
             "source": pay.source, "assumed_full_time_hours": 2080 if pay.assumed_hours else None,
             "exclusion_reason": None if comparable else reason, "period": pay.period,
             "comparable": comparable, "components": compensation_mentions(posting.description),

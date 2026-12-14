@@ -99,6 +99,7 @@ const posting = z.object({
     disclosed: z.boolean(), currency: z.nullable(z.string()), annual_midpoint: z.nullable(z.number()),
     source: z.nullable(z.string()), assumed_full_time_hours: z.nullable(z.number()),
     weekly_hours: z.optional(z.nullable(z.number())), paid_weeks: z.optional(z.nullable(z.number())),
+    paid_months: z.optional(z.nullable(z.int().check(z.gte(1), z.lte(12)))),
     exclusion_reason: z.nullable(z.string()),
   })),
   verified_skills: z.nullable(z.array(z.object({
