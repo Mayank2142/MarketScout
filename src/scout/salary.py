@@ -140,7 +140,8 @@ _LIMITED_SCHEDULE = re.compile(
     rf"|\b{_MONTH}\s*(?:to|through|until|-)\s*{_MONTH}\b"
 )
 _INCLUSIVE = re.compile(
-    r"^\s*(?:[.;]\s*(?:(?:this|that|it|which|the (?:amount|total|package|salary)) )?)?"
+    r"^\s*(?:[.;]\s*(?:(?:(?:this|that|the|such) (?:amount|total|package|salary|figure|rate|sum)"
+    r"|this|that|it|which) )?(?:already )?)?"
     r"[,(:-]?\s*(?:inc\.|incl\.|(?:includ(?:es?|ing)|inclusive(?: of)?|with(?:in)? (?:a |an )?"
     r"(?:bonus(?:es)?|commissions?|tips|equity|benefits?) included|of which|all[ -]in|total (?:package|compensation))\b)"
 )

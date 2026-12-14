@@ -75,6 +75,14 @@ def mock(monkeypatch, proposed):
 @pytest.mark.parametrize(
     "phrase,want",
     [
+        ("Full-time. Hourly pay: $38. 32 hours/week for 44 paid weeks.", 53504),
+        ("Full time. $38/hour for 32 hours per week. Eight-month contract.", None),
+        ("Annual base salary: $118,000 plus a $9,000 bonus.", 118000),
+        ("Annual salary: $82,500. This amount includes a $12,500 commission.", None),
+        ("Annual salary: $88,000 for Boston. $70,000 for Austin.", None),
+        ("Annual base salary: $78,000 or higher.", None),
+        ("Annual salary: $115,000-$125,000 based on experience.", 120000),
+        ("Full time. Hourly rate: $35. 32 hours/week during the school year.", None),
         ("Full-time. Hourly rate: $50. 30 hours weekly, paid for 40 weeks each year.", 60000),
         ("Full time. Hourly rate: $50. Work 30 hours each week, 40 weeks/year.", 60000),
         ("Full-time. Hourly rate: $50. 30 hours a week for 40 paid weeks.", 60000),
@@ -131,6 +139,14 @@ def test_pay(phrase, want):
 @pytest.mark.parametrize(
     "words,want",
     [
+        ("SQL is required, but only for the senior team.", "mentioned"),
+        ("Python and SQL are both essential.", "required"),
+        ("We prefer SQL experience.", "preferred"),
+        ("SQL is required for another vacancy.", "mentioned"),
+        ("SQL is not mandatory, but is desirable.", "preferred"),
+        ("SQL is mandatory. Python is a plus.", "required"),
+        ("SQL is optional for this role.", "mentioned"),
+        ("You must know SQL.", "required"),
         ("SQL required only if you join the reporting team.", "mentioned"),
         ("SQL is required for a promotion, not for this position.", "mentioned"),
         ("SQL is mandatory only for managers.", "mentioned"),
@@ -183,6 +199,14 @@ def test_skill(words, want):
 @pytest.mark.parametrize(
     "text,want",
     [
+        ("Fully remote. Candidates must live in Oklahoma or Texas.", True),
+        ("Fully remote. Applicants must reside in Phoenix, AZ.", False),
+        ("Fully remote. Candidates must reside in Austin, TX.", True),
+        ("Fully remote. Candidates must be located in Oregon.", False),
+        ("Fully remote. This job is not open to residents of Texas.", False),
+        ("Fully remote. Only applicants living in Colorado may apply.", False),
+        ("Fully remote. You must be in the office twice a month.", False),
+        ("Fully remote. Applicants based in Texas only.", True),
         ("Fully remote. Candidates must live in California.", False),
         ("Fully remote. Candidates must be in California.", False),
         ("Fully remote. Candidates based in Florida only.", False),
