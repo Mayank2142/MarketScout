@@ -36,7 +36,7 @@ CATALOG_VERSION = fingerprint({
     "india": {alias: (role.title, role.variants, role.skills) for alias, role in ROLES.items()},
 })
 NORMALIZATION_VERSION = fingerprint({
-    "rules": "v9-market-constraints-pay-context-and-skill-exceptions", "skills": SKILL_ALIASES, "cities": CITY_NAMES,
+    "rules": "v10-market-eligibility-intervals-and-qualification-context", "skills": SKILL_ALIASES, "cities": CITY_NAMES,
 })
 
 

@@ -133,7 +133,7 @@ def _grounded_skill(source: str, quote: str, aliases: tuple[str, ...]) -> bool:
 def _resolve_contrast(text: str) -> str:
     """Preserve quote offsets when the same subject is optional but explicitly preferred."""
     return re.sub(
-        r"\b(?:is |are )?not (?:mandatory|required|essential|necessary|a must)(?:\s*,?\s*(?:but|yet)|\. it)\s+"
+        r"\b(?:is |are )?not (?:mandatory|required|essential|necessary|a must)(?:\s*,?\s*(?:but|yet|although|though)|\. it)\s+"
         r"(?=(?:(?:is|are|still|would be|highly) )*(?:preferred|desirable|desired|nice[ -]to[ -]have|a plus|a bonus|beneficial)\b)",
         lambda m: " " * len(m[0]), text,
     )
@@ -142,19 +142,19 @@ def _resolve_contrast(text: str) -> str:
 SKILL_STRENGTH = {"mentioned": 0, "preferred": 1, "required": 2}
 _SKILL_REQUIREMENT = {
     "preferred": re.compile(r"\b(?:prefer(?:red)?|preferable|desirable|desired|should have|advantageous|an advantage|a benefit|a bonus|beneficial|nice[ -]to[ -]have|a plus)\b"),
-    "required": re.compile(r"\b(?:we need|you need|requires?|required|a requirement|a prerequisite|requirements?(?=\s*:)|must|essential|mandatory|necessary|needed)\b"),
+    "required": re.compile(r"\b(?:we need|you (?:will )?need|compulsory|requires?|required|a requirement|a prerequisite|requirements?(?=\s*:)|must|essential|mandatory|necessary|needed)\b"),
 }
 _NEGATED_REQUIREMENT = re.compile(
-    r"\b(?:not preferred|not essential|not mandatory|not a must|not needed|not a plus|not desirable|not advantageous|not beneficial|not an advantage|not a bonus|not a benefit)\b"
+    r"\b(?:not compulsory|not preferred|not essential|not mandatory|not a must|not needed|not a plus|not desirable|not advantageous|not beneficial|not an advantage|not a bonus|not a benefit)\b"
     r"|\b(?:not|never)\s+(?:(?:an?|strictly|necessarily|explicitly)\s+)*"
-    r"(?:required|a requirement|requirement|necessary|needed|essential|mandatory)\b"
+    r"(?:required|a requirement|requirement|necessary|needed|essential|mandatory|compulsory)\b"
     r"|\b(?:no|without)\b[^.;!?]{0,70}\b(?:experience|knowledge|proficiency|requirement|needed|required)\b"
     r"|\b(?:not|never)\s+(?:for\s+)?(?:the |our )?(?:applicants?|candidates?|new hires?|you)\b"
     r"|\b(?:optional|unused|unnecessary|not used|no need for)\b"
     r"|\b(?:for (?:an? |the |our )?(?:other|another|different|separate|previous|former) (?:teams?|roles?|jobs?|positions?|openings?|vacanc(?:y|ies))|"
     r"not (?:this|your|the current) (?:role|job|position)|no longer (?:needed|required|mandatory))\b"
     r"|\b(?:was|were|previously|formerly|used to be|will be|may be|might be|could be) "
-    r"(?:(?:a|an|once|previously|formerly|only|soon) )?(?:required|mandatory|essential|preferred|needed|necessary|must)\b"
+    r"(?:(?:a|an|once|previously|formerly|only|soon) )?(?:required|mandatory|compulsory|essential|preferred|needed|necessary|must)\b"
     r"|\b(?:(?:only )?(?:after|upon) (?:a |your )?(?:promotion|probation|onboarding|training)|"
     r"only (?:needed |required )?for (?:internal|external) (?:hires|transfers|applicants)|"
     r"in (?:our |the )?(?:previous|old|former) (?:stack|role|team)|in (?:the )?future|"
@@ -166,7 +166,7 @@ _NEGATED_REQUIREMENT = re.compile(
     r"|\b(?:does not|do not|doesn't|don't|never|won't|will not)\s+(?:use|need|require)\b",
 )
 _COMPLETED_CUE = re.compile(
-    r"(\b(?:required|needed|necessary|essential|mandatory|preferred|desirable|optional|a plus)\b)"
+    r"(\b(?:required|needed|necessary|essential|mandatory|compulsory|preferred|desirable|optional|a plus)\b)"
     r"\s*(?:,|\band\b)(?!\s*(?:not (?:for|the candidate|the applicant|you)|only for))",
 )
 _SKILL_CLAUSE_BREAK = re.compile(r"[;!?]|\.(?=\s|$)|\b(?:but|whereas|however)\b")
@@ -186,7 +186,7 @@ _ROLE_DENIAL = re.compile(
 
 _OTHER_OWNER = re.compile(
     r"\b(?:for|by|of|among)\s+(?:a |the |our |their )?(?:clients?|customers?|vendors?|"
-    r"partners?|stakeholders?|(?:[a-z]+ ){0,2}teams?|managers?|supervisors?)\b"
+    r"partners?|stakeholders?|contractors?|(?:[a-z]+ ){0,2}teams?|managers?|supervisors?)\b"
     r"|\b(?:clients?|customers?|vendors?|teams?|managers?)\s+(?:must (?:have|know|use)|"
     r"(?:are|is) (?:required|expected) to|needs? (?:to|knowledge|experience))\b"
 )
@@ -200,8 +200,21 @@ _EXCLUDED_SUBJECT = re.compile(
 )
 
 
+_DIFFERENT_VACANCY = re.compile(
+    r"\b(?:to|for|on|in) (?:our |the |an? )?(?:other|different|separate|another) "
+    r"(?:team|opening|position|vacancy|role|job)s?\b"
+)
+_FOLLOWING_EXCEPTION = re.compile(
+    r"^(?:this|that|it|these|those)(?: (?:requirement|rule|condition)s?)? "
+    r"(?:(?:does|do) not apply to|(?:doesn't|don't) apply to|only (?:applies|apply) to|"
+    r"(?:applies|apply) (?:only to|to .{1,60} only)|(?:is|are) only for)\b"
+)
+
+
 def _applies_to_vacancy(clause: str, title: str) -> bool:
     """A qualification belonging to someone else is still a mention, never a recruiting criterion."""
+    if _DIFFERENT_VACANCY.search(clause):
+        return False
     owner = _OTHER_OWNER.search(clause)
     if owner is not None:
         denied = re.search(r"\bnot\s+$", clause[:owner.start()])
@@ -225,7 +238,7 @@ def _requirement_contexts(source: str, title: str = "") -> list[str]:
         if _NEGATED_REQUIREMENT.search(clause) or not _applies_to_vacancy(clause, title):
             continue
         following = clauses[index + 1] if index + 1 < len(clauses) else ""
-        if _ROLE_DENIAL.match(following) or _EXCLUDED_SUBJECT.match(following):
+        if any(rule.match(following) for rule in (_ROLE_DENIAL, _EXCLUDED_SUBJECT, _FOLLOWING_EXCEPTION)):
             continue
         exception = re.match(r"^(?:only |except |not for |unless |if |when |(?:candidates|applicants) can apply without)", following)
         if exception and (re.search(r"\b(?:if|when|unless|without it|not for (?:this|the current|your))\b", following)
@@ -412,15 +425,15 @@ _TEMPORARY_REMOTE = re.compile(
 
 _RESIDENCY = re.compile(
     r"\b(?:(?:must|need to|required to|have to|should) (?:currently )?"
-    r"(?:(?:live|reside|be(?: based| located| resident| living)?) (?:in|within)|work from(?! home\b))|"
+    r"(?:(?:live|reside|be(?: physically)?(?: based| located| resident| living)?) (?:in|within)|work from(?! home\b))|"
     r"(?:only (?:open |available )?to |(?:eligible|open|available) only (?:to|for) )?"
     r"residents? of|residency (?:is )?required in|"
     r"(?:candidates|applicants|hires) (?:must be )?(?:based|located|living) in|"
-    r"only (?:candidates|applicants) in)\s+(?:the )?([^.;!?\n]{1,90})"
+    r"only (?:candidates|applicants) (?:living )?in)\s+(?:the )?([^.;!?\n]{1,90})"
     r"|\b(?:only )?([a-z][a-z -]{0,45}?) residents? (?:only|are eligible|may apply)\b"
 )
 _RESIDENCY_EXCLUSION = re.compile(
-    r"\b(?:(?:cannot|can't|may not|must not) (?:be performed|work|reside|live|be based) (?:in|from)|"
+    r"\b(?:(?:cannot|can't|may not|must not|do not|don't) (?:be performed|work|hire|reside|live|be based) (?:in|from)|"
     r"not (?:available|open|permitted) (?:to residents of|in)|excluding|except(?: residents of)?) "
     r"(?:the )?([^.;!?]{1,90})"
 )
@@ -448,12 +461,33 @@ def _residence_matches(place: str, scope: HiringRequest) -> bool:
     return False
 
 
+_SUBJECT_PLACE = r"([a-z][a-z' -]{0,45}?)"
+_RESIDENT_REQUIRED = re.compile(
+    r"\b(?:must be (?:a |an )?|(?:open|available) only to |only open to |only )"
+    + _SUBJECT_PLACE + r"(?: residents?\b|[- ]based (?:applicants|candidates)\b)"
+)
+_RESIDENT_DENIED = re.compile(
+    r"\b(?:candidates in |applicants in |residents of )?" + _SUBJECT_PLACE
+    + r"(?: residents?|[- ]based (?:applicants|candidates))? "
+    r"(?:are |is )?(?:not eligible|ineligible|excluded|cannot apply|may not apply)\b"
+)
+
+
 def _residency_conflict(source: str, scope: HiringRequest) -> bool:
-    if any(_residence_matches(place, scope) for place in _RESIDENCY_EXCLUSION.findall(source)):
-        return True
-    restrictions = [a or b for a, b in _RESIDENCY.findall(source)]
-    restrictions.extend(_REMOTE_REGION_ONLY.findall(source))
-    return any(not _residence_matches(place, scope) for place in restrictions)
+    """Separate denials before reading positive requirements in the same sentence."""
+    for clause in re.split(r"[.!?;]|\bbut\b", source):
+        exclusions = _RESIDENCY_EXCLUSION.findall(clause) + _RESIDENT_DENIED.findall(clause)
+        for place in exclusions:
+            place = re.sub(r"\s+residents?$", "", place.strip())
+            if _residence_matches(place, scope):
+                return True
+        positive = _RESIDENT_DENIED.sub("", _RESIDENCY_EXCLUSION.sub("", clause)).strip()
+        required = [a or b for a, b in _RESIDENCY.findall(positive)]
+        required.extend(_RESIDENT_REQUIRED.findall(positive))
+        required.extend(_REMOTE_REGION_ONLY.findall(positive))
+        if any(not _residence_matches(place, scope) for place in required):
+            return True
+    return False
 
 
 def _work_mode_rejection(posting: Posting, scope: HiringRequest, mode: WorkMode) -> str | None:
