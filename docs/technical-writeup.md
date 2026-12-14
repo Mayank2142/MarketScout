@@ -1,37 +1,25 @@
-# Talent Market Scout · Technical write-up
+# MarketScout | From a hiring request to a market brief
+
+MarketScout turns job postings into hiring advice. Recruiters can trace each finding about demand, skills, and pay back to its supporting listings.
 
 ## Architecture
 
-React and the CLI share one typed LangGraph workflow. SQLite checkpoints retain scope, pauses, and cursors. A separate evidence database holds postings, receipts, and the Pydantic brief. The split keeps checkpoints small and lets a reviewer audit a saved run offline. [State reference](graph-state.md)
+The React app uses FastAPI to run the same [LangGraph workflow](../src/scout/graph.py) as the CLI. Its [typed state](graph-state.md) tracks the hiring criteria, search progress, and pending decisions. SQLite stores checkpoints separately from postings and review records. This keeps checkpoints small and lets reviewers audit a saved brief offline.
 
-```mermaid
-flowchart LR
-    A[Interpret hiring request] --> B{Scope resolved?}
-    B -->|Ambiguous| C[Clarification pause]
-    C -->|Resume on same run| A
-    B -->|Resolved| D{Review enabled?}
-    D -->|Yes| E[Plan approval pause]
-    E -->|Edit scope| A
-    D -->|Direct search| F[Select query and fetch]
-    E -->|Approve| F
-    F --> G[Filter postings and merge reviews]
-    G --> H{Enough verified evidence?}
-    H -->|Remaining query or eligible expansion| F
-    H -->|Finish| I[Calculate and save brief]
-```
-
-In [assessment mode](assessment-run.md), Gemini proposes scope, selects approved LangChain tool arguments and reviews Adzuna snippets. The default local mode uses catalog and text rules without sending ads to a model. Python verifies scope and evidence. LangGraph `Send` runs up to two batches concurrently. The merge commits validated records in stable posting order before deciding whether to fetch again. Python computes the figures and links them to saved posting references. [Method and thresholds](quality-validation.md)
+In assessment mode, Gemini chooses the search terms for a LangChain tool that queries Adzuna. Python checks each query against the approved scope and removes duplicate listings. Gemini reviews the remaining snippets in [parallel batches](../src/scout/analysis.py). Python validates the results, calculates the figures, and produces Markdown and JSON from one Pydantic report.
 
 ## Human-in-the-loop
 
-Ambiguous requests pause for clarification. Reviewers can also opt into pre-fetch plan approval. A role or location edit keeps the other filters and creates a fresh approval. Both pauses resume on the same thread. The SQLite-backed LangGraph Store supplies an optional account currency, fixed for that run after applying any explicit request. The action journal lets the browser recover a submission after restart.
+The agent [paused on “Engineer, Texas”](../samples/ambiguous/conversation.md) until the recruiter specified a mechanical engineer in Austin. Clear requests skip clarification. Before fetching jobs, the recruiter can also review the titles, location, date window, and posting target. Changing the role or market triggers a fresh approval.
+
+The graph saves the questions before calling `interrupt()`. The [resume handler](../src/scout/service.py) sends the answer to the same run using `Command(resume=...)`. If the market remains unclear after two rounds, the agent stops without searching.
 
 ## Failure modes
 
-Five test ads at USD 50/hour with “Hours: 30 per week” once produced USD 104,000 instead of USD 78,000. The verifier now distinguishes a missing schedule from an unclear one. At 40 paid weeks that same schedule yields USD 60,000. An ad can omit a seasonal limit entirely. At USD 40/hour for 35 hours/week, assuming 52 weeks instead of 40 overstates pay by USD 16,800. We exclude recognized ambiguous limits. Confirm the schedule before quoting pay. [Regression tests](../tests/test_intent_variations.py)
+- **Thin pay evidence.** In the [Austin brief](../samples/ambiguous/brief.md), 20 of 54 relevant postings disclosed pay. Only one supported an annual comparison. The agent withheld the range because it requires [five comparable postings](quality-validation.md) in one currency.
+- **Missing context.** A shortened listing can omit a skill exemption. Check the full description before using that skill to screen applicants.
+- **Interrupted retrieval.** The agent flags incomplete coverage. A failed search cannot establish zero demand.
 
-The graph asks again for an uncertain market and checks every query against the confirmed city or state. Skill checks use the enclosing clause and job level. A multi-city rate list can leave the brief without a benchmark. Ask the employer for one local base rate. Truncation can hide an exception to a skill requirement, so confirm it before screening. Each [historical sample](../samples/) has one comparable salary. Reverification preserves the original, while a wrong market requires a new search. [Supported-pay test](pay-evidence-fixture.md)
+## What’s next
 
-## What comes next
-
-The [local HTTPS queue test](release-audit.md) completed 20 submissions, including 16 queued, with simulated provider latency. The hosted workspace supports review only. Two private review packets await independent labels. Measure missed requirements and false promotions separately. Posting volume alone cannot measure candidate supply.
+Ask independent reviewers to label unseen postings. Score false requirements and missed requirements separately. Repeat searches across markets to measure how often recruiters get a usable pay range.
