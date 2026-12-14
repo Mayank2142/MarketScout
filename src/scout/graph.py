@@ -159,6 +159,8 @@ _SHORT_CITY = {
 
 _MARKET_CORRECTION = re.compile(
     r"(?:^|[.,;!?]\s*|\s+)(?:actually[,]? (?:use |choose |search (?:in )?)?|"
+    r"(?:sorry|on second thought|on reflection|scratch that)[,: ]+(?:use |choose )?|"
+    r"is my last choice[, ]+(?:use|choose|search in) |"
     r"correction[: ,]+|i meant |make (?:that|it) |switch to |change (?:it )?to |use instead )",
     re.IGNORECASE,
 )
@@ -168,13 +170,18 @@ _MARKET_CORRECTION = re.compile(
 class _MarketReply:
     current: str
     superseded: tuple[str, ...]
+    rejected: tuple[str, ...]
 
     @classmethod
     def parse(cls, message: str):
         # Keep the submitted message unchanged in the durable exchange.
         *earlier, current = _MARKET_CORRECTION.split(message.strip())
         city = re.sub(r"^please\s+|[ ,]+please[.!?]*$", "", current, flags=re.IGNORECASE)
-        return cls(city.strip(" .!?"), tuple(s for s in earlier if s.strip()))
+        rejected = re.findall(
+            r"\b(?:not|except|exclude|excluding|avoid|instead of|rather than|anywhere but|other than)"
+            r"\s+(?:in |the )?([^,;.!?]+)", normalized(city)
+        )
+        return cls(city.strip(" .!?"), tuple(s for s in earlier if s.strip()), tuple(rejected))
 
 
 def _confirmed_market(reply: str, region: str | None) -> bool:
@@ -251,20 +258,19 @@ def _market_conflict(message: str, scope: HiringRequest) -> bool:
     if re.search(r"\b(?:neither|nor)\b", text):
         return True
     locality = normalized(scope.location.split(",")[0])
-    for side in re.split(r"\s+and\s+|\s*/\s*", text):
+    # Two qualified cities can be written as separate sentences without "or".
+    # An explicit correction above has already removed the superseded text.
+    for side in re.split(r"\s+and\s+|\s*/\s*|[;.!?]\s+(?=[a-z])", text):
         if side == text or contains(side, locality):
             continue
         if (_explicit_us_state(side) or normalized(side.strip(" ,.")) in CITY_NAMES
                 or any(contains(side, city) for city in _SHORT_CITY.get(_explicit_us_state(text), ()))):
             return True
-    rejected = re.findall(
-        r"\b(?:not|except|exclude|excluding|avoid|instead of|rather than)\s+(?:in |the )?([^,;.!?]+)", text
-    )
     for part in map(normalized, scope.location.split(",")):
         names = set(location_aliases(part))
         if scope.country == "us" and part in US_REGIONS:
             names.update(k for k, v in US_REGIONS.items() if v == US_REGIONS[part])
-        if any(contains(negative, name) for negative in rejected for name in names):
+        if any(contains(negative, name) for negative in reply.rejected for name in names):
             return True
     return False
 

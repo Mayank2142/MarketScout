@@ -13,7 +13,7 @@ _MODE = re.compile(r"\b(remote|hybrid|on[ -]?site)\b")
 _CODES = "|".join(sorted(set(CURRENCIES.values())))
 _CURRENCY = re.compile(rf"(?:^|[,;]\s*)({_CODES})(?=\s*(?:[,;.!]|$))", re.IGNORECASE)
 _FILTER_PHRASES = {
-    "remote": r"(?:100% work from home|home[ -]based|work(?:ing)?[ -]from[ -]home|wfh|fully distributed|remote work)",
+    "remote": r"(?:100% work from home|home[ -]based|work(?:ing)? remotely|work(?:ing)?[ -]from[ -]home|wfh|fully distributed|remote work)",
     "onsite": r"(?:wfo|in[ -]person|on[ -]premises|office only|office[ -]based|(?:must )?work(?:ing)? (?:from|in|at) (?:the )?office|in[ -]office)",
     "junior": r"(?:entry[ -]level|fresh graduates?|(?:new|recent) grad(?:uate)?s?|(?:for )?freshers?|graduate level)",
     "intern": r"(?:internships?|interns)",
@@ -51,12 +51,13 @@ _DURATION = re.compile(rf"\b({DURATION_COUNT})[ -]*(?:calendar )?(days?|d|weeks?
 # Classify non-search intervals before converting the remaining durations to posting ages.
 _COUNT_UNIT = r"\d+[ -]*(?:days?|weeks?|wks?|hours?|hrs?|months?)\b"
 _NON_POSTING_TIME = re.compile(
-    rf"\b{_COUNT_UNIT}'?\s+(?:(?:of )?(?:paid |unpaid )?(?:pto|vacation|annual leave|leave|holidays?|sick leave)|"
+    rf"\b{_COUNT_UNIT}'?\s+(?:(?:of )?(?:paid |unpaid )?(?:pto|vacation|(?:annual |sick |parental |maternity |paternity |medical )?leave|time off|holidays?)|"
     r"(?:of )?(?:remote work|working remotely|work from home)(?: weekly| per week)?|"
-    r"(?:a|per|each|every) week|(?:working |work[ -]?)week|"
-    r"(?:in|at|from) (?:the )?office|on[ -]?site|at home|remote|contract|assignment|"
-    r"notice(?: period)?|(?:of|after|from|before) (?:the )?(?:hire|hiring|joining|start date|onboarding))\b"
-    rf"|\b(?:contract(?: lasts)?|assignment|notice period|start|join|onboard|hire|hiring)"
+    r"(?:a|per|each|every) (?:week|month|quarter)|(?:working |work[ -]?)week|"
+    r"(?:in|at|from) (?:the )?office|on[ -]?site|at home|remote|contract|assignment|probation(?:ary)?(?: period)?|"
+    r"notice(?: period)?|(?:of|after|from|before|for) (?:the )?(?:hire|hiring|joining|start date|onboarding))\b"
+    rf"|\b(?:applications? (?:close|end|due)|apply|deadline|probation(?:ary)?(?: period)?|"
+    r"contract(?: lasts)?|assignment|notice period|start|join|onboard|hire|hiring)"
     rf"(?: within| in| of| for| is|:)?\s+{_COUNT_UNIT}"
     r"|\b\d+[ -](?:paid|working) weeks?\b"
     rf"|\b{_COUNT_UNIT}\s*(?:/|per |each |a )(?:wk|week|year|yr)\b"
@@ -70,7 +71,14 @@ def _filter_text(message: str) -> str:
         amount = duration_count(match[1])
         return f"{amount * (7 if match[2].startswith('w') else 1)} days"
 
-    text = _NON_POSTING_TIME.sub(" ", numeric_durations(normalized(message)))
+    text = numeric_durations(normalized(message))
+    if re.search(r"\bhybrid\b", text):
+        # The office cadence describes the hybrid arrangement, not a second mode.
+        text = re.sub(
+            r"\b\d+ days? (?:a|per|each|every) (?:week|month|quarter) "
+            r"(?:on[ -]?site|in (?:the )?office|remote(?:ly)?)\b", " ", text,
+        )
+    text = _NON_POSTING_TIME.sub(" ", text)
     text = re.sub(r"\b(?:(?:past|last|previous) )?(?:a )?fortnight\b", "14 days", text)
     text = re.sub(
         r"\b(\d{1,5})[ -]*(?:hours?|hrs?|h)\b",

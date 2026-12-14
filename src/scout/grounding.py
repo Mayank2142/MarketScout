@@ -1,6 +1,7 @@
 import re
 import unicodedata
 from bisect import bisect_right
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from .contracts import Extraction, HiringRequest, Posting, SkillMention, WorkMode
@@ -110,7 +111,7 @@ def pre_extract_skills(description: str, title: str = "") -> list[SkillMention]:
         index = bisect_right(boundaries, start) - 1
         clause = source[boundaries[index]:ends[index]].strip(" ,")
         if (0 < len(clause) <= 200 and not _NEGATED_REQUIREMENT.search(clause)
-                and any(clause in context for context in clauses)):
+                and any(context.permits(clause, skill) for context in clauses)):
             cues = [key for key, pattern in _SKILL_REQUIREMENT.items() if pattern.search(clause)]
             if len(cues) == 1 and _direct_request(clause, quote, cues[0]):
                 mention = SkillMention(label=skill, quote=original[boundaries[index]:ends[index]].strip(" ,"),
@@ -186,7 +187,7 @@ _ROLE_DENIAL = re.compile(
 
 _OTHER_OWNER = re.compile(
     r"\b(?:for|by|of|among)\s+(?:a |the |our |their )?(?:clients?|customers?|vendors?|"
-    r"partners?|stakeholders?|contractors?|(?:[a-z]+ ){0,2}teams?|managers?|supervisors?)\b"
+    r"partners?|stakeholders?|contractors?|(?:[a-z]+ ){0,2}teams?(?! (?:tasks?|projects?|work|activities|meetings?)\b)|managers?|supervisors?)\b"
     r"|\b(?:partners?|clients?|customers?|vendors?|teams?|managers?)\s+(?:requires?|needs?|"
     r"must (?:have|know|use)|(?:are|is) (?:required|expected) to)\b"
 )
@@ -212,7 +213,7 @@ _FOLLOWING_EXCEPTION = re.compile(
 
 
 _LEVEL_EXCEPTION = re.compile(
-    r"\b(?P<prefix>except (?:for )?|excluding |not for )?"
+    r"\b(?P<prefix>except (?:for )?|excluding |not for |waived for |not needed (?:by|for) )?"
     r"(?P<level>senior|junior|lead|staff|principal|entry[ -]level)s?\b"
     r"(?:[ -]level)?(?: (?:roles?|positions?|hires?|staff|candidates?|applicants?|engineers?|analysts?))?"
     r"(?P<exempt> (?:are |is )?(?:exempt|excluded|excepted|need not apply))?"
@@ -247,9 +248,51 @@ def _applies_to_vacancy(clause: str, title: str) -> bool:
     return True
 
 
+@dataclass(frozen=True)
+class _Requirement:
+    text: str
+    excluded: frozenset[str]
+
+    def permits(self, phrase: str, label: str) -> bool:
+        return phrase in self.text and label not in self.excluded
+
+
+_WAIVER = re.compile(
+    r"^(?:it|this|that|these|those)(?: (?:skill|condition|requirement)s?)? "
+    r"(?:is |are )?(?:no longer |not )(?:required|needed|mandatory|necessary|essential)\b"
+)
+_CHOICE_LINK = re.compile(r"\s*,?\s+or\s+(?:else\s+)?")
+_NAMED_WAIVER = re.compile(r"\b(?:exempt from|do not need|don't need|need not know) (.+)$")
+
+
+def _choice_groups(clause: str) -> list[dict[str, str]]:
+    """Only join neighboring skill spans. An OR between places does not qualify."""
+    if " or " not in clause:
+        return []
+    spans = sorted(
+        (m.start(), -m.end(), label, m[0])
+        for label, pattern in _SKILL_PATTERNS for m in pattern.finditer(clause)
+    )
+    groups: list[dict[str, str]] = []
+    previous = None
+    linked = False
+    for start, negative_end, label, alias in spans:
+        if previous and start < previous[0]:
+            continue
+        if previous and _CHOICE_LINK.fullmatch(clause[previous[0]:start]):
+            if not linked:
+                groups.append({previous[1]: previous[2]})
+            groups[-1][label] = alias
+            linked = True
+        else:
+            linked = False
+        previous = (-negative_end, label, alias)
+    return [g for g in groups if len(g) > 1]
+
+
 def _requirement_contexts(
     source: str, title: str = "", *, alternatives: set[tuple[str, ...]] | None = None,
-) -> list[str]:
+) -> list[_Requirement]:
     """Resolve the owner and adjacent denial before checking local or model-supplied quotes."""
     # A comma followed by "but" may create an empty fragment. Look ahead
     # to the next actual phrase before treating a requirement as unconditional.
@@ -260,7 +303,15 @@ def _requirement_contexts(
         if _NEGATED_REQUIREMENT.search(clause) or not _applies_to_vacancy(clause, title):
             continue
         following = clauses[index + 1] if index + 1 < len(clauses) else ""
+        excluded: set[str] = set()
         if _level_exception(following, title):
+            named = _NAMED_WAIVER.search(following)
+            if not named:
+                continue
+            excluded.update(label for label, pattern in _SKILL_PATTERNS if pattern.search(named[1]))
+            if not excluded:
+                continue
+        if _WAIVER.match(following) and _applies_to_vacancy(following, title):
             continue
         if any(rule.match(following) for rule in (_ROLE_DENIAL, _EXCLUDED_SUBJECT, _FOLLOWING_EXCEPTION)):
             continue
@@ -268,17 +319,14 @@ def _requirement_contexts(
         if exception and (re.search(r"\b(?:if|when|unless|without it|not for (?:this|the current|your))\b", following)
                           or not _applies_to_vacancy(following, title)):
             continue
-        # The choice belongs to the posting. Never assign the requirement to each option.
-        if re.search(r"\bor\b", clause):
-            options = {name: hit[0] for name, pattern in _SKILL_PATTERNS if (hit := pattern.search(clause))}
-            if len(options) > 1:
-                if alternatives is not None and any(
-                    all(_direct_request(clause, alias, kind) for alias in options.values())
-                    for kind in _SKILL_REQUIREMENT
-                ):
-                    alternatives.add(tuple(sorted(options)))
-                continue
-        verified.append(clause)
+        for options in _choice_groups(clause):
+            if alternatives is not None and not excluded.intersection(options) and any(
+                all(_direct_request(clause, alias, kind) for alias in options.values())
+                for kind in _SKILL_REQUIREMENT
+            ):
+                alternatives.add(tuple(sorted(options)))
+            excluded.update(options)
+        verified.append(_Requirement(clause, frozenset(excluded)))
     return verified
 
 
@@ -305,7 +353,7 @@ def _direct_request(clause: str, alias: str, requirement: str) -> bool:
             gap = re.sub(r"\b(?:at least |minimum of |over )?(?:\d{1,2}(?:\s*[-+]\s*\d{0,2})?|"
                          r"one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:years?|yrs?|months?)\b'?", " ", gap)
             gap = re.sub(r"\b(?:candidates?|applicants?)\s+(?=with|who have|having)", " ", gap)
-            gap = re.sub(r"\b(?:is|are|be|a|an|both|qualifications?|include|includes|comfortable|highly|strongly|still|strong|have|know|use|using|skills?|with|in|of|knowledge|"
+            gap = re.sub(r"\b(?:is|are|be|a|an|both|either|qualifications?|include|includes|comfortable|highly|strongly|still|strong|have|know|use|using|skills?|with|in|of|knowledge|"
                          r"experience|proficient|proficiency|and|or|expertise|working|prior|professional|"
                          r"would|will|considered|seen as|who have|having)\b", " ", gap)
             if all(not item.strip() or canonical_skill(item.strip()) in SKILL_ALIASES
@@ -314,7 +362,7 @@ def _direct_request(clause: str, alias: str, requirement: str) -> bool:
     return False
 
 
-def _verified_requirement(skill: SkillMention, quote: str, contexts: list[str]) -> SkillMention:
+def _verified_requirement(skill: SkillMention, quote: str, contexts: list[_Requirement]) -> SkillMention:
     cue = _SKILL_REQUIREMENT.get(skill.requirement)
     quote = _resolve_contrast(quote.rstrip(" .!?;,"))
     aliases = SKILL_ALIASES.get(skill.label, (skill.label,))
@@ -322,11 +370,11 @@ def _verified_requirement(skill: SkillMention, quote: str, contexts: list[str]) 
     # phrase against the enclosing source clause so a shorter quote cannot hide a denial.
     phrases = _SKILL_CLAUSE_BREAK.split(_COMPLETED_CUE.sub(r"\1;", quote))
     if cue is not None and not any(
-        cue.search(phrase) and _grounded_skill(context, phrase, aliases)
+        cue.search(phrase) and _grounded_skill(context.text, phrase, aliases)
         and any(_direct_request(phrase, alias, skill.requirement) for alias in aliases)
-        and not _NEGATED_REQUIREMENT.search(context)
+        and not _NEGATED_REQUIREMENT.search(context.text)
         for phrase in map(str.strip, phrases) if phrase
-        for context in contexts if phrase in context
+        for context in contexts if context.permits(phrase, skill.label)
     ):
         return skill.model_copy(update={"requirement": "mentioned"})
     return skill
@@ -454,7 +502,10 @@ _REMOTE_REGION_ONLY = re.compile(
 )
 _REQUIRED_ATTENDANCE = re.compile(
     r"\b(?:must|required to|expected to)\s+attend (?:the |our )?office\b"
-    r"|\b(?<!no )office attendance (?:is )?(?:required|mandatory|compulsory)\b"
+    r"|\b(?<!no )(?:office attendance|office visits?|in[ -]person meetings?|trips? to (?:the |our )?office) "
+    r"(?:(?:are|is) )?(?:required|mandatory|compulsory)\b"
+    r"|\b(?:mandatory|required|compulsory) (?:occasional |regular |monthly |quarterly )?"
+    r"(?:office visits?|office attendance|in[ -]person meetings?)\b"
     r"|\b(?:must|required to|expected to)\s+(?:work|be|come|report)\s+"
     r"(?:on[ -]?site|(?:in|to|at) (?:the |our )?office)\b"
     r"|\b(?:on[ -]?site|in (?:the )?office)\s+(?:for )?(?:[1-7]|one|two|three|four|five) days?\b"
@@ -462,7 +513,7 @@ _REQUIRED_ATTENDANCE = re.compile(
     r"(?:on[ -]?site|in (?:the )?office)\b(?! (?:are |is )?(?:optional|not required))"
 )
 _TEMPORARY_REMOTE = re.compile(
-    r"\b(?:remote(?: work)?|work from home)\b[^.;!?]{0,50}\b(?:only (?:during|for|until)|temporar(?:y|ily))\b"
+    r"\b(?:remote(?: work)?|work from home)\b[^.;!?]{0,50}\b(?:(?:only )?(?:during|until|through)|only for|temporar(?:y|ily))\b"
     r"|\b(?:temporary|temporarily) remote\b"
 )
 
@@ -472,14 +523,15 @@ _RESIDENCY = re.compile(
     r"(?:(?:live|reside|be(?: physically)?(?: based| located| resident| living)?) (?:in|within)|work from(?! home\b))|"
     r"(?:only (?:open |available )?to |(?:eligible|open|available) only (?:to|for) )?"
     r"residents? of|residency (?:is )?required in|"
-    r"(?:candidates|applicants|hires) (?:must be )?(?:based|located|living) in|"
-    r"only (?:candidates|applicants) (?:living )?in)\s+(?:the )?([^.;!?\n]{1,90})"
+    r"(?:candidates|applicants|hires) (?:must be )?(?:based|located|living|residing) in|"
+    r"only (?:candidates|applicants) (?:(?:living|residing|located|based) )?in)\s+(?:the )?([^.;!?\n]{1,90})"
     r"|\b(?:only )?([a-z][a-z -]{0,45}?) residents? (?:only|are eligible|may apply)\b"
 )
 _RESIDENCY_EXCLUSION = re.compile(
     r"\b(?:(?:cannot|can't|may not|must not|do not|don't|unable to) (?:be performed|work|hire(?: candidates| applicants)?|reside|live|be based) (?:in|from)|"
-    r"not (?:available|open|permitted) (?:to residents of|to (?:applicants|candidates) (?:in|from)|in)|"
-    r"(?:excluding|except(?: for)?)(?: residents of| (?:applicants|candidates) (?:in|from))?) "
+    r"(?:not (?:available|open|permitted|hiring|employing)|unavailable) "
+    r"(?:to residents of|to (?:applicants|candidates) (?:in|from)|in|to|for)|"
+    r"(?:excluding|other than|except(?: for)?)(?: residents of| (?:applicants|candidates) (?:in|from))?) "
     r"(?:the )?([^.;!?]{1,90})"
 )
 
@@ -528,15 +580,15 @@ _RESIDENT_DENIED = re.compile(
 def _residency_conflict(source: str, scope: HiringRequest) -> bool:
     """Separate denials before reading positive requirements in the same sentence."""
     for clause in re.split(r"[.!?;]|\bbut\b", source):
-        exclusions = _RESIDENCY_EXCLUSION.findall(clause) + _RESIDENT_DENIED.findall(clause)
+        exclusions = set(_RESIDENCY_EXCLUSION.findall(clause) + _RESIDENT_DENIED.findall(clause))
         for place in exclusions:
-            place = re.sub(r"\s+residents?$", "", place.strip())
+            place = re.sub(r"\s+(?:residents?|candidates?|applicants?)$", "", place.strip())
             if _residence_matches(place, scope):
                 return True
         positive = _RESIDENT_DENIED.sub("", _RESIDENCY_EXCLUSION.sub("", clause)).strip()
-        required = [a or b for a, b in _RESIDENCY.findall(positive)]
-        required.extend(_RESIDENT_REQUIRED.findall(positive))
-        required.extend(_REMOTE_REGION_ONLY.findall(positive))
+        required = {a or b for a, b in _RESIDENCY.findall(positive)}
+        required.update(_RESIDENT_REQUIRED.findall(positive))
+        required.update(_REMOTE_REGION_ONLY.findall(positive))
         if any(not _residence_matches(place, scope) for place in required):
             return True
     return False

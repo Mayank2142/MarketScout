@@ -6,7 +6,17 @@ export const defaults = {
 };
 export type Filters = typeof defaults;
 export type Level = "requested" | "required" | "preferred" | "mentioned";
-export const reasonName = (key: string) => key.replaceAll("_", " ");
+const exclusionLabels = new Map([
+  ["unverified_paid_months", "Paid months could not be verified"],
+  ["unverified_paid_weeks", "Paid weeks could not be verified"],
+  ["unverified_weekly_hours", "Weekly hours could not be verified"],
+  ["inclusive_package", "Package does not isolate base pay"],
+  ["unverified_pay_market", "Rate may apply to a different location"],
+  ["conflicting_pay_claims", "Multiple possible pay rates"],
+  ["unverified_currency_or_period", "Currency or pay period is unclear"],
+]);
+
+export const reasonName = (key: string) => exclusionLabels.get(key) ?? key.replaceAll("_", " ");
 export const employer = (p: EvidencePosting) => p.employer_key || "Unknown";
 export const unique = (values: string[]) => [...new Set(values.filter(Boolean))].sort();
 

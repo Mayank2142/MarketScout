@@ -26,7 +26,7 @@ from .salary import (
     salary_guidance,
 )
 
-_PAY_VERSION = "base-pay-v10"
+_PAY_VERSION = "base-pay-v11"
 
 _FORMULA_VERSION = "v1"
 _UNKNOWN_EMPLOYERS = {"unknown", "confidential", "undisclosed", "not provided", "n/a", "na"}
@@ -175,6 +175,8 @@ def _pay_findings(
     quartiles = [percentile(values, p) for p in (0.25, 0.5, 0.75)]
     disclosure = _ratio(len(disclosed), total)
     pay_label = f"{currency} per year" if currency else "annual pay"
+    # A sample size cannot turn assumed hours into observed hours.
+    assumed = sum(observations[pid].assumed_hours for pid in comparable)
     out = [_finding(
         "pay_disclosure",
         f"{len(disclosed)} of {total} relevant postings disclosed verified pay ({disclosure:.0%})."
@@ -192,9 +194,10 @@ def _pay_findings(
             ident, f"{title} comparable pay was {currency} {amount:,.0f} per year."
             if amount is not None else f"{title} comparable pay is unavailable.",
             list(comparable), total, amount, pay_label, window,
-            _ratio(len(comparable), total), ceiling,
+            _ratio(len(comparable), total), "Low" if assumed else ceiling,
             "Fewer than five comparable postings support this estimate."
-            if 0 < len(comparable) < MIN_PAY_OBSERVATIONS else None,
+            if 0 < len(comparable) < MIN_PAY_OBSERVATIONS else
+            f"Annualization assumed full-time hours for {assumed} postings." if assumed else None,
             formula_version=_PAY_VERSION,
         ))
 
@@ -203,9 +206,7 @@ def _pay_findings(
         "other_pay_currency_ads": sum(
             item.annual is not None and item.currency != currency for item in observations.values()
         ),
-        "assumed_full_time_hours_ads": sum(
-            observations[pid].assumed_hours for pid in comparable
-        ),
+        "assumed_full_time_hours_ads": assumed,
     }
     counts.update(Counter(f"pay_excluded_{item.reason}" for item in observations.values() if item.reason))
     low, _, high = quartiles
@@ -241,7 +242,9 @@ def _pay_findings(
         notes.append("Full-time hourly pay was annualized using 2,080 hours where weekly hours were unspecified.")
     if outliers:
         notes.append("Flagged unusual pay values remain in the percentile calculation.")
-    benchmark = comparable_benchmark(len(comparable), total, incomplete)
+    benchmark = comparable_benchmark(
+        len(comparable), total, incomplete or bool(counts["assumed_full_time_hours_ads"])
+    )
     guidance = salary_guidance(benchmark, counts)
     if low is not None and high is not None and len(comparable) >= MIN_PAY_OBSERVATIONS and currency:
         band = PayBand(low=low, high=high, currency=currency, observations=len(comparable))
@@ -312,7 +315,7 @@ def _requested_skills(
             f"{name} was requested in {count} of {text_ads} available snippets "
             f"({breakdown}).",
             ids, text_ads, count, "postings", window, _ratio(text_ads, len(rows)), ceiling,
-            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v9",
+            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v10",
         ))
     return ranked, findings, sorted(choices_in_report)
 
@@ -417,6 +420,9 @@ def analyse_market(
             skill_finding_ids=[finding.id for finding in requested_findings],
             skills_note=(
                 f"Some postings accept {choices[0]} as alternatives. Check the individual posting before screening."
+                if len(choices) == 1 and set(requested) == set(choices[0].split(" or ")) else
+                "Check each posting for mandatory skills. The choices listed in the postings are "
+                + ", ".join(choices) + "."
                 if choices else
                 "Each listed skill appeared in just one posting. Confirm these preferences with the hiring manager "
                 "before using them to screen applicants."

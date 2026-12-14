@@ -26,15 +26,20 @@ def salary_guidance(benchmark: PayBenchmark, counts: dict[str, int]) -> str:
         missing = MIN_PAY_OBSERVATIONS - n
         noun = "posting" if missing == 1 else "postings"
         advice = f"Verify at least {missing} more comparable base-pay {noun} in one currency before setting a range."
+        checks = []
         if counts.get("pay_excluded_inclusive_package"):
-            return f"{advice} Ask for fixed pay separately from bonuses and benefits."
+            checks.append("Ask for fixed pay separately from bonuses and benefits.")
         if counts.get("pay_excluded_unverified_pay_market"):
-            return f"{advice} Confirm which salary applies to the selected location."
+            checks.append("Confirm which salary applies to the selected location.")
         if any(value and key.endswith(("_paid_months", "_paid_weeks", "_weekly_hours"))
                for key, value in counts.items()):
-            return f"{advice} Confirm paid hours and the length of the working year."
-        return advice
+            checks.append("Confirm paid hours and the length of the working year.")
+        if counts.get("pay_excluded_unverified_currency_or_period"):
+            checks.append("Verify the currency and pay period with the employer.")
+        return " ".join([advice, *checks])
     description = f"The range covers the middle half of {n} comparable annual base-pay observations."
+    if counts.get("assumed_full_time_hours_ads"):
+        return f"{description} Verify weekly hours before relying on the 2,080-hour annual estimate."
     if benchmark.status == "directional":
         return f"{description} Use it for initial research and verify local rates before setting an offer."
     return description
@@ -75,7 +80,10 @@ def pay_benchmark(brief: MarketBrief) -> PayBenchmark:
             )
             and median.unit == f"{band.currency} per year"
             and (not brief.scope.currency or brief.scope.currency == band.currency)):
-        return comparable_benchmark(count, eligible, brief.status == "partial" or median.confidence == "Low")
+        return comparable_benchmark(
+            count, eligible, brief.status == "partial" or median.confidence == "Low"
+            or bool(brief.run_notes.counts.get("assumed_full_time_hours_ads")),
+        )
     return PayBenchmark(status=status, observations=count, eligible=eligible)
 
 
@@ -112,7 +120,7 @@ _CUE = re.compile(
 _LOWER = re.compile(r"\b(?:min(?:imum)?|floor|starts? at|starting|from|at least|over)\b")
 _UPPER = re.compile(r"\b(?:max(?:imum)?|ceiling|up to|at most|under)\b")
 _BOUND_TAIL = re.compile(
-    r"^\s*(?:,\s*)?(?:\(\s*)?(?:(?P<lower>at (?:a |the )?(?:minimum|least)|starting(?: rate| salary)?|to start|min|and (?:up|above|higher|more)|or (?:more|greater|higher|above)|minimum|"
+    r"^\s*(?:,\s*)?(?:\(\s*)?(?:(?P<lower>at (?:a |the )?(?:minimum|least)|starting(?: rate| salary)?|to start|min|and (?:up|above|higher|more)|or (?:more|greater|higher|above|better)|minimum|"
     r"(?:and )?upwards?)|(?P<upper>at (?:a |the )?(?:maximum|most)|up to|and (?:down|below)|or (?:less|lower|below)|max(?:imum)?))\b(?:\s*\))?"
     r"|^\s*(?P<open>\+)(?=\s*(?:[.,;!?]|$))"
 )
@@ -167,7 +175,10 @@ _PAID_WEEKS = re.compile(
 _MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 _LIMITED_SCHEDULE = re.compile(
     r"\b(?:seasonal|temporary assignment|limited term|term[ -]time|(?:school|academic) (?:year|terms?|semesters?)|"
-    r"(?:school|classes) (?:is |are )?in session|school days? only|during (?:the )?semester|"
+    r"(?:school|classes) (?:is |are )?in session|school days? only|semesters?|"
+    r"(?:paid|payable|works?|working) (?:only )?(?:for |during |in )?(?:the )?"
+    r"(?:(?:first|last|second|third|fourth) )?(?:quarter|spring|summer|winter|autumn|fall|\d+ days?)\b|"
+    r"(?:only )?during (?:the )?(?:spring|summer|winter|autumn|fall)|"
     r"(?:summer|winter|spring|autumn|fall)[ -](?:only|contract|assignment|term)|"
     r"(?:half (?:of )?(?:the |a |each |every )?year|half-year|(?:first|last|second) half|during term|term only)|\d+[ -]days? (?:only|contract|assignment)|"
     r"(?:contract|assignment|term) (?:lasts |of |for |is )?(?:only )?\d+[ -]days?|"
@@ -328,6 +339,10 @@ def _match_pay(match: re.Match[str], snippet: str, country: str) -> tuple[PayEvi
     clause = _CLAUSE_BREAK.split(snippet[:start])[-1].strip()
     if re.search(rf"\b{_NON_BASE}\b", clause) and not (cue and "base" in cue[0]):
         return None
+    # Job metadata can end immediately before a complete currency/period claim.
+    metadata = re.search(r"\b(?:full[ -]?time|permanent)\s*[:|/-]?\s*$", left)
+    if metadata and period_token and match["currency"]:
+        clause = ""
     # Accept standalone pay lines. A period alone cannot classify money in prose.
     if cue and cue[0].strip(" :=") == "rate":
         return None
@@ -455,7 +470,8 @@ def _provider_pay(posting: Posting) -> PayEvidence | None:
 
 _PAID_MONTHS = re.compile(
     r"\b(?:paid|payable) (?:only )?for (?:only )?(?:(\d{1,2}) months (?:each|per|a) year|"
-    r"(?:exactly )?(?:the )?(?:(?:first|last|second) )?half (?:of )?(?:the |a |each |every )?year)(?=[.,;]|$)"
+    r"(?:exactly )?(?:the )?(?:(?:first|last|second|third|fourth) )?(half|quarter) "
+    r"(?:of )?(?:the |a |each |every )?year)(?=[.,;]|$)"
 )
 
 
@@ -464,7 +480,7 @@ def _paid_months(text: str) -> int | None:
     schedule = numeric_durations(text)
     explicit = _PAID_MONTHS.search(schedule)
     if explicit:
-        count = int(explicit[1] or 6)
+        count = int(explicit[1]) if explicit[1] else {"half": 6, "quarter": 3}[explicit[2]]
         remainder = _PAID_MONTHS.sub("", schedule, count=1)
         if _LIMITED_SCHEDULE.search(remainder):
             return None
@@ -531,6 +547,48 @@ _RATE_REGION = re.compile(
 )
 
 
+_COUNTRY_NAMES = {name for names in COUNTRIES.values() for name in names if len(name) > 2}
+_COUNTRY_SUFFIX = re.compile(
+    r"^\s*,\s*(" + "|".join(sorted(_COUNTRY_NAMES, key=len, reverse=True)) + r")\b"
+)
+_PREFIX_MARKET = re.compile(
+    r"(?:^|[.;!?]\s*)(?:for |in )?([a-z][a-z' -]{1,35}?)(?:,\s*([a-z]{2,20}))?"
+    r"(?: only)?\s*[:,]\s*$"
+)
+_FOLLOWING_MARKET = re.compile(
+    r"^\s*[.;]\s*(?:(?:(?:this|the|that) (?:rate|salary|pay|amount|range) "
+    r"(?:applies |is )?(?:only )?(?:to|for|in) )([a-z][a-z' -]{1,40}?)(?: only)?"
+    r"|([a-z][a-z' -]{1,40}?) (?:applicants|residents|candidates) only)(?=[.!?;,]|$)"
+)
+_PACKAGE_CONTEXT = re.compile(
+    r"^\s*[,.;(:-]?\s*(?:"
+    r"(?:this |that |it )?(?:is )?(?:the )?(?:total |annual )?(?:ctc|cost[ -]to[ -]company)(?!\s*[:=])\b|"
+    r"of (?:that|the (?:total|amount|salary))\b|"
+    r"(?:(?:with|including|includes|plus) )?(?:an? )?(?:\d+(?:\.\d+)?% )?(?:is )?variable (?:pay|component)\b|"
+    r"(?:base|fixed)(?: pay| salary)? (?:is |of )?[$\d]|"
+    r"\d+(?:\.\d+)?\s*(?:lpa |lakhs? )?(?:fixed|variable)\b)"
+)
+_CHANGED_RATE = re.compile(
+    rf"^\s*[.;,]\s*[^.;!?]{{0,50}}\b(?:rises?|increases?|changes?|drops?|adjusted) to\s*{_CURRENCY}?\s*{_AMOUNT}"
+)
+
+
+def _market_qualifiers(prefix: str, suffix: str, markets: set[str], country: str) -> bool:
+    """A restriction can introduce a pay line, qualify its amount, or follow it."""
+    def matches(value: str) -> bool:
+        value = value.strip()
+        if country == "us":
+            value = US_REGIONS.get(value, value)
+        return value in markets
+
+    before = _PREFIX_MARKET.search(prefix)
+    if (before and (before[0].lstrip(".;!? ").startswith(("for ", "in ")) or " only" in before[0])
+            and not all(matches(part) for part in before.groups() if part)):
+        return False
+    after = _FOLLOWING_MARKET.match(suffix)
+    return not after or matches(after[1] or after[2])
+
+
 def _pay_context(
     text: str, claims: dict[PayEvidence, str], posting: Posting, country: str, location: str | None,
 ) -> str | None:
@@ -545,7 +603,11 @@ def _pay_context(
     for quote in claims.values():
         for match in re.finditer(re.escape(quote), text):
             suffix = text[match.end():]
-            if _INCLUSIVE.match(suffix) or _PACKAGE_LABEL.match(suffix):
+            if not _market_qualifiers(text[:match.start()], suffix, markets, country):
+                return "unverified_pay_market"
+            if _CHANGED_RATE.match(suffix):
+                return "conflicting_pay_claims"
+            if _INCLUSIVE.match(suffix) or _PACKAGE_LABEL.match(suffix) or _PACKAGE_CONTEXT.match(suffix):
                 return "inclusive_package"
             place = _RATE_PLACE.match(suffix)
             if not place or _NON_MARKET.match(place[1]):
@@ -567,10 +629,12 @@ def _pay_context(
                 if US_REGIONS[state[1]] not in markets:
                     return "unverified_pay_market"
                 rest = rest[state.end():]
+            if (nation := _COUNTRY_SUFFIX.match(rest)) and nation[1] not in COUNTRIES.get(country, set()):
+                return "unverified_pay_market"
             rest = rest.lstrip(" )")
             if _RATE_LABEL.match(rest):
                 return "conflicting_pay_claims"
-            if _INCLUSIVE.match(rest):
+            if _INCLUSIVE.match(rest) or _PACKAGE_CONTEXT.match(rest):
                 return "inclusive_package"
     return None
 

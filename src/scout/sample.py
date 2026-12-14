@@ -153,10 +153,17 @@ def _audit(store: EvidenceStore, brief: MarketBrief, *,
         brief.recommendations = measured.recommendations
         notes.counts = {k: v for k, v in notes.counts.items() if not k.startswith("pay_excluded_")}
         notes.counts.update(measured.counts)
-        replaced = ("Full-time hourly pay", "Amounts in other currencies", "Flagged unusual pay",
-                    "Skill counts describe", "No verified skill mentions", "Requested skills rechecked")
+        replaced = (
+            "Full-time hourly pay", "Amounts in other currencies", "Flagged unusual pay",
+            "Skill counts describe", "No verified skill mentions", "Requested skills rechecked",
+            "Limited or uncertain paid weeks", "The number of paid months", "Limited monthly schedules",
+            "Location-specific pay", "Inclusive compensation packages",
+        )
         retained = [s for s in notes.limitations if not s.startswith(replaced)
-                    and "hourly disclosures from annual comparison" not in s]
+                    and not any(part in s for part in (
+                        "hourly disclosures from annual comparison", "one-sided pay disclosures",
+                        "postings with conflicting pay amounts",
+                    ))]
         notes.limitations = list(dict.fromkeys([*measured.limitations, *retained]))
     summary = brief_summary(brief.scope, len(rows), measured.recommendations.salary_band, incomplete,
                             findings=measured.findings if notes.versions.execution_mode else None)

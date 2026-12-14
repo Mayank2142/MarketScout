@@ -15,7 +15,7 @@ from .contracts import (
 )
 from .duplicates import review_pairs
 from .evidence import EvidenceStore
-from .grounding import normalized, parse_date
+from .grounding import exclude_reason, normalized, parse_date
 from .metrics import analyse_market
 from .salary import MIN_PAY_OBSERVATIONS
 from .search import DEFAULT_SEARCH_WINDOW_DAYS, propose_search, query_counts
@@ -109,6 +109,10 @@ class ReportWorkflow:
             return {"status": "failed", "stage": "report_blocked", "error_code": "analysis_incomplete"}
         initial = scope.days or DEFAULT_SEARCH_WINDOW_DAYS
         window = max((page["query"]["days"] for page in pages), default=initial)
+        # An interrupted search can reload accepted rows. Never silently drop a row
+        # from the aggregate while retaining it in the underlying evidence index.
+        if any(exclude_reason(posting, scope, at, window) for posting, _ in rows):
+            return {"status": "failed", "stage": "report_blocked", "error_code": "analysis_incomplete"}
         market = analyse_market(scope, rows, at=at, window_days=window, incomplete=incomplete)
         exchanges = [
             Exchange(
