@@ -28,9 +28,9 @@ Ambiguous requests pause for clarification. Reviewers can also opt into pre-fetc
 
 ## Failure modes
 
-Five test ads at USD 50/hour with “Hours: 30 per week” once produced USD 104,000 instead of USD 78,000. The verifier now distinguishes a missing schedule from an unclear one. At 40 paid weeks that same schedule yields USD 60,000. Seasonal work without confirmed paid weeks stays out. Excluding those observations can leave too few salaries for a band. Ask the employer to confirm hours before quoting pay. [Regression tests](../tests/test_intent_variations.py)
+Five test ads at USD 50/hour with “Hours: 30 per week” once produced USD 104,000 instead of USD 78,000. The verifier now distinguishes a missing schedule from an unclear one. At 40 paid weeks that same schedule yields USD 60,000. Unclear seasonal schedules are excluded. Excluding those observations can leave too few salaries for a band. Ask the employer to confirm hours before quoting pay. [Regression tests](../tests/test_intent_variations.py)
 
-The graph asks again for an uncertain market and checks every query against the confirmed city or state. Skill checks use the enclosing clause and job level. A truncated snippet can hide who needs a skill, so confirm isolated requests before screening. Each [historical sample](../samples/) has one comparable salary. Reverification preserves the original, while a wrong market requires a new search. [Supported-pay test](pay-evidence-fixture.md)
+The graph asks again for an uncertain market and checks every query against the confirmed city or state. Skill checks use the enclosing clause and job level. A multi-city rate list can leave the brief without a benchmark. Ask the employer for one local base rate. Truncation can hide an exception to a skill requirement, so confirm it before screening. Each [historical sample](../samples/) has one comparable salary. Reverification preserves the original, while a wrong market requires a new search. [Supported-pay test](pay-evidence-fixture.md)
 
 ## What comes next
 

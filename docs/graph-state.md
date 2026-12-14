@@ -15,7 +15,7 @@
 | `filter_adjustments` | The final intake records corrections to unsupported model suggestions by field. Typed plan edits carry these explanations forward. Replacing the request starts a fresh interpretation. |
 | `filter_sources` | Intake maps normalized filters to the request, answer ID, approved plan or saved preference. Run Notes expose this mapping. |
 | `filter_evidence` | Intake records the original short phrases for supported filters. Editing the role or market preserves the phrases. A replacement request starts fresh. Model guesses and stored preferences have no user quote. Older reports may omit this field. |
-| `question_fields` | The question node records the purpose of each local clarification by question ID. Resume orders submitted answers by those IDs. Older checkpoints retain wording-based compatibility. |
+| `question_fields` | The question node records the purpose of each local clarification by question ID. Resume orders submitted answers by those IDs. A calendar question replaces only an unsupported calendar expression with the confirmed rolling window. Role alternatives require a single answer matching the proposed role. Explicit market exclusions and alternatives are checked before plan review. Older checkpoints retain wording-based compatibility. |
 | `question_candidates` | Intake stores the unresolved questions for the next pause or the final unresolved response. |
 | `questions` | The question node assigns IDs to the current questions. The pause exposes them to the browser and CLI. |
 | `resume_payload` | The interrupt node receives validated clarification answers, a plan decision or cancellation through `Command(resume=...)`. The next node consumes it. |

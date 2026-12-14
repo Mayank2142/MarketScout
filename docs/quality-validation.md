@@ -85,6 +85,16 @@ The verifier downgraded ten model skill classifications without enough contextua
 
 Nine distinct earlier runs were rechecked offline on copies. The two earlier assessment reports also received append-only revisions with their original evidence retained. Historical reverification preserves the cohort and the saved plan. A wrong original market or an unsearched variant requires fresh retrieval.
 
+## Market decision verification
+
+The [regression suite](../tests/test_market_decisions.py) adds 202 cases from the follow-up review and four checks for calendar and occupation answers. It uses controlled provider and model responses. The cases cover 41 pay decisions, 37 skill contexts, 18 remote restrictions, 71 intake and local resume checks, 18 assessment restart and editing checks, and 17 report scenarios. Ambiguous pay must have an exclusion reason. The supported controls require an exact number. Agreement between output formats alone would allow the same wrong result everywhere.
+
+- A limited schedule may be worded as “40 paid weeks” or “40 weeks a year”. Multi-market rates, uncertain durations, inclusive packages and one-sided pay do not establish an exact benchmark.
+- Location clauses can name alternatives or exclusions. A fully remote title cannot override an explicit California restriction for an Austin search. A city and state in the same residency clause must agree.
+- The same role and qualification checks apply to locally extracted phrases and quotes proposed by the model. Current requests and incidental mentions remain separate. The contrast following “but” may restrict who needs a skill.
+
+The updated evidence rules were checked on eleven distinct private searches, including the four Gemini assessment runs. All remained below the five-observation pay floor. None of the saved accepted postings failed the new eligibility checks. Rechecking an existing cohort cannot recover previously missed postings. Re-run a search if its original scope or eligibility was wrong. The public samples remain historical. An independent reviewer has yet to label the separate 24-posting packet.
+
 ## Parallel posting review
 
 The 201-posting regression test runs the same evidence with one and two review workers and checks identical findings, evidence IDs and call usage. Separate tests cover a failed parallel task after its sibling saved a receipt and concurrent reservations at the workspace call cap.

@@ -24,6 +24,12 @@ For the browser, set `SCOUT_ASSESSMENT_MODE=1` in the private research environme
 
 The public examples retain the execution history of the older OpenAI implementation. They show the two user journeys and thin-pay behavior. The [supported-pay example](pay-evidence-fixture.md) and [offline regressions](../tests/test_scope_and_evidence.py) exercise current logic without new provider transfers. No real listing redistribution is implied by permission to process it privately.
 
+## Recheck decision quality offline
+
+Run `uv run --locked python -m pytest -q tests/test_market_decisions.py`. Provider traffic is blocked in these tests. A user who rejects Austin must never dispatch an Austin query. A calendar clarification must preserve the work arrangement and currency after restart. Review the approved plan before the first page and the actual arguments after expansion.
+
+The pay cases require an exact amount for supported schedules and a recorded reason for exclusions. Five matching listings at USD 50 per hour, 30 hours per week and 40 paid weeks give USD 60,000. Cross-city rates are withheld. Check skill ownership separately from mention counts. The impact cases check the API, Markdown, JSON, assistant and comparison against expected results.
+
 ## Run both paths privately
 
 Leave plan review off for the direct run. Use the same data directory, model and permission settings through resume. These example commands create new live runs.
