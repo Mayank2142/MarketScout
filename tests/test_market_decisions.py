@@ -942,3 +942,54 @@ def test_indian_market_filter_preservation(tmp_path, monkeypatch, market):
             and r.scope.seniority == "senior"
             and r.scope.work_mode == "remote"
         )
+
+
+def test_paid_duration_difference_matches_api_and_saved_briefs(tmp_path, monkeypatch):
+    def fetch(self, query, page):
+        city = query.location.split(",")[0]
+        desc = (
+            "Full time. Hourly pay: $40. 35 hours/week for forty paid weeks."
+            if city == "Austin"
+            else "Monthly salary: $8,000. Paid for half the year."
+        )
+        jobs = [
+            Adzuna._parse(
+                {
+                    "id": str(i),
+                    "title": "Data Analyst",
+                    "company": {"display_name": f"Employer {i}"},
+                    "location": {"area": ["United States", "Texas", city]},
+                    "description": desc,
+                    "contract_time": "full_time",
+                },
+                "us",
+            )
+            for i in range(16)
+        ]
+        return ProviderPage(postings=jobs, returned_rows=16, exhausted=True)
+
+    monkeypatch.setattr(Adzuna, "fetch_page", fetch)
+    with open_runtime(tmp_path, live=True, search=True, limits=Limits(target=50)) as app:
+        briefs = []
+        for city, amount in [("Austin", 56000), ("Dallas", 48000)]:
+            run = app.start(f"Data Analyst, {city}, Texas")
+            saved = app.brief(run.run_id)
+            briefs.append(saved)
+            assert saved.run_notes.accepted_ads == 16
+            assert saved.recommendations.salary_band.low == amount
+            assert f"{amount:,}" in app.export(run.run_id, "md")
+            answer = BriefAssistant().answer(saved, "What is the median salary?", use_ai=False)
+            assert "pay_median" in answer.finding_ids
+        result = compare_briefs(*briefs)
+        assert result.median_difference == -8000
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
+        data = client.get(
+            "/api/v1/compare",
+            params={
+                "left_source": "live",
+                "right_source": "live",
+                "left_id": briefs[0].run_id,
+                "right_id": briefs[1].run_id,
+            },
+        )
+        assert data.status_code == 200 and data.json()["median_difference"] == -8000

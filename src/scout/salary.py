@@ -173,7 +173,8 @@ def _paid_weeks(text: str) -> tuple[int | None, str | None]:
         return None, "conflicting_paid_weeks"
     if values:
         weeks = values.pop()
-        remainder = _PAID_WEEKS.sub("", text)
+        # An explicit annual week count resolves a seasonal label. Further limits still matter.
+        remainder = re.sub(r"\bseasonal\b", "", _PAID_WEEKS.sub("", text))
         if 1 <= weeks <= 52 and not _LIMITED_SCHEDULE.search(remainder):
             return weeks, None
         return None, "unverified_paid_weeks"
@@ -458,6 +459,10 @@ def _annual_bounds(
             return None, issue, False
         if not (_FULL_TIME.search(contract) or _FULL_TIME.search(text)):
             return None, "hourly_schedule_unverified", False
+        # A written hours estimate must have an explicit paid duration. Never combine
+        # inferred hours with the default full-year multiplier.
+        if weeks is None and _HOURS.search(numeric_durations(text)) and not _HOURS.search(text):
+            return None, "unverified_weekly_hours", False
         hours, problem = _weekly_hours(text)
         if problem:
             return None, problem, False
