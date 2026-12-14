@@ -20,7 +20,7 @@ from .contracts import (
 from .grounding import contains, ground, normalized, parse_date
 from .salary import MIN_PAY_OBSERVATIONS, PayObservation, observe_pay
 
-_PAY_VERSION = "base-pay-v8"
+_PAY_VERSION = "base-pay-v9"
 
 _FORMULA_VERSION = "v1"
 _UNKNOWN_EMPLOYERS = {"unknown", "confidential", "undisclosed", "not provided", "n/a", "na"}
@@ -148,7 +148,7 @@ def _pay_findings(
     ceiling: Confidence,
 ) -> tuple[list[Finding], PayBand | None, str, dict[str, int], list[str]]:
     observations = {
-        posting.posting_id: observe_pay(posting, extraction, scope.country)
+        posting.posting_id: observe_pay(posting, extraction, scope.country, location=scope.location)
         for posting, extraction in rows
     }
     total = len(rows)
@@ -216,6 +216,12 @@ def _pay_findings(
                      "were variable, conflicting or unverified.")
     if any((o.reason or "").endswith("_paid_weeks") for o in observations.values()):
         notes.append("Limited or uncertain paid weeks prevented annualization of some disclosed rates.")
+    if counts.get("pay_excluded_unverified_paid_months"):
+        notes.append("The number of paid months was unclear for some monthly rates.")
+    if counts.get("pay_excluded_unverified_pay_market"):
+        notes.append("Location-specific pay could not be verified for the requested market and was excluded.")
+    if any(o.paid_months and o.paid_months < 12 for o in observations.values()):
+        notes.append("Limited monthly schedules use the stated number of paid months per year.")
     if any(o.reason == "inclusive_package" for o in observations.values()):
         notes.append("Inclusive compensation packages were withheld because base pay could not be isolated.")
     if counts["assumed_full_time_hours_ads"]:
@@ -277,7 +283,7 @@ def _requested_skills(
             f"{name} was requested in {count} of {text_ads} available snippets "
             f"({required[name]} required, {count - required[name]} preferred).",
             ids, text_ads, count, "postings", window, _ratio(text_ads, len(rows)), ceiling,
-            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v7",
+            "Counts include verified explicit requests once per posting.", formula_version="requested-skill-v8",
         ))
     return ranked, findings
 

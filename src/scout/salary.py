@@ -6,7 +6,9 @@ from dataclasses import dataclass
 
 from .adzuna import CURRENCIES
 from .contracts import Extraction, MarketBrief, PayBenchmark, Posting
-from .grounding import normalized
+from .durations import numeric_durations
+from .geography import COUNTRIES, US_REGIONS
+from .grounding import location_aliases, normalized
 
 MIN_PAY_OBSERVATIONS = 5
 MIN_COMPARISON_OBSERVATIONS = 15
@@ -51,10 +53,10 @@ _CURRENCY_CODES = frozenset(CURRENCIES.values())
 _DOLLAR_CURRENCIES = frozenset({"USD", "CAD", "AUD", "NZD", "SGD"})
 _CODES = "|".join(sorted(code.lower() for code in _CURRENCY_CODES))
 _SYMBOLS = {
-    "us$": "USD", "ca$": "CAD", "c$": "CAD", "au$": "AUD", "a$": "AUD",
+    "rs": "INR", "rs.": "INR", "us$": "USD", "ca$": "CAD", "c$": "CAD", "au$": "AUD", "a$": "AUD",
     "nz$": "NZD", "sg$": "SGD", "£": "GBP", "€": "EUR", "₹": "INR",
 }
-_CURRENCY = rf"(?:us\$|ca\$|au\$|nz\$|sg\$|c\$|a\$|[$£€₹]|{_CODES})"
+_CURRENCY = rf"(?:us\$|ca\$|au\$|nz\$|sg\$|c\$|a\$|[$£€₹]|rs\.?|{_CODES})"
 _AMOUNT = r"(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?"
 _MAGNITUDE = r"(?:k|lakhs?|crores?)"
 _PERIOD = (
@@ -80,8 +82,8 @@ _CUE = re.compile(
 _LOWER = re.compile(r"\b(?:min(?:imum)?|floor|starts? at|starting|from|at least|over)\b")
 _UPPER = re.compile(r"\b(?:max(?:imum)?|ceiling|up to|at most|under)\b")
 _BOUND_TAIL = re.compile(
-    r"^\s*(?:,\s*)?(?:\(\s*)?(?:(?P<lower>starting(?: rate| salary)?|to start|min|and (?:up|above|higher|more)|or (?:more|greater|higher|above)|minimum|"
-    r"and upwards?)|(?P<upper>up to|and (?:down|below)|or (?:less|lower|below)|max(?:imum)?))\b(?:\s*\))?"
+    r"^\s*(?:,\s*)?(?:\(\s*)?(?:(?P<lower>at (?:a |the )?(?:minimum|least)|starting(?: rate| salary)?|to start|min|and (?:up|above|higher|more)|or (?:more|greater|higher|above)|minimum|"
+    r"and upwards?)|(?P<upper>at (?:a |the )?(?:maximum|most)|up to|and (?:down|below)|or (?:less|lower|below)|max(?:imum)?))\b(?:\s*\))?"
     r"|^\s*(?P<open>\+)(?=\s*(?:[.,;!?]|$))"
 )
 _ALTERNATIVE = re.compile(
@@ -134,7 +136,11 @@ _PAID_WEEKS = re.compile(
 )
 _MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 _LIMITED_SCHEDULE = re.compile(
-    r"\b(?:seasonal|temporary assignment|limited term|term[ -]time|school year|summer only|unpaid (?:break|leave)|"
+    r"\b(?:seasonal|temporary assignment|limited term|term[ -]time|(?:school|academic) year|"
+    r"(?:summer|winter|spring|autumn|fall)[ -](?:only|contract|assignment|term)|"
+    r"(?:half (?:of )?(?:the |a )?year|half-year)|\d+[ -]days? (?:only|contract|assignment)|"
+    r"(?:contract|assignment|term) (?:lasts |of |for |is )?(?:only )?\d+[ -]days?|"
+    r"unpaid (?:break|leave)|"
     r"(?:\d+|few|several|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]"
     r"(?:(?:unpaid|paid|working) )?(?:weeks?|months?|wks?)\b|(?:weeks?|months?) (?:per|a|each) year)\b"
     rf"|\b{_MONTH}\s*(?:to|through|until|-)\s*{_MONTH}\b"
@@ -143,7 +149,8 @@ _INCLUSIVE = re.compile(
     r"^\s*(?:[.;]\s*(?:(?:(?:this|that|the|such) (?:amount|total|package|salary|figure|rate|sum)"
     r"|this|that|it|which) )?(?:already )?)?"
     r"[,(:-]?\s*(?:inc\.|incl\.|(?:includ(?:es?|ing)|inclusive(?: of)?|with(?:in)? (?:a |an )?"
-    r"(?:bonus(?:es)?|commissions?|tips|equity|benefits?) included|of which|all[ -]in|total (?:package|compensation))\b)"
+    r"(?:bonus(?:es)?|commissions?|tips|equity|benefits?) included|of (?:which|this)|base (?:pay )?(?:plus|\+) (?:bonus|commission|variable pay)|"
+    r"(?:bonus(?:es)?|commission|benefits?|equity|tips) (?:is |are )?(?:already )?included|all[ -]in|total (?:package|compensation))\b)"
 )
 # A separate sentence can continue a rate table without repeating the salary heading.
 _NEXT_RATE = re.compile(
@@ -154,6 +161,7 @@ _NEXT_RATE = re.compile(
 
 def _paid_weeks(text: str) -> tuple[int | None, str | None]:
     """An explicitly limited schedule must never silently become a 52-week job."""
+    text = numeric_durations(text)
     text = re.sub(r"\b\d+ weeks? (?:of )?(?:paid )?(?:vacation|pto|holiday|annual leave)\b", "", text)
     matches = list(_PAID_WEEKS.finditer(text))
     values = {int(m["weeks"]) for m in matches}
@@ -166,7 +174,7 @@ def _paid_weeks(text: str) -> tuple[int | None, str | None]:
     if values:
         weeks = values.pop()
         remainder = _PAID_WEEKS.sub("", text)
-        if 1 <= weeks <= 52 and not re.search(r"\d+[- ](?:unpaid )?(?:weeks?|months?)\b", remainder):
+        if 1 <= weeks <= 52 and not _LIMITED_SCHEDULE.search(remainder):
             return weeks, None
         return None, "unverified_paid_weeks"
     if _LIMITED_SCHEDULE.search(text):
@@ -176,6 +184,7 @@ def _paid_weeks(text: str) -> tuple[int | None, str | None]:
 
 def _weekly_hours(text: str) -> tuple[float | None, str | None]:
     """None without a reason means no schedule was given. Only that case permits an assumption."""
+    text = numeric_durations(text)
     if _VARIABLE_HOURS.search(text):
         return None, "variable_weekly_hours"
     values = {float(value) for match in _HOURS.finditer(text) for value in match.groups() if value}
@@ -230,6 +239,7 @@ class PayObservation:
     assumed_hours: bool = False
     weekly_hours: float | None = None
     paid_weeks: int | None = None
+    paid_months: int | None = None
     source: str | None = None
     period: str | None = None
 
@@ -289,6 +299,8 @@ def _match_pay(match: re.Match[str], snippet: str, country: str) -> tuple[PayEvi
         label for label in (match["currency"], match["high_currency"], match["suffix_currency"])
         if label
     }
+    if labels & {"rs", "rs."} and country != "in":
+        return None
     currencies = {_currency(label, country) for label in labels if label != "$"}
     if len(currencies) > 1:
         return None
@@ -402,6 +414,26 @@ def _provider_pay(posting: Posting) -> PayEvidence | None:
     )
 
 
+_PAID_MONTHS = re.compile(
+    r"\b(?:paid|payable) for (?:(\d{1,2}) months (?:each|per|a) year|"
+    r"(?:exactly )?half (?:of )?(?:the |a )?year)(?=[.,;]|$)"
+)
+
+
+def _paid_months(text: str) -> int | None:
+    """A calendar span alone does not show which months are paid."""
+    schedule = numeric_durations(text)
+    explicit = _PAID_MONTHS.search(schedule)
+    if explicit:
+        count = int(explicit[1] or 6)
+        remainder = _PAID_MONTHS.sub("", schedule, count=1)
+        if _LIMITED_SCHEDULE.search(remainder):
+            return None
+        return count if 1 <= count <= 12 else None
+    weeks, problem = _paid_weeks(schedule)
+    return 12 if not problem and weeks in (None, 52) else None
+
+
 def _annual_bounds(
     evidence: PayEvidence, posting: Posting,
 ) -> tuple[tuple[float, float] | None, str | None, bool]:
@@ -413,14 +445,17 @@ def _annual_bounds(
     text = normalized(posting.description)
     if _PART_TIME.search(contract) or _PART_TIME.search(text):
         return None, "part_time", False
-    factor = 12.0 if evidence.period == "monthly" else 1.0
+    factor = 1.0
     assumed = False
-    weeks, issue = _paid_weeks(text)
-    if evidence.period in {"monthly", "hourly"} and issue:
-        return None, issue, False
-    if evidence.period == "monthly" and weeks is not None and weeks != 52:
-        return None, "unverified_paid_weeks", False
-    if evidence.period == "hourly":
+    if evidence.period == "monthly":
+        months = _paid_months(text)
+        if months is None:
+            return None, "unverified_paid_months", False
+        factor = float(months)
+    elif evidence.period == "hourly":
+        weeks, issue = _paid_weeks(text)
+        if issue:
+            return None, issue, False
         if not (_FULL_TIME.search(contract) or _FULL_TIME.search(text)):
             return None, "hourly_schedule_unverified", False
         hours, problem = _weekly_hours(text)
@@ -437,14 +472,57 @@ def _annual_bounds(
     return (low, high), None, assumed
 
 
-def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayObservation:
+_RATE_PLACE = re.compile(
+    r"^\s*[(]?(?:for|in|within|at)\s+(?:the )?([a-z][a-z' -]{0,55}?)(?=\s*(?:[.,;:!?)]|$|"
+    r"\bonly\b|\bplus\b|\band\b|\bor\b|\bwith\b))"
+)
+_RATE_LABEL = re.compile(rf"^[.;,]?\s*[a-z][a-z' -]{{1,40}}(?:\s+pays?|\s*:)\s*{_CURRENCY}\s*{_AMOUNT}")
+_NON_MARKET = re.compile(r"^(?:annual|base|full[ -]time|part[ -]time|this (?:role|job|position)|cash|salary|pay|"
+                         r"half |up to |the first |[a-z]+ (?:weeks?|months?))\b")
+
+
+def _pay_context(
+    text: str, claims: dict[PayEvidence, str], posting: Posting, country: str, location: str | None,
+) -> str | None:
+    """Keep the pay quote intact and verify qualifications outside its numeric span."""
+    if not claims:
+        return None
+    places = [location] if location else posting.locations + posting.location_area
+    markets = {name for place in places for part in place.split(",") for name in location_aliases(part)}
+    markets.update(COUNTRIES.get(country, {country}))
+    if country == "us":
+        markets = {US_REGIONS.get(p, p) for p in markets}
+    for quote in claims.values():
+        for match in re.finditer(re.escape(quote), text):
+            suffix = text[match.end():]
+            if _INCLUSIVE.match(suffix):
+                return "inclusive_package"
+            place = _RATE_PLACE.match(suffix)
+            if not place or _NON_MARKET.match(place[1]):
+                continue
+            region = place[1].strip()
+            if country == "us":
+                region = US_REGIONS.get(region, region)
+            if region not in markets:
+                return "unverified_pay_market"
+            rest = suffix[place.end():].removeprefix(" only")
+            if _RATE_LABEL.match(rest):
+                return "conflicting_pay_claims"
+            if _INCLUSIVE.match(rest):
+                return "inclusive_package"
+    return None
+
+
+def observe_pay(
+    posting: Posting, extraction: Extraction, country: str, *, location: str | None = None,
+) -> PayObservation:
     sources: list[PayEvidence] = []
     claims, conflict = _claims(posting.description, country)
     text = normalized(posting.description)
-    if any(_INCLUSIVE.match(text[m.end():]) for quote in claims.values() for m in re.finditer(re.escape(quote), text)):
-        return PayObservation(True, reason="inclusive_package", source="text")
     if conflict:
         return PayObservation(True, reason="conflicting_pay_claims", source="text")
+    if reason := _pay_context(text, claims, posting, country, location):
+        return PayObservation(True, reason=reason, source="text")
     if claims:
         claim, quote = next(iter(claims.items()))
         submitted = normalized(extraction.pay_quote or "")
@@ -462,7 +540,7 @@ def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayOb
 
     evaluated = [(item, *_annual_bounds(item, posting)) for item in sources]
     for item, _, failure, _ in evaluated:
-        if failure and (failure.endswith(("_weekly_hours", "_paid_weeks")) or item.source == "text" and failure == "one_sided"):
+        if failure and (failure.endswith(("_weekly_hours", "_paid_weeks", "_paid_months")) or item.source == "text" and failure == "one_sided"):
             # Structured amounts cannot resolve missing endpoints or schedule uncertainty.
             return PayObservation(True, item.currency, reason=failure, source=item.source, period=item.period)
     comparable = [entry for entry in evaluated if entry[1] is not None]
@@ -481,6 +559,7 @@ def observe_pay(posting: Posting, extraction: Extraction, country: str) -> PayOb
         return PayObservation(
             True, item.currency, bounds[0] / 2 + bounds[1] / 2,
             weekly_hours=_weekly_hours(text)[0] if item.period == "hourly" else None,
+            paid_months=_paid_months(text) if item.period == "monthly" else None,
             paid_weeks=(_paid_weeks(text)[0] or 52) if item.period == "hourly" and not assumed else None,
             assumed_hours=assumed, source=item.source, period=item.period,
         )
