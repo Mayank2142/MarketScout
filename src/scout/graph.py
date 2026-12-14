@@ -141,7 +141,8 @@ def _vague_market(value: str) -> bool:
     text = normalized(value).strip(" .?!")
     return bool(_UNRESOLVED_MARKET.fullmatch(text) or re.search(
         r"\b(?:i|i'm|no|whatever|whichever|wherever|anywhere|somewhere|any|maybe|unsure|"
-        r"does(?:n't| not) matter|don't mind|not sure|you decide|up to you|not decided)\b", text
+        r"does(?:n't| not) matter|don't mind|not sure|you decide|up to you|not decided|"
+        r"(?:capital|largest city|biggest city|state capital|city centre|center) of)\b", text
     ))
 
 
@@ -156,9 +157,30 @@ _SHORT_CITY = {
 }
 
 
+_MARKET_CORRECTION = re.compile(
+    r"(?:^|[.,;!?]\s*|\s+)(?:actually[,]? (?:use |choose |search (?:in )?)?|"
+    r"correction[: ,]+|i meant |switch to |change (?:it )?to |use instead )",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class _MarketReply:
+    current: str
+    superseded: tuple[str, ...]
+
+    @classmethod
+    def parse(cls, message: str):
+        # Keep the submitted message unchanged in the durable exchange.
+        *earlier, current = _MARKET_CORRECTION.split(message.strip())
+        city = re.sub(r"^please\s+|[ ,]+please[.!?]*$", "", current, flags=re.IGNORECASE)
+        return cls(city.strip(" .!?"), tuple(s for s in earlier if s.strip()))
+
+
 def _confirmed_market(reply: str, region: str | None) -> bool:
     if statewide_reply(reply, region):
         return True
+    reply = _MarketReply.parse(reply).current
     answer = normalized(market_text(reply)).strip(" .?!")
     # A single clarification can give both the role and the missing city.
     answer = re.sub(r"^(?:in|near|around)\s+", "", ROLE_PATTERN.sub("", title_key(answer)).strip(" ,"))
@@ -187,7 +209,7 @@ def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState
         for question in turn["questions"]:
             if (turn.get("fields", {}).get(question["id"]) == "market"
                     or _GEOGRAPHY.search(question["text"])):
-                reply = turn["answers"][question["id"]].strip(" .?!")
+                reply = _MarketReply.parse(turn["answers"][question["id"]]).current
                 if (named_region and "," not in reply and not _vague_market(reply)
                         and normalized(reply) == normalized(scope.location)
                         and normalized(reply) not in US_REGIONS and not _SCOPE_CHANGE.search(reply)):
@@ -211,6 +233,15 @@ def _retain_requested_city(request: str, scope: HiringRequest, state: ScoutState
 
 def _market_conflict(message: str, scope: HiringRequest) -> bool:
     """Check polarity and unresolved alternatives before trusting the proposed market."""
+    reply = _MarketReply.parse(message)
+    if reply.superseded:
+        # An old city can still occur verbatim in the transcript. Require independent
+        # support from the correction itself before allowing any search.
+        current = normalized(market_text(reply.current))
+        locality = scope.location.split(",")[0]
+        if not any(contains(current, name) for name in location_aliases(locality)):
+            return True
+        message = reply.current
     # OR can be the postal qualifier in Portland OR, including before a national suffix.
     text = normalized(re.sub(r"\bOR(?=\s*(?:[,;.!?]|USA\b|US\b|$))", "Oregon", message))
     if re.search(r"\b(?:or|versus|vs)\s+(?=[a-z0-9])|\bexcept\s+(?:downtown|the city|the metro)\b", text):
@@ -319,6 +350,7 @@ def _scope_questions(scope: HiringRequest, request: str, exchanges: list[dict]) 
         questions.append("Which country should the search cover?")
     expected_state = _explicit_us_state(request)
     for reply in answers:
+        reply = _MarketReply.parse(reply).current
         tokens = [normalized(part).strip(" .?!") for part in reply.split(",")]
         if updated_state := _explicit_us_state(reply):
             expected_state = updated_state
@@ -822,7 +854,7 @@ def _complete_market(previous: str, reply: str) -> str:
     """A city reply fills the missing locality. A new fully qualified market replaces the old one."""
     if statewide := statewide_reply(reply, _explicit_us_state(previous)):
         return f"{statewide} statewide"
-    reply = market_text(reply)
+    reply = market_text(_MarketReply.parse(reply).current)
     if "," in reply or _country_qualifiers(reply):
         return reply
     fields = [normalized(p).strip(" .?!") for p in previous.split(",")]

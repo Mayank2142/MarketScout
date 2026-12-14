@@ -3,6 +3,7 @@
 import re
 
 from .adzuna import CURRENCIES
+from .durations import DURATION_COUNT, duration_count, numeric_durations
 from .geography import US_REGIONS
 from .grounding import normalized
 
@@ -13,9 +14,9 @@ _CODES = "|".join(sorted(set(CURRENCIES.values())))
 _CURRENCY = re.compile(rf"(?:^|[,;]\s*)({_CODES})(?=\s*(?:[,;.!]|$))", re.IGNORECASE)
 _FILTER_PHRASES = {
     "remote": r"(?:100% work from home|work(?:ing)?[ -]from[ -]home|wfh|fully distributed|remote work)",
-    "onsite": r"(?:in[ -]person|on[ -]premises|office only|office[ -]based|(?:must )?work(?:ing)? (?:from|in|at) (?:the )?office|in[ -]office)",
+    "onsite": r"(?:wfo|in[ -]person|on[ -]premises|office only|office[ -]based|(?:must )?work(?:ing)? (?:from|in|at) (?:the )?office|in[ -]office)",
     "junior": r"(?:entry[ -]level|fresh graduates?|(?:new|recent) grad(?:uate)?s?|(?:for )?freshers?|graduate level)",
-    "intern": r"internships?",
+    "intern": r"(?:internships?|interns)",
     "mid": r"(?:mid[ -]level|intermediate level)",
 }
 _MONEY_NAMES = {
@@ -33,7 +34,7 @@ _MONEY_NAMES = {
 _MONEY_CUE = (
     r"\b(?:(?:(?:please )?(?:report|show|display|quote|give|use|convert|express)(?: all)? )?"
     r"(?:salar(?:y|ies)|compensation|pay|wages?|amounts?|currency|figures?|results?)"
-    r"(?: (?:in|as|to|of|is|denominated in|reported in|shown in|expressed in|should be in|must be in|to be in))?|"
+    r"(?: (?:in|as|to|of|is|using|should be|must be|denominated in|reported in|shown in|expressed in|should be in|must be in|to be in))?|"
     r"(?:please )?(?:use|report in|convert to|show in|display in|quote in))"
     r"(?:\s*[:=]\s*|\s+)"
 )
@@ -41,22 +42,18 @@ _MONEY = re.compile(
     rf"(?:(?:{_MONEY_CUE}|\bin\s+)(?P<code>{_CODES})|(?:{_MONEY_CUE})?(?P<name>{'|'.join(_MONEY_NAMES.values())}))\b",
     re.IGNORECASE,
 )
-_NUMBERS = {
-    "one": 1,
-    "two": 2,
-    "three": 3,
-    "four": 4,
-    "five": 5,
-    "six": 6,
-    "seven": 7,
-    "eight": 8,
-    "nine": 9,
-    "ten": 10,
-    "eleven": 11,
-    "twelve": 12,
-}
-_DURATION = re.compile(
-    r"\b(\d{1,5}|" + "|".join(_NUMBERS) + r")[ -]*(?:calendar )?(days?|d|weeks?|wks?|w)\b", re.IGNORECASE
+_DURATION = re.compile(rf"\b({DURATION_COUNT})[ -]*(?:calendar )?(days?|d|weeks?|wks?|w)\b", re.IGNORECASE)
+
+# Classify non-search intervals before converting the remaining durations to posting ages.
+_COUNT_UNIT = r"\d+[ -]*(?:days?|weeks?|wks?|hours?|hrs?|months?)\b"
+_NON_POSTING_TIME = re.compile(
+    rf"\b{_COUNT_UNIT}\s+(?:(?:a|per|each|every) week|(?:working |work[ -]?)week|"
+    r"(?:in|at|from) (?:the )?office|on[ -]?site|at home|remote|contract|assignment|"
+    r"notice(?: period)?|(?:of|after|from|before) (?:the )?(?:hire|hiring|joining|start date|onboarding))\b"
+    rf"|\b(?:contract(?: lasts)?|assignment|notice period|start|join|onboard|hire|hiring)"
+    rf"(?: within| in| of| for| is|:)?\s+{_COUNT_UNIT}"
+    r"|\b\d+[ -](?:paid|working) weeks?\b"
+    rf"|\b{_COUNT_UNIT}\s*(?:/|per |each |a )(?:wk|week|year|yr)\b"
 )
 
 
@@ -64,10 +61,10 @@ def _filter_text(message: str) -> str:
     """Normalize phrases for evidence checks only. Keep the submitted text for the transcript."""
 
     def duration(match: re.Match) -> str:
-        amount = int(match[1]) if match[1].isdigit() else _NUMBERS[match[1]]
+        amount = duration_count(match[1])
         return f"{amount * (7 if match[2].startswith('w') else 1)} days"
 
-    text = normalized(message)
+    text = _NON_POSTING_TIME.sub(" ", numeric_durations(normalized(message)))
     text = re.sub(r"\b(?:(?:past|last|previous) )?(?:a )?fortnight\b", "14 days", text)
     text = re.sub(
         r"\b(\d{1,5})[ -]*(?:hours?|hrs?|h)\b",
@@ -86,6 +83,7 @@ def _filter_text(message: str) -> str:
         return ", " + code + ","
 
     text = _MONEY.sub(money, text)
+    text = re.sub(rf"\b({_CODES}) only\b", r", \1,", text, flags=re.IGNORECASE)
     text = re.sub(r",\s*please\b", ",", text)
     text = re.sub(r"\bi want (?:the )?(?=,)", "", text)
     text = re.sub(r"\b(?:past|last|previous) week\b", "7 days", text)
@@ -118,9 +116,15 @@ _MONEY_RETRY = (
 )
 
 
+_MONTH_NAME = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
+    r"aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+)
 _CALENDAR = re.compile(
+    rf"\b(?:posted |postings? )?(?:year to date|(?:in |during )?{_MONTH_NAME} \d{{4}}|"
+    rf"between {_MONTH_NAME} \d{{1,2}} and (?:{_MONTH_NAME} )?\d{{1,2}}(?:,? \d{{4}})?)\b|"
     r"\b(?:(?:posted |postings? )?(?:in |from |during )?(?:the )?(?:last |past |previous )?"
-    r"\d+\s+(?:business|working) days?|(?:in |during )?q[1-4](?:\s+\d{4})?|"
+    rf"{DURATION_COUNT}\s+(?:business|working) days?|(?:in |during )?q[1-4](?:\s+\d{{4}})?|"
     r"(?:posted |postings? )?this (?:calendar )?(?:year|quarter)|(?:last|previous) quarter)\b(?: only)?"
 )
 _CALENDAR_RETRY = "Which rolling period should replace the calendar limit? Give 1–90 days, for example 14 days."
